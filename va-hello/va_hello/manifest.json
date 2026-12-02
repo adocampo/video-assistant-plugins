@@ -1,0 +1,9 @@
+{
+  "domain": "va_hello",
+  "name": "Hola Mundo",
+  "description": "Plugin de ejemplo: convierte cualquier búsqueda en saludos. Sirve para probar el flujo completo del sistema de plugins.",
+  "version": "0.1.0",
+  "provides": ["search"],
+  "stage": "experimental",
+  "documentation": "https://github.com/adocampo/video-assistant-plugins/tree/main/va-hello"
+}

@@ -1,0 +1,21 @@
+[project]
+name = "va-hello"
+version = "0.1.0"
+description = "Plugin de ejemplo del sistema de plugins de Video Assistant"
+requires-python = ">=3.12"
+dependencies = []
+
+# La pieza clave: VA descubre los plugins por este grupo de entry-points,
+# igual que Music Assistant descubre sus providers.
+[project.entry-points."va.plugins"]
+va_hello = "va_hello"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["va_hello"]
+
+[tool.setuptools.package-data]
+va_hello = ["manifest.json"]
