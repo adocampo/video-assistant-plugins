@@ -56,7 +56,7 @@ from urllib.parse import quote
 import httpx
 from fastapi import APIRouter, HTTPException
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 log = logging.getLogger("va.tve")
 
@@ -76,6 +76,12 @@ LIVE_COLLECTIONS = {
     "1": "Canales lineales",
     "10187": "Canales temáticos",
 }
+
+# catálogos «de escaparate» para browse sin consulta: Somos cine es el
+# contenedor de películas (su id de programa es también el del asset), y el
+# agrupador 42170 es la colección «Series» del portal (389 programas).
+SOMOS_CINE = "61150"
+AGR_SERIES = "42170"
 
 UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/131.0 Safari/537.36")
@@ -313,6 +319,11 @@ class TveLiveProvider:
                 out.append(c)
         return out[:limit]
 
+    async def browse(self, query: str | None, limit: int) -> list[dict]:
+        # Sin consulta, la parrilla entera; con consulta, lo mismo que la
+        # búsqueda (canales cuyo nombre o parrilla casan).
+        return await self.search(query or "", limit)
+
     async def resolve(self, ref: str) -> dict:
         perma = ref.split(":", 1)[1]
         info = await channel_info(perma)
@@ -381,10 +392,10 @@ class _TveVodProvider:
     def _matches(self, p: dict) -> bool:
         return _is_movie(p) if self.kind == "movies" else _is_series(p)
 
-    async def _videos_of(self, prog: dict) -> list[dict]:
+    async def _videos_of(self, prog: dict, size: int = 8) -> list[dict]:
         try:
             d = await _get_json(f"{API_RTVE}/programas/{prog['id']}/videos.json",
-                                {"size": 8})
+                                {"size": size})
         except Exception as e:  # noqa: BLE001 — un programa raro no tumba la búsqueda
             log.debug("va-tve: vídeos de %s no disponibles: %s", prog.get("id"), e)
             d = {}
@@ -422,6 +433,47 @@ class _TveVodProvider:
             log.warning("va-tve: búsqueda %s falló: %s", self.kind, e)
             return []
         return items[:limit]
+
+    async def browse(self, query: str | None, limit: int) -> list[dict]:
+        if query and query.strip():
+            return await self.search(query, limit)
+        try:
+            items = await self._catalog()
+        except Exception as e:  # noqa: BLE001 — escaparate vacío mejor que 500
+            log.warning("va-tve: catálogo %s falló: %s", self.kind, e)
+            return []
+        return items[:limit]
+
+    async def _catalog(self) -> list[dict]:
+        """Escaparate sin consulta (lo que pinta la rejilla de Browse al entrar)."""
+        if self.kind == "movies":
+            async def fetch():
+                d = await _get_json(f"{API_RTVE}/programas/{SOMOS_CINE}/videos.json",
+                                    {"size": 60})
+                return [_vod_item(v) for v in d.get("page", {}).get("items", [])
+                        if v.get("id")]
+
+            return await _cached("vod:movies:catalog", TTL_SEARCH, fetch)
+
+        async def fetch():
+            d = await _get_json(f"{API_RTVE}/agrupadores/{AGR_SERIES}/programas.json",
+                                {"size": 24})
+            progs = [p for p in d.get("page", {}).get("items", []) if p.get("id")]
+            # un episodio reciente por serie: la rejilla quiere títulos sueltos
+            groups = await asyncio.gather(
+                *(self._videos_of(p, size=1) for p in progs[:20]),
+                return_exceptions=True)
+            out, seen = [], set()
+            for g in groups:
+                if isinstance(g, Exception):
+                    continue
+                for it in g[:1]:
+                    if it["ref"] not in seen:
+                        seen.add(it["ref"])
+                        out.append(it)
+            return out
+
+        return await _cached("vod:series:catalog", TTL_SEARCH, fetch)
 
     async def resolve(self, ref: str) -> dict:
         vid = ref.split(":", 1)[1]
