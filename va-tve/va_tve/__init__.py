@@ -1,0 +1,527 @@
+"""va-tve: Televisión Española (RTVE / myRTVE) como proveedor de Video Assistant.
+
+Expone tres proveedores:
+
+  * ``tve_live``   — canales en directo (La 1, La 2, 24 h, Clan, Teledeporte,
+    canales temáticos de RTVE Play…) con EPG «ahora / después».
+  * ``tve_movies`` — películas del catálogo de RTVE Play.
+  * ``tve_series`` — series y ficción del catálogo de RTVE Play.
+
+Y un router propio (``/api/x-tve``) con listado de canales, EPG, estado y
+forzado de login.
+
+Cómo funciona la API de RTVE (investigada sobre play.rtve.es / www.rtve.es,
+diciembre 2026):
+
+  * Canales + EPG: ``api.rtve.es/api/lives/agr-directos/{id}/directos.json``
+    (colecciones 1 = canales lineales, 10187 = canales temáticos) y
+    ``www.rtve.es/api/lives/directos/{permalink}.json`` (before/now/next).
+  * Directo reproducible: cada canal lleva ``idGolumi`` (p. ej.
+    ``rtvesec/la1/la1_main_``); la variante **sin** sufijo ``_drm`` de su HLS
+    (``rtvelivestream.rtve.es/{idGolumi}dvr.m3u8``) se sirve limpia de DRM y
+    sin token. La variante ``_drm`` es FairPlay: nunca se usa desde aquí.
+  * VOD: la búsqueda real es ``api.rtve.es/api/search/programs?search=`` (el
+    ``q`` de la API clásica se ignora). La clasificación en películas/series
+    usa ``programType`` («Contenedor Películas», «Series Diarias»…), el
+    ``mainTopic`` (``…/Cine/…``) y los géneros ``GEN_CINE*``. De cada programa
+    se traen sus vídeos con ``programas/{id}/videos.json`` (en RTVE una
+    película es además un programa cuyo id es el del asset). La URL de play
+    se obtiene de la redirección de ``ztnr.rtve.es/ztnr/{id}.m3u8``; cuando el
+    destino apunta a ``..._drm.m3u8`` se prueba la ruta gemela sin ``_drm``,
+    que RTVE sirve sin cifrar (verificado sobre assets marcados hasDRM).
+  * Login myRTVE: Gigya (``accounts.eu1.gigya.com/accounts.login`` con la
+    apiKey pública del sitio) y las cookies de sesión que el propio portal se
+    pone en ``.rtve.es`` (``UID``, ``Username``, ``jwt_rtve``). No hace falta
+    estar logueado para el directo ni para el VOD público; el login se ofrece
+    por si RTVE endurece ``requireLogged``.
+
+Credenciales: en el config del plugin (``username`` / ``password``, vía
+``PUT /api/plugins/va_tve/config``) o, para probar, en las variables de
+entorno ``VASS_TVE_USER`` / ``VASS_TVE_PASSWORD``. Nada va hardcodeado.
+
+El módulo es autocontenido a propósito: el mismo fichero puede copiarse como
+drop-in a ``<VASS_DATA_DIR>/plugins/va_tve.py`` (con su ``va_tve.manifest.json``
+al lado) y carga en caliente sin reiniciar.
+"""
+from __future__ import annotations
+
+import asyncio
+import base64
+import logging
+import os
+import re
+import time
+from urllib.parse import quote
+
+import httpx
+from fastapi import APIRouter, HTTPException
+
+__version__ = "0.1.0"
+
+log = logging.getLogger("va.tve")
+
+_api = None  # el PluginApi del core (escopado a este plugin)
+
+# ---- endpoints de RTVE ------------------------------------------------------
+
+GIGYA_API_KEY = "3_MVrnwOzwUbykkDXOuSGkJfyMFEpG8k4MI3A66RsIKg91icSRNMZ4XnfzYXsU6cmm"
+GIGYA_LOGIN = "https://accounts.eu1.gigya.com/accounts.login"
+API_RTVE = "https://api.rtve.es/api"
+WWW_RTVE = "https://www.rtve.es/api"
+LIVE_HOST = "https://rtvelivestream.rtve.es"
+ZTNR = "https://ztnr.rtve.es/ztnr"
+
+# colecciones de directos (api.rtve.es/api/lives/agr-directos/{id}/directos.json)
+LIVE_COLLECTIONS = {
+    "1": "Canales lineales",
+    "10187": "Canales temáticos",
+}
+
+UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+      "(KHTML, like Gecko) Chrome/131.0 Safari/537.36")
+BASE_HEADERS = {"User-Agent": UA, "Accept-Language": "es-ES,es;q=0.9"}
+
+MOVIE_RE = re.compile(r"pel[ií]cul|estreno", re.I)
+SERIES_RE = re.compile(r"serie|ficci[oó]n", re.I)
+
+TTL_CHANNELS = 600.0    # lista de canales: 10 min
+TTL_CHANNEL = 120.0     # info/EPG de un canal: 2 min
+TTL_SEARCH = 300.0      # resultados de búsqueda: 5 min
+TTL_RESOLVE = 60.0      # URLs resueltas: 1 min (los tokens caducan)
+
+
+def _norm(s: str) -> str:
+    return (s or "").lower().strip()
+
+
+# ---- HTTP --------------------------------------------------------------------
+
+_client: httpx.AsyncClient | None = None
+_client_loop = None
+
+
+def _http() -> httpx.AsyncClient:
+    """Cliente compartido, ligado al loop que lo creó: si el loop cambia
+    (pruebas, rescan en otro contexto) se rehace antes de reventar."""
+    global _client, _client_loop
+    loop = asyncio.get_running_loop()
+    if _client is None or _client.is_closed or _client_loop is not loop:
+        _client = httpx.AsyncClient(
+            headers=BASE_HEADERS, timeout=httpx.Timeout(12.0),
+            follow_redirects=False)
+        _client_loop = loop
+    return _client
+
+
+async def _close_http() -> None:
+    global _client, _client_loop
+    if _client is not None and not _client.is_closed:
+        await _client.aclose()
+    _client, _client_loop = None, None
+
+
+async def _get_json(url: str, params: dict | None = None) -> dict:
+    r = await _http().get(url, params=params)
+    r.raise_for_status()
+    return r.json()
+
+
+# ---- cachilla con TTL ----------------------------------------------------------
+
+_cache: dict[str, tuple[float, object]] = {}
+
+
+async def _cached(key: str, ttl: float, fn):
+    now = time.monotonic()
+    hit = _cache.get(key)
+    if hit and hit[0] > now:
+        return hit[1]
+    value = await fn()
+    _cache[key] = (now + ttl, value)
+    return value
+
+
+# ---- login myRTVE (Gigya) -------------------------------------------------------
+
+class _Auth:
+    """Sesión myRTVE: login Gigya → cookies de rtve.es. Best effort."""
+
+    def __init__(self) -> None:
+        self.cookies: dict[str, str] | None = None
+        self.who: str = ""
+        self.error: str = ""
+        self._lock = asyncio.Lock()
+
+    def creds(self) -> tuple[str, str]:
+        cfg = _api.config() if _api else {}
+        user = (cfg.get("username") or os.getenv("VASS_TVE_USER")
+                or os.getenv("VASS_TVE_EMAIL") or "").strip()
+        pw = (cfg.get("password") or os.getenv("VASS_TVE_PASSWORD") or "")
+        return user, pw
+
+    def has_creds(self) -> bool:
+        u, p = self.creds()
+        return bool(u and p)
+
+    async def login(self, force: bool = False) -> bool:
+        async with self._lock:
+            if self.cookies and not force:
+                return True
+            user, pw = self.creds()
+            if not (user and pw):
+                self.error = "sin credenciales (config o VASS_TVE_USER/VASS_TVE_PASSWORD)"
+                return False
+            try:
+                r = await _http().post(GIGYA_LOGIN, data={
+                    "loginID": user, "password": pw,
+                    "apiKey": GIGYA_API_KEY, "format": "json",
+                    "sessionInfo": "1"})
+                data = r.json()
+                if data.get("errorCode"):
+                    self.error = (f"gigya {data['errorCode']}: "
+                                  f"{data.get('errorMessage', '')}")
+                    self.cookies = None
+                    return False
+                uid = str(data.get("uid") or data.get("UID") or "")
+                token = (data.get("idToken")
+                         or (data.get("sessionInfo") or {}).get("id_token")
+                         or "")
+                nick = ((data.get("profile") or {}).get("nickname")
+                        or user.split("@")[0])
+                b64 = lambda s: base64.b64encode(s.encode()).decode()
+                # las cookies que el portal se pone a sí mismo (cookiesRtveGigya.js)
+                self.cookies = {
+                    "UID": b64(uid),
+                    "Username": b64(f"{nick}@-@-@ADULT"),
+                    "jwt_rtve": token,
+                }
+                self.who, self.error = user, ""
+                log.info("va-tve: login myRTVE ok (%s)", user)
+                return True
+            except Exception as e:  # noqa: BLE001 — login es opcional
+                self.error = f"{type(e).__name__}: {e}"
+                self.cookies = None
+                log.warning("va-tve: login myRTVE falló: %s", self.error)
+                return False
+
+    async def get(self, url: str, **kw):
+        """GET con la sesión si la hay (para lo que exija requireLogged)."""
+        if not self.cookies and self.has_creds():
+            await self.login()
+        cookies = self.cookies or {}
+        return await _http().get(url, cookies=cookies, **kw)
+
+
+auth = _Auth()
+
+
+# ---- catálogo de directos ---------------------------------------------------------
+
+def _live_item(c: dict) -> dict | None:
+    perma = c.get("permalink")
+    golumi = c.get("idGolumi")
+    if not perma or not golumi:
+        return None          # evento sin stream asociado: fuera
+    canal = c.get("canal") or perma
+    now = c.get("now") or {}
+    nxt = c.get("next") or {}
+    title = canal if not now.get("titulo") else f"{canal} · {now['titulo']}"
+    return {
+        "ref": f"live:{perma}",
+        "title": title,
+        "poster": c.get("imagen") or c.get("thumb") or c.get("logo_desktop"),
+        "channel": canal,
+        "permalink": perma,
+        "live": True,
+        "epg": {"now": now or None, "next": nxt or None},
+    }
+
+
+async def live_channels() -> list[dict]:
+    async def fetch():
+        out, seen = [], set()
+        for cid in LIVE_COLLECTIONS:
+            try:
+                d = await _get_json(f"{API_RTVE}/lives/agr-directos/{cid}/directos.json",
+                                     {"size": 60})
+            except Exception as e:  # noqa: BLE001 — una colección caída no tumba
+                log.warning("va-tve: colección %s no respondió: %s", cid, e)
+                continue
+            for c in d.get("page", {}).get("items", []):
+                item = _live_item(c)
+                if item and item["permalink"] not in seen:
+                    seen.add(item["permalink"])
+                    out.append(item)
+        if not out:
+            raise RuntimeError("RTVE no devolvió ningún canal de TV")
+        return out
+
+    return await _cached("live_channels", TTL_CHANNELS, fetch)
+
+
+async def channel_info(permalink: str) -> dict:
+    async def fetch():
+        d = await _get_json(f"{WWW_RTVE}/lives/directos/{quote(permalink)}.json")
+        items = d.get("page", {}).get("items", [])
+        if not items:
+            raise LookupError(f"directo desconocido: {permalink}")
+        return items[0]
+
+    return await _cached(f"channel:{permalink}", TTL_CHANNEL, fetch)
+
+
+# ---- resolución de reproducción ------------------------------------------------------
+
+async def ztnr_plain(asset_id: str) -> str:
+    """URL HLS «en claro» de un asset: sigue la redirección de ztnr y, si
+    apunta a la variante ``_drm``, usa la ruta gemela sin ``_drm`` que RTVE
+    sirve sin cifrar."""
+    async def fetch():
+        r = await _http().head(f"{ZTNR}/{asset_id}.m3u8")
+        loc = r.headers.get("location", "")
+        if r.status_code not in (301, 302, 303, 307, 308) or not loc:
+            raise RuntimeError(f"ztnr no redirigió ({r.status_code})")
+        if "_drm" in loc:
+            loc = loc.replace("_drm.m3u8", ".m3u8")
+        return loc
+
+    return await _cached(f"ztnr:{asset_id}", TTL_RESOLVE, fetch)
+
+
+def _vod_headers() -> dict:
+    return {"User-Agent": UA, "Referer": "https://www.rtve.es/"}
+
+
+# ---- proveedores -----------------------------------------------------------------------
+
+class TveLiveProvider:
+    id = "tve_live"
+    title = "RTVE · TV en directo"
+
+    async def search(self, query: str, limit: int) -> list[dict]:
+        chans = await live_channels()
+        q = _norm(query)
+        if not q:
+            return chans[:limit]
+        words = q.split()
+        out = []
+        for c in chans:
+            hay = _norm(" ".join([c["channel"], c["permalink"],
+                                  (c["epg"]["now"] or {}).get("titulo", ""),
+                                  (c["epg"]["next"] or {}).get("titulo", "")]))
+            if all(w in hay for w in words):
+                out.append(c)
+        return out[:limit]
+
+    async def resolve(self, ref: str) -> dict:
+        perma = ref.split(":", 1)[1]
+        info = await channel_info(perma)
+        golumi = info.get("idGolumi")
+        if golumi:
+            url = f"{LIVE_HOST}/{golumi}dvr.m3u8"
+        elif info.get("idAsset"):
+            url = await ztnr_plain(str(info["idAsset"]))
+        else:
+            raise LookupError(f"el directo {perma} no tiene stream")
+        return {"url": url, "headers": _vod_headers()}
+
+
+def _vod_item(v: dict, prog: dict | None = None) -> dict:
+    pi = v.get("programInfo") or (prog or {})
+    prev = v.get("previews") or {}
+    poster = (prev.get("vertical") or v.get("thumbnail")
+              or (prog or {}).get("imgPoster") or (prog or {}).get("thumbnail"))
+    return {
+        "ref": f"vod:{v['id']}",
+        "title": v.get("title") or "(sin título)",
+        "poster": poster,
+        "program": pi.get("title") or (prog or {}).get("title"),
+        "program_type": pi.get("programType") or (prog or {}).get("programType"),
+        "age": pi.get("ageRange") or v.get("ageRange"),
+        "duration_ms": v.get("duration"),
+        "geographic_restriction": bool(v.get("geolocalizado")),
+        "html_url": v.get("htmlUrl"),
+    }
+
+
+def _is_movie(p: dict) -> bool:
+    ptype = p.get("programType") or ""
+    if "documental" in ptype.lower():
+        return False
+    if MOVIE_RE.search(ptype):
+        return True
+    if "/Cine/" in (p.get("mainTopic") or ""):
+        return True
+    return any((g.get("generoInfUid") or "").startswith("GEN_CINE")
+               for g in (p.get("generos") or []))
+
+
+def _is_series(p: dict) -> bool:
+    ptype = p.get("programType") or ""
+    low = ptype.lower()
+    if "documental" in low:
+        return False
+    return bool(SERIES_RE.search(ptype))
+
+
+class _TveVodProvider:
+    """Base de los proveedores de catálogo (películas / series).
+
+    La búsqueda real es `api.rtve.es/api/search/programs?search=` (el `q` de
+    la API clásica se ignora). Los programas casan con el tipo; de cada uno
+    traemos sus vídeos (episodios o la película completa, que en RTVE es un
+    programa cuyo id es también el del asset) y los exponemos como items
+    directamente reproducibles. Las subclases fijan `id` como atributo de
+    clase (el core lo lee al registrar)."""
+
+    def __init__(self, kind: str, title: str) -> None:
+        self.kind = kind
+        self.title = title
+
+    def _matches(self, p: dict) -> bool:
+        return _is_movie(p) if self.kind == "movies" else _is_series(p)
+
+    async def _videos_of(self, prog: dict) -> list[dict]:
+        try:
+            d = await _get_json(f"{API_RTVE}/programas/{prog['id']}/videos.json",
+                                {"size": 8})
+        except Exception as e:  # noqa: BLE001 — un programa raro no tumba la búsqueda
+            log.debug("va-tve: vídeos de %s no disponibles: %s", prog.get("id"), e)
+            d = {}
+        vids = d.get("page", {}).get("items", [])
+        if vids:
+            return [_vod_item(v, prog) for v in vids]
+        # programa-película sin subvídeos: el propio programa es el asset
+        if prog.get("qualities") or prog.get("duration"):
+            return [_vod_item({"id": prog["id"], "title": prog.get("title"),
+                               "thumbnail": prog.get("thumbnail"),
+                               "previews": prog.get("previews"),
+                               "duration": prog.get("duration"),
+                               "htmlUrl": prog.get("htmlUrl")}, prog)]
+        return []
+
+    async def search(self, query: str, limit: int) -> list[dict]:
+        async def fetch():
+            d = await _get_json(f"{API_RTVE}/search/programs",
+                                {"search": query, "size": 20})
+            progs = [p for p in d.get("page", {}).get("items", [])
+                     if p.get("id") and self._matches(p)][:4]
+            groups = await asyncio.gather(*(self._videos_of(p) for p in progs))
+            out, seen = [], set()
+            for g in groups:
+                for it in g:
+                    if it["ref"] not in seen:
+                        seen.add(it["ref"])
+                        out.append(it)
+            return out
+
+        key = f"vod:{self.kind}:{_norm(query)}"
+        try:
+            items = await _cached(key, TTL_SEARCH, fetch)
+        except Exception as e:  # noqa: BLE001 — búsqueda vacía mejor que explosión
+            log.warning("va-tve: búsqueda %s falló: %s", self.kind, e)
+            return []
+        return items[:limit]
+
+    async def resolve(self, ref: str) -> dict:
+        vid = ref.split(":", 1)[1]
+        url = await ztnr_plain(vid)
+        return {"url": url, "headers": _vod_headers()}
+
+
+class TveMoviesProvider(_TveVodProvider):
+    id = "tve_movies"
+
+    def __init__(self) -> None:
+        super().__init__("movies", "RTVE · Películas")
+
+
+class TveSeriesProvider(_TveVodProvider):
+    id = "tve_series"
+
+    def __init__(self) -> None:
+        super().__init__("series", "RTVE · Series y ficción")
+
+
+# ---- router propio -----------------------------------------------------------------------
+
+router = APIRouter(prefix="/api/x-tve", tags=["va-tve"])
+
+
+@router.get("/channels")
+async def channels():
+    """Canales de TV en directo con EPG ahora/después."""
+    return {"channels": await live_channels()}
+
+
+@router.get("/channels/{permalink}/epg")
+async def channel_epg(permalink: str):
+    info = await channel_info(permalink)
+    return {k: info.get(k) for k in ("permalink", "canal", "before", "now", "next")}
+
+
+@router.get("/status")
+async def status():
+    cfg = _api.config() if _api else {}
+    return {
+        "version": __version__,
+        "logged": bool(auth.cookies),
+        "user": auth.who or None,
+        "login_error": auth.error or None,
+        "has_credentials": auth.has_creds(),
+        "config_keys": sorted(k for k in cfg if k != "password"),
+    }
+
+
+@router.post("/login")
+async def login(force: bool = True):
+    ok = await auth.login(force=force)
+    if not ok:
+        raise HTTPException(401, f"login myRTVE falló: {auth.error}")
+    return {"ok": True, "user": auth.who}
+
+
+@router.get("/resolve")
+async def resolve(ref: str):
+    """Atajo: resuelve un ref del plugin (``live:la-1``, ``vod:12345``)."""
+    try:
+        if ref.startswith("live:"):
+            return await TveLiveProvider().resolve(ref)
+        if ref.startswith("vod:"):
+            return await TveMoviesProvider().resolve(ref)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(404, f"no se pudo resolver {ref}: {e}")
+    raise HTTPException(400, "ref desconocido (esperado live:… o vod:…)")
+
+
+# ---- registro -----------------------------------------------------------------------------
+
+def register(api) -> None:
+    global _api
+    _api = api
+    api.add_provider(TveLiveProvider())
+    api.add_provider(TveMoviesProvider())
+    api.add_provider(TveSeriesProvider())
+    api.add_router(router)
+    api.on_startup(_arranque)
+    api.on_shutdown(_paro)
+
+
+async def _arranque() -> None:
+    # Si hay credenciales, intentamos login una vez; si no, ni lo intentamos:
+    # directo y VOD público funcionan sin sesión. Un fallo de login no degrada
+    # el plugin (lo dejamos en ok y avisamos).
+    if auth.has_creds():
+        try:
+            await auth.login()
+        except Exception:  # noqa: BLE001
+            log.exception("va-tve: login de arranque")
+    try:
+        chans = await live_channels()
+        log.info("va-tve en marcha: %d canales de TV en directo", len(chans))
+    except Exception as e:  # noqa: BLE001 — sin red el plugin sigue registrable
+        log.warning("va-tve: no se pudo cargar la lista de canales: %s", e)
+
+
+async def _paro() -> None:
+    await _close_http()

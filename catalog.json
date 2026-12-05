@@ -11,6 +11,16 @@
       "pkg": "va-hello",
       "pip": "git+https://github.com/adocampo/video-assistant-plugins.git#subdirectory=va-hello",
       "documentation": "https://github.com/adocampo/video-assistant-plugins/tree/main/va-hello"
+    },
+    {
+      "domain": "va_tve",
+      "name": "RTVE (La 1, La 2, 24 h…)",
+      "description": "Televisión Española: canales en directo con EPG (La 1, La 2, 24 h, Clan, Teledeporte y canales temáticos) más películas y series de RTVE Play. Login opcional con cuenta myRTVE.",
+      "stage": "experimental",
+      "version": "0.1.0",
+      "pkg": "va-tve",
+      "pip": "git+https://github.com/adocampo/video-assistant-plugins.git#subdirectory=va-tve",
+      "documentation": "https://github.com/adocampo/video-assistant-plugins/tree/main/va-tve"
     }
   ]
 }
