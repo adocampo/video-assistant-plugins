@@ -1,4 +1,4 @@
-# va-tve — RTVE / myRTVE para Video Assistant
+# va-tve — RTVE Play para Video Assistant
 
 Plugin experimental que convierte Televisión Española en fuente de contenido
 de [Video Assistant](https://github.com/adocampo/video-assistant):
@@ -6,8 +6,10 @@ de [Video Assistant](https://github.com/adocampo/video-assistant):
 | Proveedor | Qué lista |
 |---|---|
 | `tve_live` | Canales en directo (La 1, La 2, 24 h, Clan, Teledeporte, canales temáticos de RTVE Play) con EPG *ahora / después* |
-| `tve_movies` | Películas del catálogo de RTVE Play |
-| `tve_series` | Series y ficción del catálogo de RTVE Play |
+| `tve_movies` | Películas del catálogo de RTVE Play (escaparate: últimas de Somos cine) |
+| `tve_series` | Series y ficción (escaparate: agrupador «Series» ordenado por actividad reciente) |
+| `tve_docs` | Documentales del portal, incluido el Canal ARTE |
+| `tve_kids` | VOD infantil (Clan) |
 
 ## Configuración
 

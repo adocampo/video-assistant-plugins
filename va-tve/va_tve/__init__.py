@@ -1,11 +1,13 @@
 """va-tve: Televisión Española (RTVE / myRTVE) como proveedor de Video Assistant.
 
-Expone tres proveedores:
+Expone cinco proveedores:
 
   * ``tve_live``   — canales en directo (La 1, La 2, 24 h, Clan, Teledeporte,
     canales temáticos de RTVE Play…) con EPG «ahora / después».
   * ``tve_movies`` — películas del catálogo de RTVE Play.
   * ``tve_series`` — series y ficción del catálogo de RTVE Play.
+  * ``tve_docs``   — documentales del portal (incluye el Canal ARTE).
+  * ``tve_kids``   — VOD infantil (Clan).
 
 Y un router propio (``/api/x-tve``) con listado de canales, EPG, estado y
 forzado de login.
@@ -57,7 +59,7 @@ from urllib.parse import quote
 import httpx
 from fastapi import APIRouter, HTTPException
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 log = logging.getLogger("va.tve")
 
@@ -83,6 +85,8 @@ LIVE_COLLECTIONS = {
 # agrupador 42170 es la colección «Series» del portal (389 programas).
 SOMOS_CINE = "61150"
 AGR_SERIES = "42170"
+AGR_DOCS = "42171"      # «Documentales» del portal (incluye el Canal ARTE)
+AGR_KIDS = "42431"      # «Infantiles» (el VOD de Clan)
 
 UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/131.0 Safari/537.36")
@@ -90,6 +94,7 @@ BASE_HEADERS = {"User-Agent": UA, "Accept-Language": "es-ES,es;q=0.9"}
 
 MOVIE_RE = re.compile(r"pel[ií]cul|estreno", re.I)
 SERIES_RE = re.compile(r"serie|ficci[oó]n", re.I)
+KIDS_RE = re.compile(r"infantil|animaci|dibujos|clan", re.I)
 
 TTL_CHANNELS = 600.0    # lista de canales: 10 min
 TTL_CHANNEL = 120.0     # info/EPG de un canal: 2 min
@@ -352,7 +357,7 @@ def _vod_headers() -> dict:
 
 class TveLiveProvider:
     id = "tve_live"
-    title = "RTVE · TV en directo"
+    title = "RTVE Play · TV en directo"
 
     async def search(self, query: str, limit: int) -> list[dict]:
         chans = await live_channels()
@@ -453,22 +458,58 @@ def _is_series(p: dict) -> bool:
     return bool(SERIES_RE.search(ptype))
 
 
+def _is_docs(p: dict) -> bool:
+    ptype = p.get("programType") or ""
+    low = ptype.lower()
+    if "documental" in low or "arte" in low:
+        return True
+    return "/Documentales/" in (p.get("mainTopic") or "")
+
+
+def _is_kids(p: dict) -> bool:
+    ptype = p.get("programType") or ""
+    if KIDS_RE.search(ptype):
+        return True
+    return "Infantil" in (p.get("mainTopic") or "")
+
+
+def _modkey(p: dict) -> str:
+    # «28-10-2026 11:24:14» → «20261028 112414» para ordenar desc sin fechas
+    m = (p.get("modificationDate") or p.get("publicationDate") or "").strip()
+    try:
+        d, t = m.split(" ")
+        dd, mm, yy = d.split("-")
+        return f"{yy}{mm}{dd} {t.replace(':', '')}"
+    except ValueError:
+        return ""
+
+
 class _TveVodProvider:
-    """Base de los proveedores de catálogo (películas / series).
+    """Base de los proveedores de catálogo (películas, series, documentales,
+    infantil).
 
     La búsqueda real es `api.rtve.es/api/search/programs?search=` (el `q` de
     la API clásica se ignora). Los programas casan con el tipo; de cada uno
     traemos sus vídeos (episodios o la película completa, que en RTVE es un
     programa cuyo id es también el del asset) y los exponemos como items
-    directamente reproducibles. Las subclases fijan `id` como atributo de
-    clase (el core lo lee al registrar)."""
+    directamente reproducibles. El escaparate (browse sin consulta) sale del
+    agrupador del portal correspondiente, ordenado por actividad reciente —
+    el orden nativo del agrupador es alfabético y entierra los estrenos bajo
+    el archivo. Las subclases fijan `id` como atributo de clase."""
 
-    def __init__(self, kind: str, title: str) -> None:
+    def __init__(self, kind: str, title: str, agr: str | None = None) -> None:
         self.kind = kind
         self.title = title
+        self.agr = agr
 
     def _matches(self, p: dict) -> bool:
-        return _is_movie(p) if self.kind == "movies" else _is_series(p)
+        if self.kind == "movies":
+            return _is_movie(p)
+        if self.kind == "series":
+            return _is_series(p)
+        if self.kind == "docs":
+            return _is_docs(p)
+        return _is_kids(p)
 
     async def _videos_of(self, prog: dict, size: int = 8) -> list[dict]:
         try:
@@ -531,15 +572,14 @@ class _TveVodProvider:
                 return [_vod_item(v) for v in d.get("page", {}).get("items", [])
                         if v.get("id")]
 
-            return await _cached("vod:movies:catalog", TTL_SEARCH, fetch)
+            return await _cached(f"vod:{self.kind}:catalog", TTL_SEARCH, fetch)
 
         async def fetch():
-            d = await _get_json(f"{API_RTVE}/agrupadores/{AGR_SERIES}/programas.json",
-                                {"size": 24})
-            progs = [p for p in d.get("page", {}).get("items", []) if p.get("id")]
-            # un episodio reciente por serie: la rejilla quiere títulos sueltos
+            progs = await self._agrupador_programs()
+            progs.sort(key=_modkey, reverse=True)
+            # un vídeo reciente por programa: la rejilla quiere títulos sueltos
             groups = await asyncio.gather(
-                *(self._videos_of(p, size=1) for p in progs[:20]),
+                *(self._videos_of(p, size=1) for p in progs[:40]),
                 return_exceptions=True)
             out, seen = [], set()
             for g in groups:
@@ -551,7 +591,19 @@ class _TveVodProvider:
                         out.append(it)
             return out
 
-        return await _cached("vod:series:catalog", TTL_SEARCH, fetch)
+        return await _cached(f"vod:{self.kind}:catalog", TTL_SEARCH, fetch)
+
+    async def _agrupador_programs(self) -> list[dict]:
+        """Todos los programas del agrupador del portal (paginado)."""
+        out, page = [], 1
+        while True:
+            d = await _get_json(f"{API_RTVE}/agrupadores/{self.agr}/programas.json",
+                                {"size": 60, "page": page})
+            p = d.get("page", {})
+            out += [i for i in p.get("items", []) if i.get("id")]
+            if page >= int(p.get("totalPages") or 1) or page >= 10:
+                return out
+            page += 1
 
     async def resolve(self, ref: str) -> dict:
         vid = ref.split(":", 1)[1]
@@ -589,14 +641,28 @@ class TveMoviesProvider(_TveVodProvider):
     id = "tve_movies"
 
     def __init__(self) -> None:
-        super().__init__("movies", "RTVE · Películas")
+        super().__init__("movies", "RTVE Play · Películas")
 
 
 class TveSeriesProvider(_TveVodProvider):
     id = "tve_series"
 
     def __init__(self) -> None:
-        super().__init__("series", "RTVE · Series y ficción")
+        super().__init__("series", "RTVE Play · Series", AGR_SERIES)
+
+
+class TveDocsProvider(_TveVodProvider):
+    id = "tve_docs"
+
+    def __init__(self) -> None:
+        super().__init__("docs", "RTVE Play · Documentales (ARTE)", AGR_DOCS)
+
+
+class TveKidsProvider(_TveVodProvider):
+    id = "tve_kids"
+
+    def __init__(self) -> None:
+        super().__init__("kids", "RTVE Play · Infantil (Clan)", AGR_KIDS)
 
 
 # ---- router propio -----------------------------------------------------------------------
@@ -671,6 +737,8 @@ def register(api) -> None:
     api.add_provider(TveLiveProvider())
     api.add_provider(TveMoviesProvider())
     api.add_provider(TveSeriesProvider())
+    api.add_provider(TveDocsProvider())
+    api.add_provider(TveKidsProvider())
     api.add_router(router)
     api.on_startup(_arranque)
     api.on_shutdown(_paro)
