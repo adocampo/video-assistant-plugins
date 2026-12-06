@@ -59,7 +59,7 @@ from urllib.parse import quote
 import httpx
 from fastapi import APIRouter, HTTPException
 
-__version__ = "0.5.0"
+__version__ = "0.6.0"
 
 log = logging.getLogger("va.tve")
 
@@ -96,6 +96,10 @@ UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
 BASE_HEADERS = {"User-Agent": UA, "Accept-Language": "es-ES,es;q=0.9"}
 
 MOVIE_RE = re.compile(r"pel[ií]cul|estreno", re.I)
+# RTVE etiqueta «Completo» también a presentaciones, coloquios y tráilers que
+# viven en los contenedores de cine; el rótulo del título los delata.
+MOVIE_EXTRA_RE = re.compile(
+    r"\b(presentaci[oó]n|coloquio|entrevista|tr[aá]iler|making of|gala)\b", re.I)
 SERIES_RE = re.compile(r"serie|ficci[oó]n", re.I)
 KIDS_RE = re.compile(r"infantil|animaci|dibujos|clan", re.I)
 
@@ -443,6 +447,30 @@ def _vod_item(v: dict, prog: dict | None = None) -> dict:
     }
 
 
+def _is_feature(duration_ms: int | None, title: str | None) -> bool:
+    """Película de verdad (no extra): metraje largo y sin rótulo de extra.
+    La API marca «Completo» también a presentaciones de 4 min y coloquios de
+    media hora; duración (en ms) y título son lo que los separa."""
+    dur = duration_ms or 0
+    if dur and dur < 45 * 60 * 1000:
+        return False
+    return not MOVIE_EXTRA_RE.search(title or "")
+
+
+def _audio_item(a: dict) -> dict:
+    """Programa de RNE/podcast: solo audio (el portal lo reproduce igual)."""
+    return {
+        "ref": f"aud:{a['id']}",
+        "title": a.get("title") or "(sin título)",
+        "poster": a.get("thumbnail"),
+        "duration_ms": a.get("duration"),
+        "synopsis": _strip_html(a.get("description")),
+        "year": _year(a.get("dateOfEmission")),
+        "html_url": a.get("htmlUrl"),
+        "audio_only": True,
+    }
+
+
 def _prog_item(p: dict) -> dict:
     """Item a nivel de PROGRAMA (una serie, no un capítulo): la rejilla de
     series/docs/kids debe parecerse a las bibliotecas de siempre, y la lista
@@ -585,6 +613,8 @@ class _TveVodProvider:
             out, seen = [], set()
             for g in groups:
                 for it in g:
+                    if not _is_feature(it.get("duration_ms"), it.get("title")):
+                        continue
                     if it["ref"] not in seen:
                         seen.add(it["ref"])
                         out.append(it)
@@ -613,29 +643,8 @@ class _TveVodProvider:
     async def _catalog(self) -> list[dict]:
         """Escaparate sin consulta (lo que pinta la rejilla de Browse al entrar)."""
         if self.kind == "movies":
-            async def fetch():
-                # contenedores de cine ordenados por actividad; de cada uno,
-                # sus últimas películas. Se filtran tráilers y piezas cortas:
-                # el feed tal cual venía contaminado de «Tráiler para amantes…».
-                progs = await self._agrupador_programs()
-                progs.sort(key=_modkey, reverse=True)
-                groups = await asyncio.gather(
-                    *(self._videos_of(p, size=4) for p in progs[:25]),
-                    return_exceptions=True)
-                out, seen = [], set()
-                for g in groups:
-                    if isinstance(g, Exception):
-                        continue
-                    for it in g:
-                        dur = it.get("duration_ms") or 0
-                        if dur and dur < 25 * 60 * 1000:
-                            continue
-                        if it["ref"] not in seen:
-                            seen.add(it["ref"])
-                            out.append(it)
-                return out
-
-            return await _cached(f"vod:{self.kind}:catalog", TTL_SEARCH, fetch)
+            return await _cached("vod:movies:catalog", TTL_SEARCH,
+                                 self._movie_catalog)
 
         async def fetch():
             progs = await self._agrupador_programs()
@@ -643,6 +652,50 @@ class _TveVodProvider:
             return [_prog_item(p) for p in progs]
 
         return await _cached(f"vod:{self.kind}:catalog", TTL_SEARCH, fetch)
+
+    async def _movie_catalog(self) -> list[dict]:
+        """La sección «Cine» del portal: los contenedores de tipo «Contenedor
+        Películas» (Versión española, Cine de La 2, Cine internacional, Somos
+        cine…) con sus largometrajes. El resto del agrupador son magacines,
+        premios y galas que no son películas."""
+        progs = await self._agrupador_programs()
+        conts = [p for p in progs
+                 if (p.get("programType") or "") == "Contenedor Películas"]
+        conts.sort(key=_modkey, reverse=True)
+        groups = await asyncio.gather(
+            *(self._container_videos(str(p["id"])) for p in conts),
+            return_exceptions=True)
+        out, seen = [], set()
+        for g in groups:
+            if isinstance(g, Exception):
+                continue
+            for it in g:
+                if it["ref"] not in seen:
+                    seen.add(it["ref"])
+                    out.append(it)
+        return out
+
+    async def _container_videos(self, prog_id: str) -> list[dict]:
+        vids = await self._paged(
+            f"{API_RTVE}/programas/{prog_id}/videos.json", cap_pages=4)
+        return [_vod_item(v) for v in vids
+                if _is_feature(v.get("duration"), v.get("title"))]
+
+    async def _paged(self, url: str, cap_pages: int = 40) -> list[dict]:
+        """Todas las páginas de una lista de la API (máx. cap_pages × 60)."""
+        d = await _get_json(url, {"size": 60, "page": 1})
+        p = d.get("page", {})
+        items = list(p.get("items", []))
+        pages = min(int(p.get("totalPages") or 1), cap_pages)
+        if pages > 1:
+            rest = await asyncio.gather(
+                *(_get_json(url, {"size": 60, "page": n})
+                  for n in range(2, pages + 1)),
+                return_exceptions=True)
+            for r in rest:
+                if isinstance(r, dict):
+                    items += r.get("page", {}).get("items", [])
+        return [i for i in items if i.get("id")]
 
     async def _agrupador_programs(self) -> list[dict]:
         """Todos los programas del agrupador del portal (paginado)."""
@@ -658,12 +711,22 @@ class _TveVodProvider:
 
     async def resolve(self, ref: str) -> dict:
         kind, _, ident = ref.partition(":")
+        if kind == "aud":
+            # audio de RNE/podcast: mp3 directo
+            return {"url": f"https://ztnr.rtve.es/ztnr/{ident}.mp3",
+                    "headers": _vod_headers()}
         if kind == "prog":
             # ref de serie/programa: se reproduce su episodio más reciente
             vids = await self._videos_of({"id": ident}, size=1)
-            if not vids:
-                raise LookupError(f"el programa {ident} no tiene vídeos")
-            ident = vids[0]["ref"].split(":", 1)[1]
+            if vids:
+                ident = vids[0]["ref"].split(":", 1)[1]
+            else:
+                auds = await self._paged(
+                    f"{API_RTVE}/programas/{ident}/audios.json", cap_pages=1)
+                if not auds:
+                    raise LookupError(f"el programa {ident} no tiene medios")
+                return {"url": f"https://ztnr.rtve.es/ztnr/{auds[0]['id']}.mp3",
+                        "headers": _vod_headers()}
         url = await ztnr_plain(ident)
         return {"url": url, "headers": _vod_headers()}
 
@@ -709,13 +772,14 @@ class _TveVodProvider:
 
         return await _cached(f"detail:{ident}", TTL_SEARCH, fetch)
 
-    async def _episodes(self, prog_id: str, offset: int = 0,
-                        limit: int = 100) -> list[dict]:
-        """Episodios de un programa, del más reciente al más antiguo."""
-        d = await _get_json(f"{API_RTVE}/programas/{prog_id}/videos.json",
-                            {"size": limit, "page": 1})
-        vids = d.get("page", {}).get("items", [])
-        return [_vod_item(v) for v in vids[offset:offset + limit]]
+    async def _episodes(self, prog_id: str) -> list[dict]:
+        """Todos los episodios del programa (paginado), del más reciente al más
+        antiguo. Si no tiene vídeo (RNE y podcasts), se listan sus audios."""
+        vids = await self._paged(f"{API_RTVE}/programas/{prog_id}/videos.json")
+        if vids:
+            return [_vod_item(v) for v in vids]
+        auds = await self._paged(f"{API_RTVE}/programas/{prog_id}/audios.json")
+        return [_audio_item(a) for a in auds]
 
 
 class TveMoviesProvider(_TveVodProvider):
@@ -805,11 +869,11 @@ async def resolve(ref: str):
     try:
         if ref.startswith("live:"):
             return await TveLiveProvider().resolve(ref)
-        if ref.startswith(("vod:", "prog:")):
+        if ref.startswith(("vod:", "prog:", "aud:")):
             return await TveSeriesProvider().resolve(ref)
     except Exception as e:  # noqa: BLE001
         raise HTTPException(404, f"no se pudo resolver {ref}: {e}")
-    raise HTTPException(400, "ref desconocido (esperado live:…, vod:… o prog:…)")
+    raise HTTPException(400, "ref desconocido (esperado live:…, vod:…, prog:… o aud:…)")
 
 
 @router.get("/detail")
