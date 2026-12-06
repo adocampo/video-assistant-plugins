@@ -59,7 +59,7 @@ from urllib.parse import quote
 import httpx
 from fastapi import APIRouter, HTTPException
 
-__version__ = "0.6.1"
+__version__ = "0.6.2"
 
 log = logging.getLogger("va.tve")
 
@@ -433,7 +433,7 @@ def _vod_item(v: dict, prog: dict | None = None) -> dict:
         "program": pi.get("title") or (prog or {}).get("title"),
         "program_type": pi.get("programType") or (prog or {}).get("programType"),
         "age": pi.get("ageRange") or v.get("ageRange"),
-        "duration_ms": v.get("duration"),
+        "duration_ms": _dur_ms(v.get("duration")) or None,
         "geographic_restriction": bool(v.get("geolocalizado")),
         "html_url": v.get("htmlUrl"),
         # metadatos de ficha (lo que traiga la lista; el detail() completa)
@@ -447,11 +447,20 @@ def _vod_item(v: dict, prog: dict | None = None) -> dict:
     }
 
 
-def _is_feature(duration_ms: int | None, title: str | None) -> bool:
+def _dur_ms(v) -> int:
+    """Duración en ms: la API la devuelve int en videos.json y string en
+    search/programs; mezclarlas daba TypeError silencioso."""
+    try:
+        return int(v or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _is_feature(duration_ms: int | str | None, title: str | None) -> bool:
     """Película de verdad (no extra): metraje largo y sin rótulo de extra.
     La API marca «Completo» también a presentaciones de 4 min y coloquios de
-    media hora; duración (en ms) y título son lo que los separa."""
-    dur = duration_ms or 0
+    media hora; duración (en ms) y título son lo que los separan."""
+    dur = _dur_ms(duration_ms)
     if dur and dur < 45 * 60 * 1000:
         return False
     return not MOVIE_EXTRA_RE.search(title or "")
@@ -471,7 +480,7 @@ def _audio_item(a: dict) -> dict:
         "ref": f"aud:{a['id']}",
         "title": a.get("title") or "(sin título)",
         "poster": a.get("thumbnail"),
-        "duration_ms": a.get("duration"),
+        "duration_ms": _dur_ms(a.get("duration")) or None,
         "synopsis": _strip_html(a.get("description")),
         "year": _year(a.get("dateOfEmission")),
         "html_url": a.get("htmlUrl"),
