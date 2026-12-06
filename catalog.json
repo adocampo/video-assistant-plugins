@@ -17,7 +17,7 @@
       "name": "RTVE Play",
       "description": "Televisión Española (RTVE Play): canales en directo con EPG, series, películas, documentales (Canal ARTE) e infantil (Clan). Login opcional con cuenta myRTVE.",
       "stage": "experimental",
-      "version": "0.6.0",
+      "version": "0.6.1",
       "pkg": "va-tve",
       "pip": "git+https://github.com/adocampo/video-assistant-plugins.git#subdirectory=va-tve",
       "documentation": "https://github.com/adocampo/video-assistant-plugins/tree/main/va-tve"

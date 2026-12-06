@@ -59,7 +59,7 @@ from urllib.parse import quote
 import httpx
 from fastapi import APIRouter, HTTPException
 
-__version__ = "0.6.0"
+__version__ = "0.6.1"
 
 log = logging.getLogger("va.tve")
 
@@ -457,6 +457,14 @@ def _is_feature(duration_ms: int | None, title: str | None) -> bool:
     return not MOVIE_EXTRA_RE.search(title or "")
 
 
+def _is_full(v: dict) -> bool:
+    """Vídeo entero (no fragmento/teaser/resumen). El portal solo lista los
+    «Completo»; los «Fragmento» son recortes sueltos que inflaban las listas
+    (Informe Semanal: 41 de cada 60)."""
+    t = (v.get("type") or {}).get("name") or ""
+    return (not t) or t.lower().startswith("complet")
+
+
 def _audio_item(a: dict) -> dict:
     """Programa de RNE/podcast: solo audio (el portal lo reproduce igual)."""
     return {
@@ -576,9 +584,13 @@ class _TveVodProvider:
         if self.kind == "docs":
             return _is_docs(p)
         if self.kind == "news":
-            return True          # el agrupador ya es de por sí informativo
+            # en búsqueda (que es global) el agrupador no filtra: hay que
+            # casar el tipo, si no «Happy Valley» sale también en Telediarios
+            return ("informativ" in (p.get("programType") or "").lower()
+                    or "/Informativos/" in (p.get("mainTopic") or ""))
         if self.kind == "sports":
-            return True
+            return ("/Deportes/" in (p.get("mainTopic") or "")
+                    or "deporte" in (p.get("programType") or "").lower())
         return _is_kids(p)
 
     async def _videos_of(self, prog: dict, size: int = 8) -> list[dict]:
@@ -681,7 +693,7 @@ class _TveVodProvider:
         return [_vod_item(v) for v in vids
                 if _is_feature(v.get("duration"), v.get("title"))]
 
-    async def _paged(self, url: str, cap_pages: int = 40) -> list[dict]:
+    async def _paged(self, url: str, cap_pages: int = 70) -> list[dict]:
         """Todas las páginas de una lista de la API (máx. cap_pages × 60)."""
         d = await _get_json(url, {"size": 60, "page": 1})
         p = d.get("page", {})
@@ -717,9 +729,13 @@ class _TveVodProvider:
                     "headers": _vod_headers()}
         if kind == "prog":
             # ref de serie/programa: se reproduce su episodio más reciente
-            vids = await self._videos_of({"id": ident}, size=1)
-            if vids:
-                ident = vids[0]["ref"].split(":", 1)[1]
+            # entero (los fragmentos no cuentan)
+            d = await _get_json(f"{API_RTVE}/programas/{ident}/videos.json",
+                                {"size": 12})
+            fulls = [v for v in d.get("page", {}).get("items", [])
+                     if _is_full(v)]
+            if fulls:
+                ident = str(fulls[0]["id"])
             else:
                 auds = await self._paged(
                     f"{API_RTVE}/programas/{ident}/audios.json", cap_pages=1)
@@ -777,7 +793,7 @@ class _TveVodProvider:
         antiguo. Si no tiene vídeo (RNE y podcasts), se listan sus audios."""
         vids = await self._paged(f"{API_RTVE}/programas/{prog_id}/videos.json")
         if vids:
-            return [_vod_item(v) for v in vids]
+            return [_vod_item(v) for v in vids if _is_full(v)]
         auds = await self._paged(f"{API_RTVE}/programas/{prog_id}/audios.json")
         return [_audio_item(a) for a in auds]
 
