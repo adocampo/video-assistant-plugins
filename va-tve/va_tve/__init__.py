@@ -59,7 +59,7 @@ from urllib.parse import quote
 import httpx
 from fastapi import APIRouter, HTTPException
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 
 log = logging.getLogger("va.tve")
 
@@ -87,6 +87,9 @@ SOMOS_CINE = "61150"
 AGR_SERIES = "42170"
 AGR_DOCS = "42171"      # «Documentales» del portal (incluye el Canal ARTE)
 AGR_KIDS = "42431"      # «Infantiles» (el VOD de Clan)
+AGR_CINE = "42173"      # «Cine» (contenedores: Somos cine, Cine Club Play…)
+AGR_NEWS = "39814"      # «Informativos»
+AGR_SPORTS = "42191"    # «Deportes» (la oferta VOD de Teledeporte)
 
 UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/131.0 Safari/537.36")
@@ -374,10 +377,12 @@ class TveLiveProvider:
                 out.append(c)
         return out[:limit]
 
-    async def browse(self, query: str | None, limit: int) -> list[dict]:
+    async def browse(self, query: str | None, limit: int,
+                     offset: int = 0) -> list[dict]:
         # Sin consulta, la parrilla entera; con consulta, lo mismo que la
         # búsqueda (canales cuyo nombre o parrilla casan).
-        return await self.search(query or "", limit)
+        items = await self.search(query or "", limit + offset)
+        return items[offset:]
 
     async def resolve(self, ref: str) -> dict:
         perma = ref.split(":", 1)[1]
@@ -435,6 +440,33 @@ def _vod_item(v: dict, prog: dict | None = None) -> dict:
         "director": v.get("director") or (prog or {}).get("director"),
         "genres": genres,
         "imdb": v.get("idImdb") or (prog or {}).get("idImdb"),
+    }
+
+
+def _prog_item(p: dict) -> dict:
+    """Item a nivel de PROGRAMA (una serie, no un capítulo): la rejilla de
+    series/docs/kids debe parecerse a las bibliotecas de siempre, y la lista
+    de episodios la trae luego detail()."""
+    genres = [g.get("generoInf") for g in (p.get("generos") or [])
+              if g.get("generoInf")] or None
+    return {
+        "ref": f"prog:{p['id']}",
+        "title": p.get("title") or "(sin título)",
+        "poster": (p.get("imgPoster") or p.get("imgCol")
+                   or p.get("imgPortada") or p.get("thumbnail")),
+        "backdrop": p.get("imgBackground"),
+        "program": p.get("title"),
+        "program_type": p.get("programType"),
+        "age": p.get("ageRange"),
+        "year": _year(p.get("productionDate")) or _year(p.get("publicationDate")),
+        "synopsis": (_strip_html(p.get("description"))
+                     or _strip_html(p.get("longDescription"))
+                     or _strip_html(p.get("shortDescription"))),
+        "cast": p.get("casting"),
+        "director": p.get("director"),
+        "genres": genres,
+        "seasons": p.get("numSeasons"),
+        "html_url": p.get("htmlUrl"),
     }
 
 
@@ -502,6 +534,12 @@ class _TveVodProvider:
         self.title = title
         self.agr = agr
 
+    @property
+    def prog_level(self) -> bool:
+        # series, docs, kids… se navegan a nivel de programa (una tarjeta por
+        # serie); las pelis son assets en sí mismas y van a nivel de vídeo
+        return self.kind != "movies"
+
     def _matches(self, p: dict) -> bool:
         if self.kind == "movies":
             return _is_movie(p)
@@ -509,6 +547,10 @@ class _TveVodProvider:
             return _is_series(p)
         if self.kind == "docs":
             return _is_docs(p)
+        if self.kind == "news":
+            return True          # el agrupador ya es de por sí informativo
+        if self.kind == "sports":
+            return True
         return _is_kids(p)
 
     async def _videos_of(self, prog: dict, size: int = 8) -> list[dict]:
@@ -535,7 +577,10 @@ class _TveVodProvider:
             d = await _get_json(f"{API_RTVE}/search/programs",
                                 {"search": query, "size": 20})
             progs = [p for p in d.get("page", {}).get("items", [])
-                     if p.get("id") and self._matches(p)][:4]
+                     if p.get("id") and self._matches(p)]
+            if self.prog_level:
+                return [_prog_item(p) for p in progs[:limit]]
+            progs = progs[:4]
             groups = await asyncio.gather(*(self._videos_of(p) for p in progs))
             out, seen = [], set()
             for g in groups:
@@ -553,43 +598,49 @@ class _TveVodProvider:
             return []
         return items[:limit]
 
-    async def browse(self, query: str | None, limit: int) -> list[dict]:
+    async def browse(self, query: str | None, limit: int,
+                     offset: int = 0) -> list[dict]:
         if query and query.strip():
-            return await self.search(query, limit)
+            items = await self.search(query, limit + offset)
+            return items[offset:]
         try:
             items = await self._catalog()
         except Exception as e:  # noqa: BLE001 — escaparate vacío mejor que 500
             log.warning("va-tve: catálogo %s falló: %s", self.kind, e)
             return []
-        return items[:limit]
+        return items[offset:offset + limit]
 
     async def _catalog(self) -> list[dict]:
         """Escaparate sin consulta (lo que pinta la rejilla de Browse al entrar)."""
         if self.kind == "movies":
             async def fetch():
-                d = await _get_json(f"{API_RTVE}/programas/{SOMOS_CINE}/videos.json",
-                                    {"size": 60})
-                return [_vod_item(v) for v in d.get("page", {}).get("items", [])
-                        if v.get("id")]
+                # contenedores de cine ordenados por actividad; de cada uno,
+                # sus últimas películas. Se filtran tráilers y piezas cortas:
+                # el feed tal cual venía contaminado de «Tráiler para amantes…».
+                progs = await self._agrupador_programs()
+                progs.sort(key=_modkey, reverse=True)
+                groups = await asyncio.gather(
+                    *(self._videos_of(p, size=4) for p in progs[:25]),
+                    return_exceptions=True)
+                out, seen = [], set()
+                for g in groups:
+                    if isinstance(g, Exception):
+                        continue
+                    for it in g:
+                        dur = it.get("duration_ms") or 0
+                        if dur and dur < 25 * 60 * 1000:
+                            continue
+                        if it["ref"] not in seen:
+                            seen.add(it["ref"])
+                            out.append(it)
+                return out
 
             return await _cached(f"vod:{self.kind}:catalog", TTL_SEARCH, fetch)
 
         async def fetch():
             progs = await self._agrupador_programs()
             progs.sort(key=_modkey, reverse=True)
-            # un vídeo reciente por programa: la rejilla quiere títulos sueltos
-            groups = await asyncio.gather(
-                *(self._videos_of(p, size=1) for p in progs[:40]),
-                return_exceptions=True)
-            out, seen = [], set()
-            for g in groups:
-                if isinstance(g, Exception):
-                    continue
-                for it in g[:1]:
-                    if it["ref"] not in seen:
-                        seen.add(it["ref"])
-                        out.append(it)
-            return out
+            return [_prog_item(p) for p in progs]
 
         return await _cached(f"vod:{self.kind}:catalog", TTL_SEARCH, fetch)
 
@@ -606,27 +657,49 @@ class _TveVodProvider:
             page += 1
 
     async def resolve(self, ref: str) -> dict:
-        vid = ref.split(":", 1)[1]
-        url = await ztnr_plain(vid)
+        kind, _, ident = ref.partition(":")
+        if kind == "prog":
+            # ref de serie/programa: se reproduce su episodio más reciente
+            vids = await self._videos_of({"id": ident}, size=1)
+            if not vids:
+                raise LookupError(f"el programa {ident} no tiene vídeos")
+            ident = vids[0]["ref"].split(":", 1)[1]
+        url = await ztnr_plain(ident)
         return {"url": url, "headers": _vod_headers()}
 
     async def detail(self, ref: str) -> dict:
-        """Ficha completa de un VOD: metadatos del asset + pistas reales del
-        master HLS. El core puede tratar esto como la ficha de una «fuente de
-        vídeos más» sin saber nada de RTVE."""
-        vid = ref.split(":", 1)[1]
+        """Ficha completa: metadatos + pistas reales del master HLS y, si el
+        ref es de programa (serie/docs/kids…), la lista de episodios en
+        `episodes` para que el core la pinte como la de cualquier serie."""
+        kind, _, ident = ref.partition(":")
+
+        if kind == "prog":
+            async def fetch_prog():
+                d = await _get_json(f"{API_RTVE}/programas/{ident}.json")
+                items = d.get("page", {}).get("items", [])
+                if not items:
+                    raise LookupError(f"programa desconocido: {ident}")
+                prog = items[0]
+                item = _prog_item(prog)
+                try:
+                    item["episodes"] = await self._episodes(ident)
+                except Exception:  # noqa: BLE001 — ficha sin episodios, no sin ficha
+                    item["episodes"] = []
+                return item
+
+            return await _cached(f"detail:prog:{ident}", TTL_SEARCH, fetch_prog)
 
         async def fetch():
-            d = await _get_json(f"{API_RTVE}/videos/{vid}.json")
+            d = await _get_json(f"{API_RTVE}/videos/{ident}.json")
             items = d.get("page", {}).get("items", [])
             if not items:
-                raise LookupError(f"vídeo desconocido: {vid}")
+                raise LookupError(f"vídeo desconocido: {ident}")
             v = items[0]
             item = _vod_item(v)
             item["synopsis"] = (_strip_html(v.get("description"))
                                 or item.get("synopsis"))
             try:
-                url = await ztnr_plain(vid)
+                url = await ztnr_plain(ident)
                 audio, subtitles = await tracks_for(url)
             except Exception:  # noqa: BLE001 — ficha sin pistas, no sin ficha
                 audio, subtitles = [], []
@@ -634,14 +707,22 @@ class _TveVodProvider:
             item["subtitles"] = subtitles
             return item
 
-        return await _cached(f"detail:{vid}", TTL_SEARCH, fetch)
+        return await _cached(f"detail:{ident}", TTL_SEARCH, fetch)
+
+    async def _episodes(self, prog_id: str, offset: int = 0,
+                        limit: int = 100) -> list[dict]:
+        """Episodios de un programa, del más reciente al más antiguo."""
+        d = await _get_json(f"{API_RTVE}/programas/{prog_id}/videos.json",
+                            {"size": limit, "page": 1})
+        vids = d.get("page", {}).get("items", [])
+        return [_vod_item(v) for v in vids[offset:offset + limit]]
 
 
 class TveMoviesProvider(_TveVodProvider):
     id = "tve_movies"
 
     def __init__(self) -> None:
-        super().__init__("movies", "RTVE Play · Películas")
+        super().__init__("movies", "RTVE Play · Películas", AGR_CINE)
 
 
 class TveSeriesProvider(_TveVodProvider):
@@ -663,6 +744,20 @@ class TveKidsProvider(_TveVodProvider):
 
     def __init__(self) -> None:
         super().__init__("kids", "RTVE Play · Infantil (Clan)", AGR_KIDS)
+
+
+class TveNewsProvider(_TveVodProvider):
+    id = "tve_news"
+
+    def __init__(self) -> None:
+        super().__init__("news", "RTVE Play · Informativos", AGR_NEWS)
+
+
+class TveSportsProvider(_TveVodProvider):
+    id = "tve_sports"
+
+    def __init__(self) -> None:
+        super().__init__("sports", "RTVE Play · Deportes (TDP)", AGR_SPORTS)
 
 
 # ---- router propio -----------------------------------------------------------------------
@@ -705,24 +800,29 @@ async def login(force: bool = True):
 
 @router.get("/resolve")
 async def resolve(ref: str):
-    """Atajo: resuelve un ref del plugin (``live:la-1``, ``vod:12345``)."""
+    """Atajo: resuelve un ref del plugin (``live:la-1``, ``vod:12345``,
+    ``prog:169690`` → su episodio más reciente)."""
     try:
         if ref.startswith("live:"):
             return await TveLiveProvider().resolve(ref)
-        if ref.startswith("vod:"):
-            return await TveMoviesProvider().resolve(ref)
+        if ref.startswith(("vod:", "prog:")):
+            return await TveSeriesProvider().resolve(ref)
     except Exception as e:  # noqa: BLE001
         raise HTTPException(404, f"no se pudo resolver {ref}: {e}")
-    raise HTTPException(400, "ref desconocido (esperado live:… o vod:…)")
+    raise HTTPException(400, "ref desconocido (esperado live:…, vod:… o prog:…)")
 
 
 @router.get("/detail")
 async def detail(ref: str):
-    """Ficha de un VOD (metadatos + pistas de audio/subtítulos del master)."""
-    if not ref.startswith("vod:"):
-        raise HTTPException(400, "ref desconocido (esperado vod:…)")
+    """Ficha de un VOD o de un programa (metadatos + pistas + episodios)."""
+    if ref.startswith("vod:"):
+        prov = TveMoviesProvider()
+    elif ref.startswith("prog:"):
+        prov = TveSeriesProvider()
+    else:
+        raise HTTPException(400, "ref desconocido (esperado vod:… o prog:…)")
     try:
-        return await TveMoviesProvider().detail(ref)
+        return await prov.detail(ref)
     except LookupError as e:
         raise HTTPException(404, str(e))
     except Exception as e:  # noqa: BLE001
@@ -739,6 +839,8 @@ def register(api) -> None:
     api.add_provider(TveSeriesProvider())
     api.add_provider(TveDocsProvider())
     api.add_provider(TveKidsProvider())
+    api.add_provider(TveNewsProvider())
+    api.add_provider(TveSportsProvider())
     api.add_router(router)
     api.on_startup(_arranque)
     api.on_shutdown(_paro)

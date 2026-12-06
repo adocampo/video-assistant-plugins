@@ -1,6 +1,6 @@
 [project]
 name = "va-tve"
-version = "0.4.0"
+version = "0.5.0"
 description = "Plugin de Video Assistant: RTVE Play — TV en directo, series, películas, documentales (ARTE) e infantil (Clan)"
 requires-python = ">=3.12"
 dependencies = ["httpx>=0.27"]
