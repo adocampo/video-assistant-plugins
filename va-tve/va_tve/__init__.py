@@ -47,6 +47,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import html as _html
 import logging
 import os
 import re
@@ -56,7 +57,7 @@ from urllib.parse import quote
 import httpx
 from fastapi import APIRouter, HTTPException
 
-__version__ = "0.2.2"
+__version__ = "0.3.0"
 
 log = logging.getLogger("va.tve")
 
@@ -313,6 +314,36 @@ def _golumi_url(golumi: str) -> str:
     return f"{LIVE_HOST}/{base}dvr.m3u8"
 
 
+_ATTR_RE = re.compile(r'([A-Z-]+)=("([^"]*)"|[^,]*)')
+
+
+async def tracks_for(url: str) -> tuple[list[dict], list[dict]]:
+    """Pistas de audio y subtítulos declaradas en el master HLS (EXT-X-MEDIA).
+    RTVE publica V.O. («Idioma Original», qaa) y subtítulos en varias lenguas."""
+    async def fetch():
+        try:
+            r = await _http().get(url)
+            r.raise_for_status()
+        except Exception as e:  # noqa: BLE001 — sin pistas mejor que petar
+            log.debug("va-tve: pistas de %s no legibles: %s", url, e)
+            return [], []
+        auds, subs = [], []
+        for line in r.text.splitlines():
+            if not line.startswith("#EXT-X-MEDIA:"):
+                continue
+            a = {k: (v3 or v2 or "")
+                 for k, v2, v3 in _ATTR_RE.findall(line)}
+            if a.get("TYPE") not in ("AUDIO", "SUBTITLES"):
+                continue
+            entry = {"language": a.get("LANGUAGE", ""),
+                     "name": a.get("NAME", ""),
+                     "default": a.get("DEFAULT") == "YES"}
+            (auds if a["TYPE"] == "AUDIO" else subs).append(entry)
+        return auds, subs
+
+    return await _cached(f"tracks:{url}", TTL_RESOLVE, fetch)
+
+
 def _vod_headers() -> dict:
     return {"User-Agent": UA, "Referer": "https://www.rtve.es/"}
 
@@ -361,21 +392,44 @@ class TveLiveProvider:
         return {"url": url, "headers": _vod_headers()}
 
 
+def _strip_html(s: str | None) -> str | None:
+    if not s:
+        return None
+    return _html.unescape(re.sub(r"<[^>]+>", " ", s)).strip() or None
+
+
+def _year(d: str | None) -> str | None:
+    # dateOfEmission llega como «01-12-2026 02:55:00» (dd-mm-aaaa)
+    m = re.search(r"-(\d{4})\b", d or "")
+    return m.group(1) if m else None
+
+
 def _vod_item(v: dict, prog: dict | None = None) -> dict:
     pi = v.get("programInfo") or (prog or {})
     prev = v.get("previews") or {}
     poster = (prev.get("vertical") or v.get("thumbnail")
               or (prog or {}).get("imgPoster") or (prog or {}).get("thumbnail"))
+    genres = [g.get("generoInf") for g in (v.get("generos") or [])
+              if g.get("generoInf")] or None
     return {
         "ref": f"vod:{v['id']}",
         "title": v.get("title") or "(sin título)",
         "poster": poster,
+        "backdrop": prev.get("horizontal2") or prev.get("horizontal"),
         "program": pi.get("title") or (prog or {}).get("title"),
         "program_type": pi.get("programType") or (prog or {}).get("programType"),
         "age": pi.get("ageRange") or v.get("ageRange"),
         "duration_ms": v.get("duration"),
         "geographic_restriction": bool(v.get("geolocalizado")),
         "html_url": v.get("htmlUrl"),
+        # metadatos de ficha (lo que traiga la lista; el detail() completa)
+        "synopsis": (v.get("shortDescription") or _strip_html(v.get("description"))
+                     or _strip_html((prog or {}).get("description"))),
+        "year": _year(v.get("dateOfEmission")),
+        "cast": v.get("casting") or (prog or {}).get("casting"),
+        "director": v.get("director") or (prog or {}).get("director"),
+        "genres": genres,
+        "imdb": v.get("idImdb") or (prog or {}).get("idImdb"),
     }
 
 
@@ -504,6 +558,32 @@ class _TveVodProvider:
         url = await ztnr_plain(vid)
         return {"url": url, "headers": _vod_headers()}
 
+    async def detail(self, ref: str) -> dict:
+        """Ficha completa de un VOD: metadatos del asset + pistas reales del
+        master HLS. El core puede tratar esto como la ficha de una «fuente de
+        vídeos más» sin saber nada de RTVE."""
+        vid = ref.split(":", 1)[1]
+
+        async def fetch():
+            d = await _get_json(f"{API_RTVE}/videos/{vid}.json")
+            items = d.get("page", {}).get("items", [])
+            if not items:
+                raise LookupError(f"vídeo desconocido: {vid}")
+            v = items[0]
+            item = _vod_item(v)
+            item["synopsis"] = (_strip_html(v.get("description"))
+                                or item.get("synopsis"))
+            try:
+                url = await ztnr_plain(vid)
+                audio, subtitles = await tracks_for(url)
+            except Exception:  # noqa: BLE001 — ficha sin pistas, no sin ficha
+                audio, subtitles = [], []
+            item["audio"] = audio
+            item["subtitles"] = subtitles
+            return item
+
+        return await _cached(f"detail:{vid}", TTL_SEARCH, fetch)
+
 
 class TveMoviesProvider(_TveVodProvider):
     id = "tve_movies"
@@ -568,6 +648,19 @@ async def resolve(ref: str):
     except Exception as e:  # noqa: BLE001
         raise HTTPException(404, f"no se pudo resolver {ref}: {e}")
     raise HTTPException(400, "ref desconocido (esperado live:… o vod:…)")
+
+
+@router.get("/detail")
+async def detail(ref: str):
+    """Ficha de un VOD (metadatos + pistas de audio/subtítulos del master)."""
+    if not ref.startswith("vod:"):
+        raise HTTPException(400, "ref desconocido (esperado vod:…)")
+    try:
+        return await TveMoviesProvider().detail(ref)
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(502, f"no se pudo la ficha de {ref}: {e}")
 
 
 # ---- registro -----------------------------------------------------------------------------
