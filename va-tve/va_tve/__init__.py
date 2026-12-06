@@ -56,7 +56,7 @@ from urllib.parse import quote
 import httpx
 from fastapi import APIRouter, HTTPException
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 
 log = logging.getLogger("va.tve")
 

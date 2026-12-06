@@ -2,8 +2,23 @@
   "domain": "va_tve",
   "name": "RTVE (La 1, La 2, 24 h…)",
   "description": "Televisión Española: canales en directo con EPG (La 1, La 2, 24 h, Clan, Teledeporte y canales temáticos) más películas y series de RTVE Play. Login opcional con cuenta myRTVE.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "provides": ["search"],
   "stage": "experimental",
+  "config": [
+    {
+      "key": "username",
+      "type": "text",
+      "label": "Usuario myRTVE (correo)",
+      "required": false,
+      "help": "Opcional. El directo y el VOD público no necesitan sesión."
+    },
+    {
+      "key": "password",
+      "type": "password",
+      "label": "Contraseña myRTVE",
+      "required": false
+    }
+  ],
   "documentation": "https://github.com/adocampo/video-assistant-plugins/tree/main/va-tve"
 }
