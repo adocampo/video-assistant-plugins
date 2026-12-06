@@ -1,6 +1,6 @@
 [project]
 name = "va-tve"
-version = "0.2.1"
+version = "0.2.2"
 description = "Plugin de Video Assistant: TV en directo y catálogo de RTVE (myRTVE)"
 requires-python = ">=3.12"
 dependencies = ["httpx>=0.27"]

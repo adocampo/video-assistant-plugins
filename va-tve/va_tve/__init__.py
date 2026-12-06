@@ -56,7 +56,7 @@ from urllib.parse import quote
 import httpx
 from fastapi import APIRouter, HTTPException
 
-__version__ = "0.2.1"
+__version__ = "0.2.2"
 
 log = logging.getLogger("va.tve")
 
@@ -294,6 +294,25 @@ async def ztnr_plain(asset_id: str) -> str:
     return await _cached(f"ztnr:{asset_id}", TTL_RESOLVE, fetch)
 
 
+async def _alive(url: str) -> bool:
+    """¿Vive esa playlist? (los idGolumi de canales-evento y de algún
+    temático están caducos y devuelven 404 hasta que empieza el evento)."""
+    async def probe():
+        try:
+            return (await _http().head(url)).status_code == 200
+        except Exception:  # noqa: BLE001 — si no se puede sondear, no está
+            return False
+
+    return await _cached(f"alive:{url}", TTL_RESOLVE, probe)
+
+
+def _golumi_url(golumi: str) -> str:
+    # los lineales traen idGolumi con guion bajo final («rtvesec/la1/la1_main_»)
+    # y los eventos sin él («eventual/oca/irtve24_main»): normalizamos el pegamento
+    base = golumi if golumi.endswith("_") else golumi + "_"
+    return f"{LIVE_HOST}/{base}dvr.m3u8"
+
+
 def _vod_headers() -> dict:
     return {"User-Agent": UA, "Referer": "https://www.rtve.es/"}
 
@@ -327,12 +346,17 @@ class TveLiveProvider:
     async def resolve(self, ref: str) -> dict:
         perma = ref.split(":", 1)[1]
         info = await channel_info(perma)
-        golumi = info.get("idGolumi")
-        if golumi:
-            url = f"{LIVE_HOST}/{golumi}dvr.m3u8"
-        elif info.get("idAsset"):
+        url = None
+        if info.get("idGolumi"):
+            cand = _golumi_url(info["idGolumi"])
+            # hay canales (Radio 3 Webcam) cuyo idGolumi está caducado o que
+            # vienen con requireLogged: si el directo no responde, ztnr da la
+            # ruta buena vía su idAsset
+            if await _alive(cand):
+                url = cand
+        if url is None and info.get("idAsset"):
             url = await ztnr_plain(str(info["idAsset"]))
-        else:
+        if url is None:
             raise LookupError(f"el directo {perma} no tiene stream")
         return {"url": url, "headers": _vod_headers()}
 
