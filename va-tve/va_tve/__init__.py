@@ -55,12 +55,14 @@ import os
 import re
 import time
 import unicodedata
+from datetime import datetime, timedelta
 from urllib.parse import quote
+from zoneinfo import ZoneInfo
 
 import httpx
 from fastapi import APIRouter, HTTPException
 
-__version__ = "0.6.5"
+__version__ = "0.6.6"
 
 log = logging.getLogger("va.tve")
 
@@ -272,7 +274,7 @@ _STOP = {"el", "la", "los", "las", "un", "una", "de", "del", "y", "o", "en",
 # title and poisons every lookup. Spanish literals: data, not prose.
 _BLOCK_PREFIX = re.compile(
     r"^(?:la\s+pel[ií]cula\s+de\s+la\s+semana|cine\s+de\s+barrio|pelicul[óo]n"
-    r"|cine\s+de\s+la\s+2|gran\s+pel[ií]cula)[\s:·—-]+", re.I)
+    r"|cine\s+de\s+la\s+2|cine\s+clan|gran\s+pel[ií]cula)[\s:·—-]+", re.I)
 
 
 def _title_sim(a: str, b: str) -> float:
@@ -336,21 +338,136 @@ async def program_summary(title: str) -> dict:
     return await _cached(f"summary:{nq}", TTL_SUMMARY, fetch)
 
 
+# ---- the web guide: full titles, synopses, the rest of the evening ------------
+#
+# The live API truncates long titles («LA PELICULA DE LA SEMANA INDIANA JONES
+# Y» is «…El reino de la calavera de cristal») and ships no synopsis. RTVE's
+# own guide pages (www.rtve.es/play/guia-tve) are server-rendered and carry
+# the whole box: channel, slot, original title, full title and synopsis.
+# Scraping them is the plugin's honest way to complete its own EPG without
+# depending on anything outside RTVE. Spanish literals below: data, not prose.
+
+GUIDE_PAGES = ("https://www.rtve.es/play/guia-tve/",
+               "https://www.rtve.es/play/guia-tve/canales-digitales/")
+TTL_GUIDE = 20 * 60.0        # the guide window slides; half an hour is honest
+
+_BOX_RE = re.compile(
+    r'cademi[^>]*>([^<]+)</span><span class="datemi">([^<]*)</span>'
+    r'<span class="horemi">(\d{1,2}:\d{2})-(\d{1,2}:\d{2})</span></span>'
+    r'<strong><span class="pretitle">([^<]*)</span>'
+    r'<span class="maintitle">([^<]*)</span></strong>(?:<p>(.*?)</p>)?',
+    re.S)
+
+_MADRID = ZoneInfo("Europe/Madrid")
+
+
+async def guide_entries() -> list[dict]:
+    """The programs RTVE publishes in its web guide as {channel, start, end
+    (epoch s), title, original, synopsis}. The pages only answer for the
+    window around now — exactly what the guide card needs. Best effort: a
+    page that doesn't answer, or whose markup moved, contributes nothing."""
+    async def fetch():
+        out = []
+        for url in GUIDE_PAGES:
+            try:
+                r = await _http().get(url, headers={"User-Agent": UA,
+                                                    "Accept-Language": "es-ES,es;q=0.9"})
+                r.raise_for_status()
+                page = r.text
+            except Exception as e:  # noqa: BLE001 — the guide is garnish
+                log.warning("va-tve: guide page %s unreadable: %s", url, e)
+                continue
+            today = datetime.now(_MADRID).date()
+            for chan, day, t0, t1, pre, main, syn in _BOX_RE.findall(page):
+                if _fold(day) != "hoy":     # anything else is a surprise: skip
+                    continue
+                try:
+                    start = datetime.strptime(f"{today} {t0}", "%Y-%m-%d %H:%M")
+                    end = datetime.strptime(f"{today} {t1}", "%Y-%m-%d %H:%M")
+                except ValueError:
+                    continue
+                start = start.replace(tzinfo=_MADRID)
+                end = end.replace(tzinfo=_MADRID)
+                if end <= start:            # crossing midnight («23:40-00:40»)
+                    end += timedelta(days=1)
+                out.append({"channel": chan.strip(),
+                            "start": start.timestamp(), "end": end.timestamp(),
+                            "title": _strip_html(main) or "",
+                            "original": _strip_html(pre) or "",
+                            "synopsis": _strip_html(syn) or ""})
+        return out
+
+    return await _cached("guide_entries", TTL_GUIDE, fetch)
+
+
+def _guide_for(label: str, by_chan: dict) -> list[dict]:
+    """The guide's entries for one live channel: the labels are close but not
+    identical («24 Horas»/«24 horas», «RTVE Play Cocina»/«Cocina»), so after
+    the exact fold try containment of one inside the other."""
+    f = _fold(label)
+    if not f:
+        return []
+    if f in by_chan:
+        return by_chan[f]
+    for label2, entries in by_chan.items():
+        if len(label2) >= 4 and (label2 in f or f in label2):
+            return entries
+    return []
+
+
+def _rtve_str(ts: float) -> str:
+    """epoch seconds in the wire format the live EPG uses for inicio/fin."""
+    return datetime.fromtimestamp(ts, _MADRID).strftime("%d-%m-%Y %H:%M:%S")
+
+
+def _rtve_dt(s: str | None):
+    """«13-12-2026 22:00:00» as a Madrid datetime, or None."""
+    try:
+        return datetime.strptime(s, "%d-%m-%Y %H:%M:%S").replace(tzinfo=_MADRID)
+    except (TypeError, ValueError):
+        return None
+
+
 async def _enrich_summaries(items: list[dict]) -> None:
-    """Give each channel's current program its «sinopsis» (and the catalog's
-    full «titulo_completo» when the EPG truncated the title) — wire keys,
-    like titulo/inicio/fin. Best effort: a title the catalog doesn't
-    recognize gets nothing, and the card falls back to whatever else the
-    core has."""
+    """Complete each live channel's current program with RTVE's own words:
+    the web guide's box wins (full «titulo_completo» when the live EPG
+    truncated its own, the «sinopsis», and the rest of the evening as
+    epg.upcoming); the program catalog backs up where the guide has no box
+    for the channel. Wire keys, like titulo/inicio/fin. Best effort: a
+    program nothing recognizes gets nothing, and the card falls back to
+    whatever else the core has."""
+    guide = await guide_entries()
+    by_chan: dict[str, list] = {}
+    for e in guide:
+        by_chan.setdefault(_fold(e["channel"]), []).append(e)
+
     async def one(item):
         now = item["epg"]["now"]
-        if now and now.get("titulo"):
+        if not now or not now.get("titulo"):
+            return
+        entries = _guide_for(item.get("channel") or "", by_chan)
+        start = _rtve_dt(now.get("inicio"))
+        box = next((e for e in entries
+                    if start and e["start"] - 900 <= start.timestamp() < e["end"]),
+                   None)
+        if box:
+            if _fold(box["title"]) != _fold(now["titulo"]):
+                now["titulo_completo"] = box["title"]
+            if box["synopsis"]:
+                now["sinopsis"] = box["synopsis"]
+        if not now.get("sinopsis"):
             s = await program_summary(now["titulo"])
             if s.get("sinopsis"):
                 now["sinopsis"] = s["sinopsis"]
             nombre = s.get("nombre") or ""
             if nombre and _fold(nombre) != _fold(_BLOCK_PREFIX.sub("", now["titulo"])):
                 now["titulo_completo"] = nombre
+        ups = [e for e in entries if e["start"] > time.time()][:6]
+        if ups:
+            item["epg"]["upcoming"] = [
+                {"titulo": e["title"], "subtitulo": e["original"],
+                 "inicio": _rtve_str(e["start"]), "fin": _rtve_str(e["end"])}
+                for e in ups]
 
     try:
         await asyncio.gather(*(one(i) for i in items))
