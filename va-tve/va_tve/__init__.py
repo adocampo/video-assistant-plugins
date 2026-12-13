@@ -62,7 +62,7 @@ from zoneinfo import ZoneInfo
 import httpx
 from fastapi import APIRouter, HTTPException
 
-__version__ = "0.6.6"
+__version__ = "0.6.7"
 
 log = logging.getLogger("va.tve")
 
@@ -246,10 +246,25 @@ def _live_item(c: dict) -> dict | None:
     golumi = c.get("idGolumi")
     if not perma or not golumi:
         return None          # event with no associated stream: skip
-    canal = c.get("canal") or perma
+    # one-off events («estudio-estadio-13-diciembre») carry no canal: their
+    # own title names them. Spanish literals: data, not prose.
+    canal = c.get("canal") or c.get("titulo") or perma
+    canal = {"la-2-cat": "La 2 Catalunya"}.get(perma, canal)
     now = c.get("now") or {}
     nxt = c.get("next") or {}
-    title = canal if not now.get("titulo") else f"{canal} · {now['titulo']}"
+    if not now and not nxt and c.get("titulo") and c.get("inicio"):
+        # the event item IS the program: «Estudio Estadio», «España -
+        # Noruega»… live now or scheduled, with its own start and duration
+        prog = {"titulo": c["titulo"], "inicio": c["inicio"],
+                "fin": _rtve_plus(c["inicio"], int(c.get("duracion") or 0))}
+        if c.get("descripcion"):
+            prog["sinopsis"] = c["descripcion"]
+        if c.get("live"):
+            now = prog
+        else:
+            nxt = prog
+    title = (f"{canal} · {now['titulo']}"
+             if now.get("titulo") and now["titulo"] != canal else canal)
     return {
         "ref": f"live:{perma}",
         "title": title,
@@ -271,10 +286,31 @@ _STOP = {"el", "la", "los", "las", "un", "una", "de", "del", "y", "o", "en",
          "the", "of", "and"}
 
 # RTVE airs movies inside branded blocks; the block name rides in the EPG
-# title and poisons every lookup. Spanish literals: data, not prose.
+# title and poisons every lookup. Somos Cine labels its movies by genre
+# («Comedia - Campeones»). Spanish literals: data, not prose.
 _BLOCK_PREFIX = re.compile(
-    r"^(?:la\s+pel[ií]cula\s+de\s+la\s+semana|cine\s+de\s+barrio|pelicul[óo]n"
-    r"|cine\s+de\s+la\s+2|cine\s+clan|gran\s+pel[ií]cula)[\s:·—-]+", re.I)
+    r"^(?:(?:la\s+pel[ií]cula\s+de\s+la\s+semana|cine\s+de\s+barrio|pelicul[óo]n"
+    r"|cine\s+de\s+la\s+2|cine\s+clan|gran\s+pel[ií]cula)[\s:·—-]+"
+    r"|(?:comedia|drama|thriller|terror|acci[oó]n|aventura|western"
+    r"|animaci[oó]n|ciencia\s+ficci[oó]n|comedia\s+rom[aá]ntica)\s*[-–—:]\s*)",
+    re.I)
+
+
+_FAST_SHOW = re.compile(r"^rtve(?: play)? (.+)$", re.I)
+# channels that are a brand, not a program: their label is never a title
+_NOT_A_SHOW = {"somos cine", "conciertos radio 3"}
+
+
+def _show_from_channel(label: str) -> str:
+    """The program a fast channel is dedicated to: «RTVE Play La Promesa» is
+    «La Promesa». '' when the label isn't a show (brands, «RTVE 70 Años»)."""
+    m = _FAST_SHOW.match((label or "").strip())
+    if not m:
+        return ""
+    show = m.group(1).strip()
+    if not show or show[0].isdigit() or _fold(show) in _NOT_A_SHOW:
+        return ""
+    return show
 
 
 def _title_sim(a: str, b: str) -> float:
@@ -420,6 +456,14 @@ def _rtve_str(ts: float) -> str:
     return datetime.fromtimestamp(ts, _MADRID).strftime("%d-%m-%Y %H:%M:%S")
 
 
+def _rtve_plus(s: str, minutes: int) -> str:
+    """«13-12-2026 21:57:00» plus a duration in minutes, same format."""
+    dt = _rtve_dt(s)
+    if not dt:
+        return s
+    return (dt + timedelta(minutes=minutes)).strftime("%d-%m-%Y %H:%M:%S")
+
+
 def _rtve_dt(s: str | None):
     """«13-12-2026 22:00:00» as a Madrid datetime, or None."""
     try:
@@ -462,6 +506,16 @@ async def _enrich_summaries(items: list[dict]) -> None:
             nombre = s.get("nombre") or ""
             if nombre and _fold(nombre) != _fold(_BLOCK_PREFIX.sub("", now["titulo"])):
                 now["titulo_completo"] = nombre
+        # fast channels: the live title is often an episode number or a guest
+        # («Episodio 139», «Zahara y Juan Sanguino»); the channel itself is
+        # the show's identity, so ask for it under the channel's name
+        show = _show_from_channel(item.get("channel") or "")
+        if show and _fold(show) not in _fold(now["titulo"]):
+            if not now.get("sinopsis"):
+                s = await program_summary(show)
+                if s.get("sinopsis"):
+                    now["sinopsis"] = s["sinopsis"]
+            now.setdefault("titulo_completo", show)
         ups = [e for e in entries if e["start"] > time.time()][:6]
         if ups:
             item["epg"]["upcoming"] = [
