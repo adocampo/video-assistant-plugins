@@ -1,8 +1,8 @@
 {
   "domain": "va_tve",
   "name": "RTVE Play",
-  "description": "Televisión Española (RTVE Play): canales en directo con EPG, series, películas, documentales (Canal ARTE) e infantil (Clan). Login opcional con cuenta myRTVE.",
-  "version": "0.6.2",
+  "description": "Televisión Española (RTVE Play): live channels with EPG, series, movies, documentaries (ARTE channel) and kids (Clan). Optional login with a myRTVE account.",
+  "version": "0.6.3",
   "provides": [
     "search"
   ],
@@ -11,14 +11,14 @@
     {
       "key": "username",
       "type": "text",
-      "label": "Usuario myRTVE (correo)",
+      "label": "myRTVE user (email)",
       "required": false,
-      "help": "Opcional. El directo y el VOD público no necesitan sesión."
+      "help": "Optional. Live TV and public VOD need no session."
     },
     {
       "key": "password",
       "type": "password",
-      "label": "Contraseña myRTVE",
+      "label": "myRTVE password",
       "required": false
     }
   ],

@@ -1,12 +1,12 @@
-"""va-hello: el «hola mundo» de los plugins de Video Assistant.
+"""va-hello: the "hello world" of Video Assistant plugins.
 
-Instalable como cualquier plugin de terceros (igual que Music Assistant):
+Installable like any third-party plugin (same as Music Assistant):
 
     pip install ./examples/va-hello
-    pip install git+https://github.com/alguien/va-hello.git
+    pip install git+https://github.com/someone/va-hello.git
 
-Demuestra el contrato entero: proveedor con config propia, router y hook de
-arranque. Ver docs/plugins.md.
+Demonstrates the whole contract: a provider with its own config, a router and
+a startup hook. See docs/plugins.md.
 """
 from fastapi import APIRouter
 
@@ -17,13 +17,13 @@ _api = None
 
 class HelloProvider:
     id = "hello"
-    title = "Saludos"
+    title = "Greetings"
 
     async def search(self, query: str, limit: int) -> list[dict]:
-        saludo = (_api.config().get("saludo") if _api else "") or "Hola"
+        greeting = (_api.config().get("greeting") if _api else "") or "Hello"
         return [{
             "ref": f"hello:{query}",
-            "title": f"{saludo}, {query}!",
+            "title": f"{greeting}, {query}!",
             "poster": None,
         }][:limit]
 
@@ -45,10 +45,10 @@ def register(api) -> None:
     _api = api
     api.add_provider(HelloProvider())
     api.add_router(router)
-    api.on_startup(_arranque)
+    api.on_startup(_startup)
 
 
-async def _arranque() -> None:
-    # si esto reventase, el plugin quedaría "degraded" y VA arrancaría igual
+async def _startup() -> None:
+    # if this blew up, the plugin would be "degraded" and VA would start anyway
     import logging
-    logging.getLogger("va.hello").info("va-hello en marcha")
+    logging.getLogger("va.hello").info("va-hello running")

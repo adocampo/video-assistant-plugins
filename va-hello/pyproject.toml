@@ -1,7 +1,7 @@
 [project]
 name = "va-hello"
 version = "0.1.0"
-description = "Plugin de ejemplo del sistema de plugins de Video Assistant"
+description = "Example plugin for the Video Assistant plugin system"
 requires-python = ">=3.12"
 dependencies = []
 

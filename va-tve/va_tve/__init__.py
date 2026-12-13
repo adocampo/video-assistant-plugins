@@ -1,49 +1,49 @@
-"""va-tve: Televisión Española (RTVE / myRTVE) como proveedor de Video Assistant.
+"""va-tve: Spanish public television (RTVE / myRTVE) as a Video Assistant provider.
 
-Expone cinco proveedores:
+Exposes five providers:
 
-  * ``tve_live``   — canales en directo (La 1, La 2, 24 h, Clan, Teledeporte,
-    canales temáticos de RTVE Play…) con EPG «ahora / después».
-  * ``tve_movies`` — películas del catálogo de RTVE Play.
-  * ``tve_series`` — series y ficción del catálogo de RTVE Play.
-  * ``tve_docs``   — documentales del portal (incluye el Canal ARTE).
-  * ``tve_kids``   — VOD infantil (Clan).
+  * ``tve_live``   — live channels (La 1, La 2, 24 h, Clan, Teledeporte,
+    RTVE Play thematic channels…) with now/next EPG.
+  * ``tve_movies`` — movies from the RTVE Play catalog.
+  * ``tve_series`` — series and fiction from the RTVE Play catalog.
+  * ``tve_docs``   — documentaries from the portal (includes the ARTE channel).
+  * ``tve_kids``   — kids VOD (Clan).
 
-Y un router propio (``/api/x-tve``) con listado de canales, EPG, estado y
-forzado de login.
+Plus its own router (``/api/x-tve``) with channel listing, EPG, status and
+forced login.
 
-Cómo funciona la API de RTVE (investigada sobre play.rtve.es / www.rtve.es,
-diciembre 2026):
+How the RTVE API works (researched on play.rtve.es / www.rtve.es,
+December 2026):
 
-  * Canales + EPG: ``api.rtve.es/api/lives/agr-directos/{id}/directos.json``
-    (colecciones 1 = canales lineales, 10187 = canales temáticos) y
+  * Channels + EPG: ``api.rtve.es/api/lives/agr-directos/{id}/directos.json``
+    (collections 1 = linear channels, 10187 = thematic channels) and
     ``www.rtve.es/api/lives/directos/{permalink}.json`` (before/now/next).
-  * Directo reproducible: cada canal lleva ``idGolumi`` (p. ej.
-    ``rtvesec/la1/la1_main_``); la variante **sin** sufijo ``_drm`` de su HLS
-    (``rtvelivestream.rtve.es/{idGolumi}dvr.m3u8``) se sirve limpia de DRM y
-    sin token. La variante ``_drm`` es FairPlay: nunca se usa desde aquí.
-  * VOD: la búsqueda real es ``api.rtve.es/api/search/programs?search=`` (el
-    ``q`` de la API clásica se ignora). La clasificación en películas/series
-    usa ``programType`` («Contenedor Películas», «Series Diarias»…), el
-    ``mainTopic`` (``…/Cine/…``) y los géneros ``GEN_CINE*``. De cada programa
-    se traen sus vídeos con ``programas/{id}/videos.json`` (en RTVE una
-    película es además un programa cuyo id es el del asset). La URL de play
-    se obtiene de la redirección de ``ztnr.rtve.es/ztnr/{id}.m3u8``; cuando el
-    destino apunta a ``..._drm.m3u8`` se prueba la ruta gemela sin ``_drm``,
-    que RTVE sirve sin cifrar (verificado sobre assets marcados hasDRM).
-  * Login myRTVE: Gigya (``accounts.eu1.gigya.com/accounts.login`` con la
-    apiKey pública del sitio) y las cookies de sesión que el propio portal se
-    pone en ``.rtve.es`` (``UID``, ``Username``, ``jwt_rtve``). No hace falta
-    estar logueado para el directo ni para el VOD público; el login se ofrece
-    por si RTVE endurece ``requireLogged``.
+  * Playable live stream: each channel carries ``idGolumi`` (e.g.
+    ``rtvesec/la1/la1_main_``); the variant **without** the ``_drm`` suffix of
+    its HLS (``rtvelivestream.rtve.es/{idGolumi}dvr.m3u8``) is served DRM-free
+    and without a token. The ``_drm`` variant is FairPlay: never used from here.
+  * VOD: the real search is ``api.rtve.es/api/search/programs?search=`` (the
+    ``q`` of the classic API is ignored). Classification into movies/series
+    uses ``programType`` ("Contenedor Películas", "Series Diarias"…), the
+    ``mainTopic`` (``…/Cine/…``) and the ``GEN_CINE*`` genres. From each
+    program its videos are fetched with ``programas/{id}/videos.json`` (at
+    RTVE a movie is also a program whose id is the asset's id). The play URL
+    is obtained from the redirect of ``ztnr.rtve.es/ztnr/{id}.m3u8``; when the
+    target points to ``..._drm.m3u8`` the twin path without ``_drm`` is tried,
+    which RTVE serves unencrypted (verified on assets marked hasDRM).
+  * myRTVE login: Gigya (``accounts.eu1.gigya.com/accounts.login`` with the
+    site's public apiKey) and the session cookies the portal itself sets on
+    ``.rtve.es`` (``UID``, ``Username``, ``jwt_rtve``). Being logged in is not
+    needed for live or public VOD; login is offered in case RTVE tightens
+    ``requireLogged``.
 
-Credenciales: en el config del plugin (``username`` / ``password``, vía
-``PUT /api/plugins/va_tve/config``) o, para probar, en las variables de
-entorno ``VASS_TVE_USER`` / ``VASS_TVE_PASSWORD``. Nada va hardcodeado.
+Credentials: in the plugin config (``username`` / ``password``, via
+``PUT /api/plugins/va_tve/config``) or, for testing, in the environment
+variables ``VASS_TVE_USER`` / ``VASS_TVE_PASSWORD``. Nothing is hardcoded.
 
-El módulo es autocontenido a propósito: el mismo fichero puede copiarse como
-drop-in a ``<VASS_DATA_DIR>/plugins/va_tve.py`` (con su ``va_tve.manifest.json``
-al lado) y carga en caliente sin reiniciar.
+The module is deliberately self-contained: the same file can be copied as a
+drop-in to ``<VASS_DATA_DIR>/plugins/va_tve.py`` (with its ``va_tve.manifest.json``
+next to it) and hot-loads without restarting.
 """
 from __future__ import annotations
 
@@ -59,13 +59,13 @@ from urllib.parse import quote
 import httpx
 from fastapi import APIRouter, HTTPException
 
-__version__ = "0.6.2"
+__version__ = "0.6.3"
 
 log = logging.getLogger("va.tve")
 
-_api = None  # el PluginApi del core (escopado a este plugin)
+_api = None  # the core's PluginApi (scoped to this plugin)
 
-# ---- endpoints de RTVE ------------------------------------------------------
+# ---- RTVE endpoints ---------------------------------------------------------
 
 GIGYA_API_KEY = "3_MVrnwOzwUbykkDXOuSGkJfyMFEpG8k4MI3A66RsIKg91icSRNMZ4XnfzYXsU6cmm"
 GIGYA_LOGIN = "https://accounts.eu1.gigya.com/accounts.login"
@@ -74,39 +74,39 @@ WWW_RTVE = "https://www.rtve.es/api"
 LIVE_HOST = "https://rtvelivestream.rtve.es"
 ZTNR = "https://ztnr.rtve.es/ztnr"
 
-# colecciones de directos (api.rtve.es/api/lives/agr-directos/{id}/directos.json)
+# live collections (api.rtve.es/api/lives/agr-directos/{id}/directos.json)
 LIVE_COLLECTIONS = {
-    "1": "Canales lineales",
-    "10187": "Canales temáticos",
+    "1": "Linear channels",
+    "10187": "Thematic channels",
 }
 
-# catálogos «de escaparate» para browse sin consulta: Somos cine es el
-# contenedor de películas (su id de programa es también el del asset), y el
-# agrupador 42170 es la colección «Series» del portal (389 programas).
+# "showcase" catalogs for browse without a query: Somos cine is the movies
+# container (its program id is also the asset's id), and aggregator 42170 is
+# the portal's "Series" collection (389 programs).
 SOMOS_CINE = "61150"
 AGR_SERIES = "42170"
-AGR_DOCS = "42171"      # «Documentales» del portal (incluye el Canal ARTE)
-AGR_KIDS = "42431"      # «Infantiles» (el VOD de Clan)
-AGR_CINE = "42173"      # «Cine» (contenedores: Somos cine, Cine Club Play…)
-AGR_NEWS = "39814"      # «Informativos»
-AGR_SPORTS = "42191"    # «Deportes» (la oferta VOD de Teledeporte)
+AGR_DOCS = "42171"      # the portal's "Documentaries" (includes the ARTE channel)
+AGR_KIDS = "42431"      # "Kids" (Clan's VOD)
+AGR_CINE = "42173"      # "Cine" (containers: Somos cine, Cine Club Play…)
+AGR_NEWS = "39814"      # "News"
+AGR_SPORTS = "42191"    # "Sports" (Teledeporte's VOD offering)
 
 UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/131.0 Safari/537.36")
 BASE_HEADERS = {"User-Agent": UA, "Accept-Language": "es-ES,es;q=0.9"}
 
 MOVIE_RE = re.compile(r"pel[ií]cul|estreno", re.I)
-# RTVE etiqueta «Completo» también a presentaciones, coloquios y tráilers que
-# viven en los contenedores de cine; el rótulo del título los delata.
+# RTVE also labels presentations, colloquiums and trailers that live in the
+# movie containers as "Completo"; the title's wording gives them away.
 MOVIE_EXTRA_RE = re.compile(
     r"\b(presentaci[oó]n|coloquio|entrevista|tr[aá]iler|making of|gala)\b", re.I)
 SERIES_RE = re.compile(r"serie|ficci[oó]n", re.I)
 KIDS_RE = re.compile(r"infantil|animaci|dibujos|clan", re.I)
 
-TTL_CHANNELS = 600.0    # lista de canales: 10 min
-TTL_CHANNEL = 120.0     # info/EPG de un canal: 2 min
-TTL_SEARCH = 300.0      # resultados de búsqueda: 5 min
-TTL_RESOLVE = 60.0      # URLs resueltas: 1 min (los tokens caducan)
+TTL_CHANNELS = 600.0    # channel list: 10 min
+TTL_CHANNEL = 120.0     # one channel's info/EPG: 2 min
+TTL_SEARCH = 300.0      # search results: 5 min
+TTL_RESOLVE = 60.0      # resolved URLs: 1 min (tokens expire)
 
 
 def _norm(s: str) -> str:
@@ -120,8 +120,8 @@ _client_loop = None
 
 
 def _http() -> httpx.AsyncClient:
-    """Cliente compartido, ligado al loop que lo creó: si el loop cambia
-    (pruebas, rescan en otro contexto) se rehace antes de reventar."""
+    """Shared client, bound to the loop that created it: if the loop changes
+    (tests, rescan in another context) it is rebuilt before blowing up."""
     global _client, _client_loop
     loop = asyncio.get_running_loop()
     if _client is None or _client.is_closed or _client_loop is not loop:
@@ -145,7 +145,7 @@ async def _get_json(url: str, params: dict | None = None) -> dict:
     return r.json()
 
 
-# ---- cachilla con TTL ----------------------------------------------------------
+# ---- TTL cache -----------------------------------------------------------------
 
 _cache: dict[str, tuple[float, object]] = {}
 
@@ -160,10 +160,10 @@ async def _cached(key: str, ttl: float, fn):
     return value
 
 
-# ---- login myRTVE (Gigya) -------------------------------------------------------
+# ---- myRTVE login (Gigya) -------------------------------------------------------
 
 class _Auth:
-    """Sesión myRTVE: login Gigya → cookies de rtve.es. Best effort."""
+    """myRTVE session: Gigya login → rtve.es cookies. Best effort."""
 
     def __init__(self) -> None:
         self.cookies: dict[str, str] | None = None
@@ -188,7 +188,7 @@ class _Auth:
                 return True
             user, pw = self.creds()
             if not (user and pw):
-                self.error = "sin credenciales (config o VASS_TVE_USER/VASS_TVE_PASSWORD)"
+                self.error = "no credentials (config or VASS_TVE_USER/VASS_TVE_PASSWORD)"
                 return False
             try:
                 r = await _http().post(GIGYA_LOGIN, data={
@@ -208,23 +208,23 @@ class _Auth:
                 nick = ((data.get("profile") or {}).get("nickname")
                         or user.split("@")[0])
                 b64 = lambda s: base64.b64encode(s.encode()).decode()
-                # las cookies que el portal se pone a sí mismo (cookiesRtveGigya.js)
+                # the cookies the portal sets on itself (cookiesRtveGigya.js)
                 self.cookies = {
                     "UID": b64(uid),
                     "Username": b64(f"{nick}@-@-@ADULT"),
                     "jwt_rtve": token,
                 }
                 self.who, self.error = user, ""
-                log.info("va-tve: login myRTVE ok (%s)", user)
+                log.info("va-tve: myRTVE login ok (%s)", user)
                 return True
-            except Exception as e:  # noqa: BLE001 — login es opcional
+            except Exception as e:  # noqa: BLE001 — login is optional
                 self.error = f"{type(e).__name__}: {e}"
                 self.cookies = None
-                log.warning("va-tve: login myRTVE falló: %s", self.error)
+                log.warning("va-tve: myRTVE login failed: %s", self.error)
                 return False
 
     async def get(self, url: str, **kw):
-        """GET con la sesión si la hay (para lo que exija requireLogged)."""
+        """GET with the session if there is one (for what requires requireLogged)."""
         if not self.cookies and self.has_creds():
             await self.login()
         cookies = self.cookies or {}
@@ -234,13 +234,13 @@ class _Auth:
 auth = _Auth()
 
 
-# ---- catálogo de directos ---------------------------------------------------------
+# ---- live catalog -----------------------------------------------------------------
 
 def _live_item(c: dict) -> dict | None:
     perma = c.get("permalink")
     golumi = c.get("idGolumi")
     if not perma or not golumi:
-        return None          # evento sin stream asociado: fuera
+        return None          # event with no associated stream: skip
     canal = c.get("canal") or perma
     now = c.get("now") or {}
     nxt = c.get("next") or {}
@@ -263,8 +263,8 @@ async def live_channels() -> list[dict]:
             try:
                 d = await _get_json(f"{API_RTVE}/lives/agr-directos/{cid}/directos.json",
                                      {"size": 60})
-            except Exception as e:  # noqa: BLE001 — una colección caída no tumba
-                log.warning("va-tve: colección %s no respondió: %s", cid, e)
+            except Exception as e:  # noqa: BLE001 — a down collection doesn't take everything down
+                log.warning("va-tve: collection %s did not respond: %s", cid, e)
                 continue
             for c in d.get("page", {}).get("items", []):
                 item = _live_item(c)
@@ -272,7 +272,7 @@ async def live_channels() -> list[dict]:
                     seen.add(item["permalink"])
                     out.append(item)
         if not out:
-            raise RuntimeError("RTVE no devolvió ningún canal de TV")
+            raise RuntimeError("RTVE returned no TV channels")
         return out
 
     return await _cached("live_channels", TTL_CHANNELS, fetch)
@@ -283,23 +283,23 @@ async def channel_info(permalink: str) -> dict:
         d = await _get_json(f"{WWW_RTVE}/lives/directos/{quote(permalink)}.json")
         items = d.get("page", {}).get("items", [])
         if not items:
-            raise LookupError(f"directo desconocido: {permalink}")
+            raise LookupError(f"unknown live channel: {permalink}")
         return items[0]
 
     return await _cached(f"channel:{permalink}", TTL_CHANNEL, fetch)
 
 
-# ---- resolución de reproducción ------------------------------------------------------
+# ---- playback resolution -------------------------------------------------------------
 
 async def ztnr_plain(asset_id: str) -> str:
-    """URL HLS «en claro» de un asset: sigue la redirección de ztnr y, si
-    apunta a la variante ``_drm``, usa la ruta gemela sin ``_drm`` que RTVE
-    sirve sin cifrar."""
+    """Plain HLS URL of an asset: follows the ztnr redirect and, if it
+    points to the ``_drm`` variant, uses the twin path without ``_drm`` that
+    RTVE serves unencrypted."""
     async def fetch():
         r = await _http().head(f"{ZTNR}/{asset_id}.m3u8")
         loc = r.headers.get("location", "")
         if r.status_code not in (301, 302, 303, 307, 308) or not loc:
-            raise RuntimeError(f"ztnr no redirigió ({r.status_code})")
+            raise RuntimeError(f"ztnr did not redirect ({r.status_code})")
         if "_drm" in loc:
             loc = loc.replace("_drm.m3u8", ".m3u8")
         return loc
@@ -308,20 +308,20 @@ async def ztnr_plain(asset_id: str) -> str:
 
 
 async def _alive(url: str) -> bool:
-    """¿Vive esa playlist? (los idGolumi de canales-evento y de algún
-    temático están caducos y devuelven 404 hasta que empieza el evento)."""
+    """Is that playlist alive? (the idGolumi of event channels and of some
+    thematic ones are stale and return 404 until the event starts)."""
     async def probe():
         try:
             return (await _http().head(url)).status_code == 200
-        except Exception:  # noqa: BLE001 — si no se puede sondear, no está
+        except Exception:  # noqa: BLE001 — if it can't be probed, it isn't alive
             return False
 
     return await _cached(f"alive:{url}", TTL_RESOLVE, probe)
 
 
 def _golumi_url(golumi: str) -> str:
-    # los lineales traen idGolumi con guion bajo final («rtvesec/la1/la1_main_»)
-    # y los eventos sin él («eventual/oca/irtve24_main»): normalizamos el pegamento
+    # linear channels bring idGolumi with a trailing underscore ("rtvesec/la1/la1_main_")
+    # and events without it ("eventual/oca/irtve24_main"): we normalize the glue
     base = golumi if golumi.endswith("_") else golumi + "_"
     return f"{LIVE_HOST}/{base}dvr.m3u8"
 
@@ -330,14 +330,14 @@ _ATTR_RE = re.compile(r'([A-Z-]+)=("([^"]*)"|[^,]*)')
 
 
 async def tracks_for(url: str) -> tuple[list[dict], list[dict]]:
-    """Pistas de audio y subtítulos declaradas en el master HLS (EXT-X-MEDIA).
-    RTVE publica V.O. («Idioma Original», qaa) y subtítulos en varias lenguas."""
+    """Audio and subtitle tracks declared in the HLS master (EXT-X-MEDIA).
+    RTVE publishes V.O. ("Idioma Original", qaa) and subtitles in several languages."""
     async def fetch():
         try:
             r = await _http().get(url)
             r.raise_for_status()
-        except Exception as e:  # noqa: BLE001 — sin pistas mejor que petar
-            log.debug("va-tve: pistas de %s no legibles: %s", url, e)
+        except Exception as e:  # noqa: BLE001 — no tracks is better than blowing up
+            log.debug("va-tve: tracks for %s not readable: %s", url, e)
             return [], []
         auds, subs = [], []
         for line in r.text.splitlines():
@@ -360,11 +360,11 @@ def _vod_headers() -> dict:
     return {"User-Agent": UA, "Referer": "https://www.rtve.es/"}
 
 
-# ---- proveedores -----------------------------------------------------------------------
+# ---- providers -------------------------------------------------------------------------
 
 class TveLiveProvider:
     id = "tve_live"
-    title = "RTVE Play · TV en directo"
+    title = "RTVE Play · Live TV"
 
     async def search(self, query: str, limit: int) -> list[dict]:
         chans = await live_channels()
@@ -383,8 +383,8 @@ class TveLiveProvider:
 
     async def browse(self, query: str | None, limit: int,
                      offset: int = 0) -> list[dict]:
-        # Sin consulta, la parrilla entera; con consulta, lo mismo que la
-        # búsqueda (canales cuyo nombre o parrilla casan).
+        # Without a query, the whole grid; with a query, the same as the
+        # search (channels whose name or grid matches).
         items = await self.search(query or "", limit + offset)
         return items[offset:]
 
@@ -394,15 +394,15 @@ class TveLiveProvider:
         url = None
         if info.get("idGolumi"):
             cand = _golumi_url(info["idGolumi"])
-            # hay canales (Radio 3 Webcam) cuyo idGolumi está caducado o que
-            # vienen con requireLogged: si el directo no responde, ztnr da la
-            # ruta buena vía su idAsset
+            # there are channels (Radio 3 Webcam) whose idGolumi is stale or
+            # that come with requireLogged: if the live stream doesn't answer,
+            # ztnr gives the right path via its idAsset
             if await _alive(cand):
                 url = cand
         if url is None and info.get("idAsset"):
             url = await ztnr_plain(str(info["idAsset"]))
         if url is None:
-            raise LookupError(f"el directo {perma} no tiene stream")
+            raise LookupError(f"live channel {perma} has no stream")
         return {"url": url, "headers": _vod_headers()}
 
 
@@ -413,7 +413,7 @@ def _strip_html(s: str | None) -> str | None:
 
 
 def _year(d: str | None) -> str | None:
-    # dateOfEmission llega como «01-12-2026 02:55:00» (dd-mm-aaaa)
+    # dateOfEmission arrives as "01-12-2026 02:55:00" (dd-mm-yyyy)
     m = re.search(r"-(\d{4})\b", d or "")
     return m.group(1) if m else None
 
@@ -427,7 +427,7 @@ def _vod_item(v: dict, prog: dict | None = None) -> dict:
               if g.get("generoInf")] or None
     return {
         "ref": f"vod:{v['id']}",
-        "title": v.get("title") or "(sin título)",
+        "title": v.get("title") or "(untitled)",
         "poster": poster,
         "backdrop": prev.get("horizontal2") or prev.get("horizontal"),
         "program": pi.get("title") or (prog or {}).get("title"),
@@ -436,7 +436,7 @@ def _vod_item(v: dict, prog: dict | None = None) -> dict:
         "duration_ms": _dur_ms(v.get("duration")) or None,
         "geographic_restriction": bool(v.get("geolocalizado")),
         "html_url": v.get("htmlUrl"),
-        # metadatos de ficha (lo que traiga la lista; el detail() completa)
+        # detail metadata (whatever the list brings; detail() fills the rest)
         "synopsis": (v.get("shortDescription") or _strip_html(v.get("description"))
                      or _strip_html((prog or {}).get("description"))),
         "year": _year(v.get("dateOfEmission")),
@@ -448,8 +448,8 @@ def _vod_item(v: dict, prog: dict | None = None) -> dict:
 
 
 def _dur_ms(v) -> int:
-    """Duración en ms: la API la devuelve int en videos.json y string en
-    search/programs; mezclarlas daba TypeError silencioso."""
+    """Duration in ms: the API returns it as int in videos.json and string in
+    search/programs; mixing them gave a silent TypeError."""
     try:
         return int(v or 0)
     except (TypeError, ValueError):
@@ -457,9 +457,9 @@ def _dur_ms(v) -> int:
 
 
 def _is_feature(duration_ms: int | str | None, title: str | None) -> bool:
-    """Película de verdad (no extra): metraje largo y sin rótulo de extra.
-    La API marca «Completo» también a presentaciones de 4 min y coloquios de
-    media hora; duración (en ms) y título son lo que los separan."""
+    """A real movie (not an extra): long runtime and no extra label.
+    The API also marks 4-min presentations and half-hour colloquiums as
+    "Completo"; duration (in ms) and title are what tell them apart."""
     dur = _dur_ms(duration_ms)
     if dur and dur < 45 * 60 * 1000:
         return False
@@ -467,18 +467,18 @@ def _is_feature(duration_ms: int | str | None, title: str | None) -> bool:
 
 
 def _is_full(v: dict) -> bool:
-    """Vídeo entero (no fragmento/teaser/resumen). El portal solo lista los
-    «Completo»; los «Fragmento» son recortes sueltos que inflaban las listas
-    (Informe Semanal: 41 de cada 60)."""
+    """Full video (not a fragment/teaser/summary). The portal only lists the
+    "Completo"; the "Fragmento" ones are loose clips that inflated the lists
+    (Informe Semanal: 41 out of every 60)."""
     t = (v.get("type") or {}).get("name") or ""
     return (not t) or t.lower().startswith("complet")
 
 
 def _audio_item(a: dict) -> dict:
-    """Programa de RNE/podcast: solo audio (el portal lo reproduce igual)."""
+    """RNE/podcast program: audio only (the portal plays it the same way)."""
     return {
         "ref": f"aud:{a['id']}",
-        "title": a.get("title") or "(sin título)",
+        "title": a.get("title") or "(untitled)",
         "poster": a.get("thumbnail"),
         "duration_ms": _dur_ms(a.get("duration")) or None,
         "synopsis": _strip_html(a.get("description")),
@@ -489,14 +489,14 @@ def _audio_item(a: dict) -> dict:
 
 
 def _prog_item(p: dict) -> dict:
-    """Item a nivel de PROGRAMA (una serie, no un capítulo): la rejilla de
-    series/docs/kids debe parecerse a las bibliotecas de siempre, y la lista
-    de episodios la trae luego detail()."""
+    """Item at PROGRAM level (a series, not an episode): the series/docs/kids
+    grid must look like the usual libraries, and detail() brings the episode
+    list later."""
     genres = [g.get("generoInf") for g in (p.get("generos") or [])
               if g.get("generoInf")] or None
     return {
         "ref": f"prog:{p['id']}",
-        "title": p.get("title") or "(sin título)",
+        "title": p.get("title") or "(untitled)",
         "poster": (p.get("imgPoster") or p.get("imgCol")
                    or p.get("imgPortada") or p.get("thumbnail")),
         "backdrop": p.get("imgBackground"),
@@ -551,7 +551,7 @@ def _is_kids(p: dict) -> bool:
 
 
 def _modkey(p: dict) -> str:
-    # «28-10-2026 11:24:14» → «20261028 112414» para ordenar desc sin fechas
+    # "28-10-2026 11:24:14" → "20261028 112414" to sort desc without dates
     m = (p.get("modificationDate") or p.get("publicationDate") or "").strip()
     try:
         d, t = m.split(" ")
@@ -562,17 +562,17 @@ def _modkey(p: dict) -> str:
 
 
 class _TveVodProvider:
-    """Base de los proveedores de catálogo (películas, series, documentales,
-    infantil).
+    """Base of the catalog providers (movies, series, documentaries,
+    kids).
 
-    La búsqueda real es `api.rtve.es/api/search/programs?search=` (el `q` de
-    la API clásica se ignora). Los programas casan con el tipo; de cada uno
-    traemos sus vídeos (episodios o la película completa, que en RTVE es un
-    programa cuyo id es también el del asset) y los exponemos como items
-    directamente reproducibles. El escaparate (browse sin consulta) sale del
-    agrupador del portal correspondiente, ordenado por actividad reciente —
-    el orden nativo del agrupador es alfabético y entierra los estrenos bajo
-    el archivo. Las subclases fijan `id` como atributo de clase."""
+    The real search is `api.rtve.es/api/search/programs?search=` (the `q` of
+    the classic API is ignored). Programs must match the kind; from each one
+    we fetch its videos (episodes or the full movie, which at RTVE is a
+    program whose id is also the asset's) and expose them as directly
+    playable items. The showcase (browse without a query) comes from the
+    corresponding portal aggregator, sorted by recent activity — the
+    aggregator's native order is alphabetical and buries the premieres under
+    the archive. Subclasses set `id` as a class attribute."""
 
     def __init__(self, kind: str, title: str, agr: str | None = None) -> None:
         self.kind = kind
@@ -581,8 +581,8 @@ class _TveVodProvider:
 
     @property
     def prog_level(self) -> bool:
-        # series, docs, kids… se navegan a nivel de programa (una tarjeta por
-        # serie); las pelis son assets en sí mismas y van a nivel de vídeo
+        # series, docs, kids… are browsed at program level (one card per
+        # series); movies are assets themselves and go at video level
         return self.kind != "movies"
 
     def _matches(self, p: dict) -> bool:
@@ -593,8 +593,8 @@ class _TveVodProvider:
         if self.kind == "docs":
             return _is_docs(p)
         if self.kind == "news":
-            # en búsqueda (que es global) el agrupador no filtra: hay que
-            # casar el tipo, si no «Happy Valley» sale también en Telediarios
+            # in search (which is global) the aggregator doesn't filter: the
+            # kind must match, otherwise "Happy Valley" shows up in News too
             return ("informativ" in (p.get("programType") or "").lower()
                     or "/Informativos/" in (p.get("mainTopic") or ""))
         if self.kind == "sports":
@@ -606,13 +606,13 @@ class _TveVodProvider:
         try:
             d = await _get_json(f"{API_RTVE}/programas/{prog['id']}/videos.json",
                                 {"size": size})
-        except Exception as e:  # noqa: BLE001 — un programa raro no tumba la búsqueda
-            log.debug("va-tve: vídeos de %s no disponibles: %s", prog.get("id"), e)
+        except Exception as e:  # noqa: BLE001 — one odd program must not take down the search
+            log.debug("va-tve: videos of %s unavailable: %s", prog.get("id"), e)
             d = {}
         vids = d.get("page", {}).get("items", [])
         if vids:
             return [_vod_item(v, prog) for v in vids]
-        # programa-película sin subvídeos: el propio programa es el asset
+        # movie-program without sub-videos: the program itself is the asset
         if prog.get("qualities") or prog.get("duration"):
             return [_vod_item({"id": prog["id"], "title": prog.get("title"),
                                "thumbnail": prog.get("thumbnail"),
@@ -644,8 +644,8 @@ class _TveVodProvider:
         key = f"vod:{self.kind}:{_norm(query)}"
         try:
             items = await _cached(key, TTL_SEARCH, fetch)
-        except Exception as e:  # noqa: BLE001 — búsqueda vacía mejor que explosión
-            log.warning("va-tve: búsqueda %s falló: %s", self.kind, e)
+        except Exception as e:  # noqa: BLE001 — empty search better than an explosion
+            log.warning("va-tve: search %s failed: %s", self.kind, e)
             return []
         return items[:limit]
 
@@ -656,13 +656,13 @@ class _TveVodProvider:
             return items[offset:]
         try:
             items = await self._catalog()
-        except Exception as e:  # noqa: BLE001 — escaparate vacío mejor que 500
-            log.warning("va-tve: catálogo %s falló: %s", self.kind, e)
+        except Exception as e:  # noqa: BLE001 — empty showcase better than a 500
+            log.warning("va-tve: catalog %s failed: %s", self.kind, e)
             return []
         return items[offset:offset + limit]
 
     async def _catalog(self) -> list[dict]:
-        """Escaparate sin consulta (lo que pinta la rejilla de Browse al entrar)."""
+        """Showcase without a query (what the Browse grid shows on entry)."""
         if self.kind == "movies":
             return await _cached("vod:movies:catalog", TTL_SEARCH,
                                  self._movie_catalog)
@@ -675,10 +675,10 @@ class _TveVodProvider:
         return await _cached(f"vod:{self.kind}:catalog", TTL_SEARCH, fetch)
 
     async def _movie_catalog(self) -> list[dict]:
-        """La sección «Cine» del portal: los contenedores de tipo «Contenedor
-        Películas» (Versión española, Cine de La 2, Cine internacional, Somos
-        cine…) con sus largometrajes. El resto del agrupador son magacines,
-        premios y galas que no son películas."""
+        """The portal's "Cine" section: the containers of type "Contenedor
+        Películas" (Versión española, Cine de La 2, Cine internacional, Somos
+        cine…) with their feature films. The rest of the aggregator is
+        magazines, awards and galas that are not movies."""
         progs = await self._agrupador_programs()
         conts = [p for p in progs
                  if (p.get("programType") or "") == "Contenedor Películas"]
@@ -703,7 +703,7 @@ class _TveVodProvider:
                 if _is_feature(v.get("duration"), v.get("title"))]
 
     async def _paged(self, url: str, cap_pages: int = 70) -> list[dict]:
-        """Todas las páginas de una lista de la API (máx. cap_pages × 60)."""
+        """All pages of an API list (max cap_pages × 60)."""
         d = await _get_json(url, {"size": 60, "page": 1})
         p = d.get("page", {})
         items = list(p.get("items", []))
@@ -719,7 +719,7 @@ class _TveVodProvider:
         return [i for i in items if i.get("id")]
 
     async def _agrupador_programs(self) -> list[dict]:
-        """Todos los programas del agrupador del portal (paginado)."""
+        """All programs of the portal aggregator (paginated)."""
         out, page = [], 1
         while True:
             d = await _get_json(f"{API_RTVE}/agrupadores/{self.agr}/programas.json",
@@ -733,12 +733,12 @@ class _TveVodProvider:
     async def resolve(self, ref: str) -> dict:
         kind, _, ident = ref.partition(":")
         if kind == "aud":
-            # audio de RNE/podcast: mp3 directo
+            # RNE/podcast audio: direct mp3
             return {"url": f"https://ztnr.rtve.es/ztnr/{ident}.mp3",
                     "headers": _vod_headers()}
         if kind == "prog":
-            # ref de serie/programa: se reproduce su episodio más reciente
-            # entero (los fragmentos no cuentan)
+            # series/program ref: its most recent full episode is played
+            # (fragments don't count)
             d = await _get_json(f"{API_RTVE}/programas/{ident}/videos.json",
                                 {"size": 12})
             fulls = [v for v in d.get("page", {}).get("items", [])
@@ -749,16 +749,16 @@ class _TveVodProvider:
                 auds = await self._paged(
                     f"{API_RTVE}/programas/{ident}/audios.json", cap_pages=1)
                 if not auds:
-                    raise LookupError(f"el programa {ident} no tiene medios")
+                    raise LookupError(f"program {ident} has no media")
                 return {"url": f"https://ztnr.rtve.es/ztnr/{auds[0]['id']}.mp3",
                         "headers": _vod_headers()}
         url = await ztnr_plain(ident)
         return {"url": url, "headers": _vod_headers()}
 
     async def detail(self, ref: str) -> dict:
-        """Ficha completa: metadatos + pistas reales del master HLS y, si el
-        ref es de programa (serie/docs/kids…), la lista de episodios en
-        `episodes` para que el core la pinte como la de cualquier serie."""
+        """Full details: metadata + real tracks from the HLS master and, if
+        the ref is a program ref (series/docs/kids…), the episode list in
+        `episodes` so the core renders it like any other series'."""
         kind, _, ident = ref.partition(":")
 
         if kind == "prog":
@@ -766,12 +766,12 @@ class _TveVodProvider:
                 d = await _get_json(f"{API_RTVE}/programas/{ident}.json")
                 items = d.get("page", {}).get("items", [])
                 if not items:
-                    raise LookupError(f"programa desconocido: {ident}")
+                    raise LookupError(f"unknown program: {ident}")
                 prog = items[0]
                 item = _prog_item(prog)
                 try:
                     item["episodes"] = await self._episodes(ident)
-                except Exception:  # noqa: BLE001 — ficha sin episodios, no sin ficha
+                except Exception:  # noqa: BLE001 — details without episodes, not no details
                     item["episodes"] = []
                 return item
 
@@ -781,7 +781,7 @@ class _TveVodProvider:
             d = await _get_json(f"{API_RTVE}/videos/{ident}.json")
             items = d.get("page", {}).get("items", [])
             if not items:
-                raise LookupError(f"vídeo desconocido: {ident}")
+                raise LookupError(f"unknown video: {ident}")
             v = items[0]
             item = _vod_item(v)
             item["synopsis"] = (_strip_html(v.get("description"))
@@ -789,7 +789,7 @@ class _TveVodProvider:
             try:
                 url = await ztnr_plain(ident)
                 audio, subtitles = await tracks_for(url)
-            except Exception:  # noqa: BLE001 — ficha sin pistas, no sin ficha
+            except Exception:  # noqa: BLE001 — details without tracks, not no details
                 audio, subtitles = [], []
             item["audio"] = audio
             item["subtitles"] = subtitles
@@ -798,8 +798,8 @@ class _TveVodProvider:
         return await _cached(f"detail:{ident}", TTL_SEARCH, fetch)
 
     async def _episodes(self, prog_id: str) -> list[dict]:
-        """Todos los episodios del programa (paginado), del más reciente al más
-        antiguo. Si no tiene vídeo (RNE y podcasts), se listan sus audios."""
+        """All episodes of the program (paginated), newest to oldest. If it
+        has no video (RNE and podcasts), its audios are listed."""
         vids = await self._paged(f"{API_RTVE}/programas/{prog_id}/videos.json")
         if vids:
             return [_vod_item(v) for v in vids if _is_full(v)]
@@ -811,7 +811,7 @@ class TveMoviesProvider(_TveVodProvider):
     id = "tve_movies"
 
     def __init__(self) -> None:
-        super().__init__("movies", "RTVE Play · Películas", AGR_CINE)
+        super().__init__("movies", "RTVE Play · Movies", AGR_CINE)
 
 
 class TveSeriesProvider(_TveVodProvider):
@@ -825,38 +825,38 @@ class TveDocsProvider(_TveVodProvider):
     id = "tve_docs"
 
     def __init__(self) -> None:
-        super().__init__("docs", "RTVE Play · Documentales (ARTE)", AGR_DOCS)
+        super().__init__("docs", "RTVE Play · Documentaries (ARTE)", AGR_DOCS)
 
 
 class TveKidsProvider(_TveVodProvider):
     id = "tve_kids"
 
     def __init__(self) -> None:
-        super().__init__("kids", "RTVE Play · Infantil (Clan)", AGR_KIDS)
+        super().__init__("kids", "RTVE Play · Kids (Clan)", AGR_KIDS)
 
 
 class TveNewsProvider(_TveVodProvider):
     id = "tve_news"
 
     def __init__(self) -> None:
-        super().__init__("news", "RTVE Play · Informativos", AGR_NEWS)
+        super().__init__("news", "RTVE Play · News", AGR_NEWS)
 
 
 class TveSportsProvider(_TveVodProvider):
     id = "tve_sports"
 
     def __init__(self) -> None:
-        super().__init__("sports", "RTVE Play · Deportes (TDP)", AGR_SPORTS)
+        super().__init__("sports", "RTVE Play · Sports (TDP)", AGR_SPORTS)
 
 
-# ---- router propio -----------------------------------------------------------------------
+# ---- own router --------------------------------------------------------------------------
 
 router = APIRouter(prefix="/api/x-tve", tags=["va-tve"])
 
 
 @router.get("/channels")
 async def channels():
-    """Canales de TV en directo con EPG ahora/después."""
+    """Live TV channels with now/next EPG."""
     return {"channels": await live_channels()}
 
 
@@ -883,42 +883,42 @@ async def status():
 async def login(force: bool = True):
     ok = await auth.login(force=force)
     if not ok:
-        raise HTTPException(401, f"login myRTVE falló: {auth.error}")
+        raise HTTPException(401, f"myRTVE login failed: {auth.error}")
     return {"ok": True, "user": auth.who}
 
 
 @router.get("/resolve")
 async def resolve(ref: str):
-    """Atajo: resuelve un ref del plugin (``live:la-1``, ``vod:12345``,
-    ``prog:169690`` → su episodio más reciente)."""
+    """Shortcut: resolves a plugin ref (``live:la-1``, ``vod:12345``,
+    ``prog:169690`` → its most recent episode)."""
     try:
         if ref.startswith("live:"):
             return await TveLiveProvider().resolve(ref)
         if ref.startswith(("vod:", "prog:", "aud:")):
             return await TveSeriesProvider().resolve(ref)
     except Exception as e:  # noqa: BLE001
-        raise HTTPException(404, f"no se pudo resolver {ref}: {e}")
-    raise HTTPException(400, "ref desconocido (esperado live:…, vod:…, prog:… o aud:…)")
+        raise HTTPException(404, f"could not resolve {ref}: {e}")
+    raise HTTPException(400, "unknown ref (expected live:…, vod:…, prog:… or aud:…)")
 
 
 @router.get("/detail")
 async def detail(ref: str):
-    """Ficha de un VOD o de un programa (metadatos + pistas + episodios)."""
+    """Details of a VOD or of a program (metadata + tracks + episodes)."""
     if ref.startswith("vod:"):
         prov = TveMoviesProvider()
     elif ref.startswith("prog:"):
         prov = TveSeriesProvider()
     else:
-        raise HTTPException(400, "ref desconocido (esperado vod:… o prog:…)")
+        raise HTTPException(400, "unknown ref (expected vod:… or prog:…)")
     try:
         return await prov.detail(ref)
     except LookupError as e:
         raise HTTPException(404, str(e))
     except Exception as e:  # noqa: BLE001
-        raise HTTPException(502, f"no se pudo la ficha de {ref}: {e}")
+        raise HTTPException(502, f"could not fetch the details of {ref}: {e}")
 
 
-# ---- registro -----------------------------------------------------------------------------
+# ---- registration -------------------------------------------------------------------------
 
 def register(api) -> None:
     global _api
@@ -936,19 +936,19 @@ def register(api) -> None:
 
 
 async def _arranque() -> None:
-    # Si hay credenciales, intentamos login una vez; si no, ni lo intentamos:
-    # directo y VOD público funcionan sin sesión. Un fallo de login no degrada
-    # el plugin (lo dejamos en ok y avisamos).
+    # If there are credentials, we try login once; if not, we don't even try:
+    # live and public VOD work without a session. A login failure does not
+    # degrade the plugin (we leave it ok and warn).
     if auth.has_creds():
         try:
             await auth.login()
         except Exception:  # noqa: BLE001
-            log.exception("va-tve: login de arranque")
+            log.exception("va-tve: startup login")
     try:
         chans = await live_channels()
-        log.info("va-tve en marcha: %d canales de TV en directo", len(chans))
-    except Exception as e:  # noqa: BLE001 — sin red el plugin sigue registrable
-        log.warning("va-tve: no se pudo cargar la lista de canales: %s", e)
+        log.info("va-tve up and running: %d live TV channels", len(chans))
+    except Exception as e:  # noqa: BLE001 — without network the plugin is still registrable
+        log.warning("va-tve: could not load the channel list: %s", e)
 
 
 async def _paro() -> None:
