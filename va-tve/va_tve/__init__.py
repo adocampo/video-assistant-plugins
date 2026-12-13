@@ -60,7 +60,7 @@ from urllib.parse import quote
 import httpx
 from fastapi import APIRouter, HTTPException
 
-__version__ = "0.6.4"
+__version__ = "0.6.5"
 
 log = logging.getLogger("va.tve")
 
@@ -265,54 +265,92 @@ def _fold(s: str) -> str:
     return " ".join("".join(c for c in s if not unicodedata.combining(c)).split())
 
 
+_STOP = {"el", "la", "los", "las", "un", "una", "de", "del", "y", "o", "en",
+         "the", "of", "and"}
+
+# RTVE airs movies inside branded blocks; the block name rides in the EPG
+# title and poisons every lookup. Spanish literals: data, not prose.
+_BLOCK_PREFIX = re.compile(
+    r"^(?:la\s+pel[ií]cula\s+de\s+la\s+semana|cine\s+de\s+barrio|pelicul[óo]n"
+    r"|cine\s+de\s+la\s+2|gran\s+pel[ií]cula)[\s:·—-]+", re.I)
+
+
 def _title_sim(a: str, b: str) -> float:
     """Word overlap between two folded titles, asked in both directions so a
     fragment doesn't pass: «Telediario» isn't «Telediario 2 fin de semana»
-    no matter how much it is contained in it."""
-    wa, wb = set(a.split()), set(b.split())
-    if not wa or not wb:
+    no matter how much it is contained in it. Exception: the live EPG cuts
+    long titles («Indiana Jones y» is «Indiana Jones y el reino de la
+    calavera de cristal»), so a query that is a word-prefix of the name
+    counts as a full match."""
+    ta = [w for w in a.split() if w not in _STOP]
+    tb = [w for w in b.split() if w not in _STOP]
+    if not ta or not tb:
         return 0.0
+    if len(ta) >= 2 and tb[:len(ta)] == ta:
+        return 1.0
+    wa, wb = set(ta), set(tb)
     inter = len(wa & wb)
     return min(inter / len(wa), inter / len(wb))
 
 
-async def program_summary(title: str) -> str:
-    """Synopsis of a program as RTVE Play publishes it in its program
-    catalog, matched by title; '' when nothing convincing shows up (one-off
-    galas, movies…). The live API itself only ships titulo/inicio/fin, so
-    this is the plugin's own contribution to the guide card."""
+async def program_summary(title: str) -> dict:
+    """{sinopsis, nombre} of a program as RTVE Play publishes it in its
+    program catalog, matched by title; empty dict when nothing convincing
+    shows up (one-off galas…). The live API itself only ships
+    titulo/inicio/fin, so this is the plugin's own contribution to the guide
+    card — and «nombre» carries the catalog's full title, which the live
+    EPG often truncates («LA PELICULA DE LA SEMANA INDIANA JONES Y…» is
+    how RTVE cuts the movie's name)."""
     title = (title or "").strip()
     if not title:
-        return ""
-    nq = _fold(title)
+        return {}
+    q = _BLOCK_PREFIX.sub("", title).strip() or title
+    nq = _fold(q)
 
     async def fetch():
         d = await _get_json(f"{API_RTVE}/search/programs",
-                            {"search": title, "size": 5})
-        best, best_sim = "", 0.0
+                            {"search": q, "size": 5})
+        cands = []
         for p in d.get("page", {}).get("items", []):
             name = _fold(p.get("title") or p.get("name") or "")
             desc = _strip_html(p.get("description") or p.get("shortDescription"))
             if not name or not desc:
                 continue
-            sim = 1.0 if name == nq else _title_sim(nq, name)
-            if sim > best_sim:
-                best, best_sim = desc, sim
-        return best if best_sim >= 0.6 else ""
+            exact = name == nq
+            sim = 1.0 if exact else _title_sim(nq, name)
+            if sim >= 0.6:
+                cands.append({"sim": sim, "exact": exact, "sinopsis": desc,
+                              "nombre": (p.get("title") or p.get("name") or "")})
+        if not cands:
+            return {}
+        best = max(cands, key=lambda c: (c["sim"], c["exact"]))
+        if not best["exact"]:
+            rivals = [c for c in cands if c is not best]
+            # a truncated title («Indiana Jones y») can prefix-match several
+            # entries of the same franchise: guessing between them means
+            # lying, so stay silent when the prefix doesn't single one out
+            if best["sim"] == 1.0 and any(c["sim"] == 1.0 for c in rivals):
+                return {}
+        return {"sinopsis": best["sinopsis"], "nombre": best["nombre"]}
 
     return await _cached(f"summary:{nq}", TTL_SUMMARY, fetch)
 
 
 async def _enrich_summaries(items: list[dict]) -> None:
-    """Give each channel's current program its «sinopsis» (wire key, like
-    titulo/inicio/fin). Best effort: a title the catalog doesn't recognize
-    gets nothing, and the card falls back to whatever else the core has."""
+    """Give each channel's current program its «sinopsis» (and the catalog's
+    full «titulo_completo» when the EPG truncated the title) — wire keys,
+    like titulo/inicio/fin. Best effort: a title the catalog doesn't
+    recognize gets nothing, and the card falls back to whatever else the
+    core has."""
     async def one(item):
         now = item["epg"]["now"]
         if now and now.get("titulo"):
             s = await program_summary(now["titulo"])
-            if s:
-                now["sinopsis"] = s
+            if s.get("sinopsis"):
+                now["sinopsis"] = s["sinopsis"]
+            nombre = s.get("nombre") or ""
+            if nombre and _fold(nombre) != _fold(_BLOCK_PREFIX.sub("", now["titulo"])):
+                now["titulo_completo"] = nombre
 
     try:
         await asyncio.gather(*(one(i) for i in items))
