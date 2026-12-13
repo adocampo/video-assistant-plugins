@@ -1,43 +1,45 @@
-# Video Assistant — catálogo de plugins
+# Video Assistant — plugin catalog
 
-El índice de plugins de la comunidad para [Video Assistant](https://github.com/adocampo/video-assistant),
-al estilo del community catalog de Music Assistant. Este repo **no se importa
-nunca**: VA lo lee como catálogo y `pip install`-a cada plugin desde su propia
-entrada `pip`.
+The community plugin catalog for [Video Assistant](https://github.com/adocampo/video-assistant)
+(VA), in the spirit of Music Assistant's community catalog. This repo is
+**never imported** by VA: it is read as a catalog, and each plugin is
+`pip install`-ed from its own `pip` entry.
 
-## Cómo funciona
+## How it works
 
-`catalog.json` es el índice. Cada entrada:
+`catalog.json` is the index. Each entry:
 
-| Campo | Qué es |
+| Field | Meaning |
 |---|---|
-| `domain` | id único del plugin (coincide con el entry-point `va.plugins`) |
-| `name` / `description` | lo que ve la UI |
+| `domain` | unique plugin id (matches the `vass.plugins` entry-point id) |
+| `name` / `description` | what the UI shows |
 | `stage` | `alpha` \| `beta` \| `experimental` \| `stable` |
-| `version` | versión publicada; si difiere de la instalada, la UI ofrece «Actualizar» |
-| `pkg` | nombre pip del paquete |
-| `pip` | URL de instalación (git+, subdirectory si el paquete vive aquí) |
-| `documentation` | enlace de ayuda |
+| `version` | published version; when it differs from the installed one, the UI offers "Update" |
+| `pkg` | pip package name |
+| `pip` | install URL (`git+…`, with `subdirectory=` when the package lives here) |
+| `documentation` | help link |
 
-VA descarga este fichero (URL configurable en Ajustes → Plugins), lista lo que
-falta por instalar y, al pulsar «Instalar», ejecuta `pip install <pip>` en su
-propio venv y carga el plugin **en caliente**, sin reiniciar.
+VA downloads this file (URL configurable in Settings → Plugins), lists what
+can be installed, and on "Install" runs `pip install <pip>` in its own venv
+and loads the plugin **hot**, with no restart.
 
-## Contribuir con un plugin
+## Plugins in this repo
 
-1. Crea tu repo con un paquete que declare un entry-point en el grupo
-   `va.plugins` y su `manifest.json` (el contrato está en
-   [docs/plugins.md](https://github.com/adocampo/video-assistant/blob/main/docs/plugins.md)
-   del repo de VA).
-2. Abre una PR aquí añadiendo tu entrada a `catalog.json` (y el código si
-   quieres que viva en este repo, con una carpeta por plugin; si no, apunta
-   `pip` a tu repo).
-3. El plugin se lista en la UI de VA para todo el mundo que tenga este
-   catálogo configurado.
+| Plugin | Source folder |
+|---|---|
+| RTVE Play (`va_tve`) | [`va-tve/`](va-tve/README.md) — Televisión Española: live channels with EPG, series, movies, documentaries |
 
-## Confianza
+`va-hello/` is a worked example of the plugin API. It is deliberately **not**
+listed in the catalog — use it as the template for your own plugin.
 
-Igual que en MA: un plugin es código de terceros que corre **dentro** del
-proceso de VA. La instalación la hace solo un admin y cada uno apunta al
-catálogo en el que confía (por defecto, este). Un plugin roto no tumba VA:
-el sistema de plugins lo aísla con circuit breaker y se ve en la propia UI.
+## Contributing a plugin
+
+See [CONTRIBUTING.md](CONTRIBUTING.md): what a plugin looks like, the
+`register(api)` contract, and how to get your entry into `catalog.json`.
+
+## Trust
+
+Same deal as MA: a plugin is third-party code that runs **inside** the VA
+process. Only an admin can install, and everyone points at the catalog they
+trust (this one by default). A broken plugin never takes VA down: the plugin
+system isolates it with a circuit breaker, and it shows up in the UI as such.

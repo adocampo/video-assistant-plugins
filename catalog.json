@@ -3,16 +3,6 @@
   "version": 1,
   "plugins": [
     {
-      "domain": "va_hello",
-      "name": "Hola Mundo",
-      "description": "Plugin de ejemplo: convierte cualquier búsqueda en saludos. Sirve para probar el flujo completo del sistema de plugins.",
-      "stage": "experimental",
-      "version": "0.1.0",
-      "pkg": "va-hello",
-      "pip": "git+https://github.com/adocampo/video-assistant-plugins.git#subdirectory=va-hello",
-      "documentation": "https://github.com/adocampo/video-assistant-plugins/tree/main/va-hello"
-    },
-    {
       "domain": "va_tve",
       "name": "RTVE Play",
       "description": "Televisión Española (RTVE Play): canales en directo con EPG, series, películas, documentales (Canal ARTE) e infantil (Clan). Login opcional con cuenta myRTVE.",
