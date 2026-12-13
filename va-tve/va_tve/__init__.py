@@ -54,12 +54,13 @@ import logging
 import os
 import re
 import time
+import unicodedata
 from urllib.parse import quote
 
 import httpx
 from fastapi import APIRouter, HTTPException
 
-__version__ = "0.6.3"
+__version__ = "0.6.4"
 
 log = logging.getLogger("va.tve")
 
@@ -107,6 +108,8 @@ TTL_CHANNELS = 600.0    # channel list: 10 min
 TTL_CHANNEL = 120.0     # one channel's info/EPG: 2 min
 TTL_SEARCH = 300.0      # search results: 5 min
 TTL_RESOLVE = 60.0      # resolved URLs: 1 min (tokens expire)
+TTL_SUMMARY = 6 * 3600.0   # a program's synopsis: half a day (it doesn't
+                           # change episode to episode)
 
 
 def _norm(s: str) -> str:
@@ -256,6 +259,67 @@ def _live_item(c: dict) -> dict | None:
     }
 
 
+def _fold(s: str) -> str:
+    """lowercase without accents or extra spaces: for comparing titles."""
+    s = unicodedata.normalize("NFD", (s or "").lower())
+    return " ".join("".join(c for c in s if not unicodedata.combining(c)).split())
+
+
+def _title_sim(a: str, b: str) -> float:
+    """Word overlap between two folded titles, asked in both directions so a
+    fragment doesn't pass: «Telediario» isn't «Telediario 2 fin de semana»
+    no matter how much it is contained in it."""
+    wa, wb = set(a.split()), set(b.split())
+    if not wa or not wb:
+        return 0.0
+    inter = len(wa & wb)
+    return min(inter / len(wa), inter / len(wb))
+
+
+async def program_summary(title: str) -> str:
+    """Synopsis of a program as RTVE Play publishes it in its program
+    catalog, matched by title; '' when nothing convincing shows up (one-off
+    galas, movies…). The live API itself only ships titulo/inicio/fin, so
+    this is the plugin's own contribution to the guide card."""
+    title = (title or "").strip()
+    if not title:
+        return ""
+    nq = _fold(title)
+
+    async def fetch():
+        d = await _get_json(f"{API_RTVE}/search/programs",
+                            {"search": title, "size": 5})
+        best, best_sim = "", 0.0
+        for p in d.get("page", {}).get("items", []):
+            name = _fold(p.get("title") or p.get("name") or "")
+            desc = _strip_html(p.get("description") or p.get("shortDescription"))
+            if not name or not desc:
+                continue
+            sim = 1.0 if name == nq else _title_sim(nq, name)
+            if sim > best_sim:
+                best, best_sim = desc, sim
+        return best if best_sim >= 0.6 else ""
+
+    return await _cached(f"summary:{nq}", TTL_SUMMARY, fetch)
+
+
+async def _enrich_summaries(items: list[dict]) -> None:
+    """Give each channel's current program its «sinopsis» (wire key, like
+    titulo/inicio/fin). Best effort: a title the catalog doesn't recognize
+    gets nothing, and the card falls back to whatever else the core has."""
+    async def one(item):
+        now = item["epg"]["now"]
+        if now and now.get("titulo"):
+            s = await program_summary(now["titulo"])
+            if s:
+                now["sinopsis"] = s
+
+    try:
+        await asyncio.gather(*(one(i) for i in items))
+    except Exception as e:  # noqa: BLE001 — summaries are garnish, not the meal
+        log.warning("va-tve: program summaries skipped: %s", e)
+
+
 async def live_channels() -> list[dict]:
     async def fetch():
         out, seen = [], set()
@@ -273,6 +337,7 @@ async def live_channels() -> list[dict]:
                     out.append(item)
         if not out:
             raise RuntimeError("RTVE returned no TV channels")
+        await _enrich_summaries(out)
         return out
 
     return await _cached("live_channels", TTL_CHANNELS, fetch)
