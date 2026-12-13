@@ -62,7 +62,7 @@ from zoneinfo import ZoneInfo
 import httpx
 from fastapi import APIRouter, HTTPException
 
-__version__ = "0.6.7"
+__version__ = "0.6.8"
 
 log = logging.getLogger("va.tve")
 
@@ -506,6 +506,12 @@ async def _enrich_summaries(items: list[dict]) -> None:
             nombre = s.get("nombre") or ""
             if nombre and _fold(nombre) != _fold(_BLOCK_PREFIX.sub("", now["titulo"])):
                 now["titulo_completo"] = nombre
+        # the block/genre label is the section, not the program: when nothing
+        # better turned up, the stripped title is still the honest display
+        if not now.get("titulo_completo"):
+            bare = _BLOCK_PREFIX.sub("", now["titulo"]).strip(" -–—:·")
+            if bare and _fold(bare) != _fold(now["titulo"]):
+                now["titulo_completo"] = bare
         # fast channels: the live title is often an episode number or a guest
         # («Episodio 139», «Zahara y Juan Sanguino»); the channel itself is
         # the show's identity, so ask for it under the channel's name
