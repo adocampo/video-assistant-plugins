@@ -2,7 +2,7 @@
   "domain": "va_tve",
   "name": "RTVE Play",
   "description": "Televisión Española (RTVE Play): live channels with EPG, series, movies, documentaries (ARTE channel) and kids (Clan). Optional login with a myRTVE account.",
-  "version": "0.6.3",
+  "version": "0.6.5",
   "provides": [
     "search"
   ],
