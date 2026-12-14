@@ -62,7 +62,7 @@ from zoneinfo import ZoneInfo
 import httpx
 from fastapi import APIRouter, HTTPException
 
-__version__ = "0.6.8"
+__version__ = "0.6.9"
 
 log = logging.getLogger("va.tve")
 
@@ -291,6 +291,7 @@ _STOP = {"el", "la", "los", "las", "un", "una", "de", "del", "y", "o", "en",
 _BLOCK_PREFIX = re.compile(
     r"^(?:(?:la\s+pel[ií]cula\s+de\s+la\s+semana|cine\s+de\s+barrio|pelicul[óo]n"
     r"|cine\s+de\s+la\s+2|cine\s+clan|gran\s+pel[ií]cula)[\s:·—-]+"
+    r"|cine\s+"
     r"|(?:comedia|drama|thriller|terror|acci[oó]n|aventura|western"
     r"|animaci[oó]n|ciencia\s+ficci[oó]n|comedia\s+rom[aá]ntica)\s*[-–—:]\s*)",
     re.I)
