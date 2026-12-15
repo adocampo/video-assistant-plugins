@@ -62,7 +62,7 @@ from zoneinfo import ZoneInfo
 import httpx
 from fastapi import APIRouter, HTTPException
 
-__version__ = "0.6.9"
+__version__ = "0.6.10"
 
 log = logging.getLogger("va.tve")
 
