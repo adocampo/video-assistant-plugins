@@ -758,10 +758,10 @@ async def test_vod_cut_seeks_the_relaunch(monkeypatch):
     cmd = seen["cmd"]
     assert cmd[cmd.index("-ss") + 1] == "120"      # before -i: index seek
     assert "copy" in cmd and "mpegts" in cmd       # no re-encode
-    # ffmpeg reads the file through this very relay (the only place the
-    # googlevideo headers live) — and without a start of its own
+    # ffmpeg reads the file through this very relay over loopback (the box
+    # can't hairpin to its own LAN IP), without a start of its own
     assert cmd[cmd.index("-i") + 1] == \
-        f"http://srv:8099/api/x-yt/vod/v1/{tok}/media.mp4"
+        f"http://127.0.0.1:8099/api/x-yt/vod/v1/{tok}/media.mp4"
     assert b"".join([c async for c in r.body_iterator]) == b"TSdata"
 
 

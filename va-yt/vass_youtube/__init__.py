@@ -80,7 +80,7 @@ from urllib.parse import quote, urljoin, urlparse
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 
-__version__ = "0.3.1"
+__version__ = "0.3.2"
 
 log = logging.getLogger("va.yt")
 
@@ -744,6 +744,13 @@ async def _vod_cut(vid: str, tok: str, ext: str, start: int):
     base = os.environ.get("VASS_PUBLIC_URL", "").rstrip("/")
     if not base:
         raise HTTPException(502, "the cut needs VASS_PUBLIC_URL")
+    # ffmpeg runs on this same machine and the box often can't hairpin to
+    # its own LAN IP (verified December 2026: the public-URL input just
+    # times out): dial the relay through loopback, same port.
+    u = urlparse(base)
+    if u.scheme == "http" and u.hostname:
+        netloc = "127.0.0.1" + (f":{u.port}" if u.port else "")
+        base = f"{u.scheme}://{netloc}"
     src = f"{base}/api/x-yt/vod/{vid}/{tok}/media.{ext}"
     cmd = ["ffmpeg", "-hide_banner", "-loglevel", "warning",
            "-ss", str(int(start)), "-i", src, "-c", "copy",
