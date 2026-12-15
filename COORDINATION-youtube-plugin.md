@@ -83,5 +83,34 @@ el plugin, doctrina del owner).
   del URL resuelto y los segmentos de Google viven en otros
   `*.googlevideo.com`; **necesita `VASS_PUBLIC_URL`** (ya puesto en el
   servidor).
-- Config del servidor dejada como quedó la verificación: canal `@LofiGirl`,
-  `search_language=es`. `safe_search` sin activar.
+- Config del servidor: el canal de prueba `@LofiGirl` **borrado** tras la
+  cacería de bugs (2026-12-15, 0.2.4) — el owner no había añadido nada y veía
+  4× «Lofi Girl» en la TV. `search_language=es` se queda; `safe_search` sin
+  activar.
+
+## Cacería de bugs de aparatos (2026-12-15) — la ley de googlevideo
+- **El 500/502 de los aparatos era googlevideo, no el core.** Reglas verifi-
+  cadas contra el servidor del owner: una petición **sin Range o con
+  `bytes=0-` abierto responde 403** (ffmpeg del Echo Show y ExoPlayer del
+  Panel piden exactamente eso), y un Range **de más de ~3-4 MB también es
+  403** (3 MB pasa, 5 MB no; tumba incluso el chunk de 10 MB por defecto de
+  yt-dlp). Los bytes acumulados no importan: 6 MB en cuatro peticiones
+  seguidas entraron sin problema. El relay del core pasaba el Range del
+  aparato tal cual → el aparato moría en el origen.
+- **Fix (0.2.0-0.2.4): el VOD viaja por el relay del plugin**
+  (`/api/x-yt/vod/{vid}/{tok}/media.{ext}`): normaliza todo a Range acotado
+  (sondeando el tamaño real con `bytes=0-0` una vez — el `filesize` del
+  metadato miente ±5 KB y pasarse de EOF es otro 403), cose la respuesta en
+  trozos de 2 MB al ritmo de lo que consume el aparato (tráfico tipo navegador,
+  no tipo descarga), reintenta con backoff los 403 (cubo de tokens que se
+  rellena) y presenta al aparato un 200/206 honesto. Los headers UA/Referer
+  mueren en el relay: el aparato no lleva ninguno.
+- **El «4× Lofi Girl» no eran variantes del mismo directo**: la pestaña
+  `/streams` en flat devuelve 12 directos DISTINTOS del canal (navideño,
+  halloween, lofi house, el clásico…) y el tope por canal es 4; las cuatro
+  filas llevaban el nombre «Lofi Girl» y parecían duplicadas. El dedupe por
+  video_id ya existía (y ahora tiene test). Con la config borrada,
+  `youtube_live` no aporta nada — test lo fija.
+- Ojo con el throttle: Google castiga el IP que martillea (lo provocamos
+  probando y tardó en relajarse). Un visionado normal son ~10-45 peticiones
+  espaciadas; no burlar el ritmo de consumo del aparato.
