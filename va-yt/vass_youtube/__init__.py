@@ -47,6 +47,16 @@ December 2026):
   * Live listing: the channel's ``/streams`` tab as a flat playlist, keeping
     the entries with ``live_status == "is_live"``. (The ``/live`` tab is a
     single-video redirect: yt-dlp's flat mode returns no playlist there.)
+  * Resolve metadata: the answer carries ``title``/``thumb``/``duration`` so
+    the core can show WHAT is playing on dumb devices even when the caller
+    didn't carry a title, and VOD announces honest top-level ``audio``/
+    ``subs`` (the contract in the core's docs/plugins.md): one muxed audio
+    (a progressive file has exactly one) and the subtitle list — manual
+    tracks plus the automatic ones worth showing — served as sidecar WebVTT
+    through the relay (the timedtext origin needs the same UA/Referer as the
+    media; the web player mounts them as ``<track>``, dumb players can't).
+    A seek is just another Range: the relay stitches from any offset, so the
+    device's own player jumps inside the file natively.
 
 Config (``PUT /api/plugins/vass-youtube/config``): ``search_language``,
 ``safe_search`` and ``channels`` — see manifest.json.
@@ -70,7 +80,7 @@ from urllib.parse import quote, urljoin, urlparse
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 
-__version__ = "0.2.5"
+__version__ = "0.3.0"
 
 log = logging.getLogger("va.yt")
 
@@ -327,6 +337,45 @@ def _pick_muxed(info: dict) -> dict | None:
     return max(pool, key=lambda f: f.get("tbr") or 0)
 
 
+# Popup names for the subtitle languages a Spanish-speaking house actually
+# meets: the automatic list is ~150 strong and the popup can't eat that.
+_LANG_NAME = {"es": "Español", "ca": "Català", "gl": "Galego",
+              "en": "English", "pt": "Português", "fr": "Français",
+              "de": "Deutsch", "it": "Italiano"}
+
+
+def _subs_of(info: dict) -> list[dict]:
+    """The honest subtitle list: manual tracks first, then the automatic
+    ones worth showing (the video's own language, the search language,
+    English). Only tracks with a vtt format: that's what a <track> element
+    digests, and the relay can sidecar. ``[]`` when the video truly has no
+    subtitles — announcing nothing is the honest answer then."""
+    out: list[dict] = []
+    seen: set[str] = set()
+
+    def add(code: str, fmts: list, auto: bool):
+        if code in seen:
+            return
+        vtt = next((f for f in fmts or []
+                    if f.get("ext") == "vtt" and f.get("url")), None)
+        if not vtt:
+            return
+        seen.add(code)
+        base = _LANG_NAME.get(code.split("-")[0], vtt.get("name") or code)
+        out.append({"code": code, "name": f"Auto · {base}" if auto else base,
+                    "url": vtt["url"]})
+
+    for code, fmts in (info.get("subtitles") or {}).items():
+        add(code, fmts, auto=False)
+    want = {str(info.get("language") or "").split("-")[0],
+            _lang().split("-")[0], "en"}
+    want.discard("")
+    for code, fmts in (info.get("automatic_captions") or {}).items():
+        if code.split("-")[0] in want:
+            add(code, fmts, auto=True)
+    return out[:6]
+
+
 # ---- VOD relay -----------------------------------------------------------------
 # googlevideo demands a *bounded* Range: a plain GET or an open-ended
 # ``bytes=0-`` gets a 403 (verified December 2026). ffmpeg (Echo Show) and
@@ -337,25 +386,32 @@ def _pick_muxed(info: dict) -> dict | None:
 _vod_sessions: dict[str, dict] = {}   # tok → {vid, url, size, ts}
 
 
-def _own_vod_url(vid: str, f: dict) -> dict:
+def _own_vod_url(vid: str, f: dict, subs: list | None = None) -> dict:
     base = os.environ.get("VASS_PUBLIC_URL", "").rstrip("/")
     if not base:
         # no public URL to build the relay on: hand the origin URL with its
         # headers (the core's relay pipes them; only players that send
-        # bounded ranges will be happy — the browser does)
+        # bounded ranges will be happy — the browser does). Without a URL of
+        # our own there's no subs sidecar either: announce no subs.
         return {"url": f["url"], "headers": dict(STREAM_HEADERS)}
     ext = re.sub(r"[^a-z0-9]", "", str(f.get("ext") or "mp4").lower()) or "mp4"
     # no f.get("filesize") here: yt-dlp's figure can be a few KB off the real
     # URL (verified: 89478459 vs 89473532) and an end past the truth is a
     # fresh 403. The endpoint probes the real size once (bytes=0-0).
     tok = secrets.token_urlsafe(12)
+    subs = subs or []
     _vod_sessions[tok] = {"vid": vid, "url": f["url"], "size": None,
-                          "ts": time.monotonic()}
+                          "ts": time.monotonic(),
+                          "subs": [s["url"] for s in subs]}
     for stale in [k for k, v in _vod_sessions.items()
                   if time.monotonic() - v["ts"] > TTL_HLS]:
         _vod_sessions.pop(stale, None)
     return {"url": f"{base}/api/x-yt/vod/{vid}/{tok}/media.{ext}",
-            "headers": {}}
+            "headers": {},
+            "subs": [{"index": i, "name": s["name"], "lang": s["code"],
+                      "default": False,
+                      "vtt": f"{base}/api/x-yt/vod/{vid}/{tok}/subs/{i}.vtt"}
+                     for i, s in enumerate(subs)]}
 
 
 # A whole-file request has to be stitched from chunked upstream fetches:
@@ -406,25 +462,45 @@ async def _probe_size(url: str) -> int | None:
 
 
 async def resolve_ref(ref: str) -> dict:
-    """``yt:<video_id>`` → {"url", "headers"} — best progressive mp4 for
-    VOD, the HLS master (via the plugin relay) for live."""
+    """``yt:<video_id>`` → {"url", "headers"} plus what the core shows on the
+    device (``title``, ``thumb``, ``duration``) and, for VOD, the honest
+    ``tracks``. Best progressive mp4 for VOD, the HLS master (via the plugin
+    relay) for live."""
     vid = _video_id(ref)
 
     async def fetch():
         watch = f"https://www.youtube.com/watch?v={vid}"
         info = await _extract_async(watch)
+        meta = {"title": info.get("title") or "",
+                "thumb": _best_thumb(info)
+                         or f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg",
+                "duration": int(info.get("duration") or 0)}
         if _is_live(info) or info.get("is_live"):
             master = _live_master(info)
             if master:
-                return {"url": _own_master_url(vid, master), "headers": {}}
+                # the live's own title and poster: the TV row and the device
+                # show what is actually on air, not a bare "yt:…"
+                return {"url": _own_master_url(vid, master), "headers": {},
+                        **meta}
         f = _pick_muxed(info)
         if f is None:
             # the default clients stopped giving progressive formats for
-            # some videos (yt-dlp 2026.12.12): android_vr still does.
-            info = await _extract_async(watch, dict(VR_OPTS))
-            f = _pick_muxed(info)
+            # some videos (yt-dlp 2026.12.12): android_vr still does. The
+            # retry is for the format URL only: metadata and subs stay with
+            # the first (web client) answer, which carries them.
+            vr = await _extract_async(watch, dict(VR_OPTS))
+            f = _pick_muxed(vr)
         if f and f.get("url"):
-            return _own_vod_url(vid, f)
+            res = _own_vod_url(vid, f, _subs_of(info))
+            # the contract's announcement (docs/plugins.md): top-level
+            # audio/subs lists. Honest: a progressive file carries exactly
+            # one muxed audio (the popup shows it, no options to invent);
+            # the subs ride as sidecar VTT through the relay — the web
+            # mounts them, dumb players can't display sidecar subs.
+            res["audio"] = [{"index": 0, "name": "Original", "lang": "",
+                             "default": True}]
+            res["subs"] = res.get("subs") or []
+            return {**res, **meta}
         raise LookupError(f"yt:{vid} has no playable single stream")
 
     try:
@@ -643,12 +719,54 @@ async def hls_seg(vid: str, tok: str, u: str):
     return Response(r.content, media_type=ctype or "application/octet-stream")
 
 
+async def _vod_cut(vid: str, tok: str, ext: str, start: int):
+    """The cut a dumb device can't do on its own: the bar relaunches the
+    same media URL with ``?start=N`` and ffmpeg seeks the mp4 by index
+    (``-ss`` before ``-i``: one Range request at the keyframe's byte, which
+    this very relay stitches) and copies it into TS — the container the
+    Show and the Panel digest raw, no re-encode, same bytes. The answer is
+    a one-way stream (no Range inside it): to jump again the bar relaunches
+    with a new start, exactly what it does for every other dumb device."""
+    base = os.environ.get("VASS_PUBLIC_URL", "").rstrip("/")
+    if not base:
+        raise HTTPException(502, "the cut needs VASS_PUBLIC_URL")
+    src = f"{base}/api/x-yt/vod/{vid}/{tok}/media.{ext}"
+    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "warning",
+           "-ss", str(int(start)), "-i", src, "-c", "copy",
+           "-f", "mpegts", "pipe:1"]
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd, stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL)
+    except (FileNotFoundError, OSError) as e:  # noqa: BLE001
+        raise HTTPException(502, f"the cut needs ffmpeg ({e})")
+
+    async def body():
+        try:
+            while True:
+                chunk = await proc.stdout.read(64 * 1024)
+                if not chunk:
+                    break
+                yield chunk
+        finally:
+            # the device hung up (next seek, stop): don't leave ffmpeg
+            # piping into nowhere
+            if proc.returncode is None:
+                proc.kill()
+            await proc.wait()
+
+    return StreamingResponse(body(), media_type="video/mp2t",
+                             headers={"Cache-Control": "no-store"})
+
+
 @router.api_route("/vod/{vid}/{tok}/media.{ext}", methods=["GET", "HEAD"])
-async def vod_media(vid: str, tok: str, ext: str, request: Request):
+async def vod_media(vid: str, tok: str, ext: str, request: Request,
+                    start: int = 0):
     """One progressive VOD file, re-proxied from googlevideo with the range
     normalized: the origin 403s on no-Range / ``bytes=0-`` requests, which is
     exactly what ffmpeg (Echo Show) and ExoPlayer (Panel) send. The device
-    never learns about googlevideo: UA/Referer die here, with the origin."""
+    never learns about googlevideo: UA/Referer die here, with the origin.
+    ``?start=N`` cuts the answer at N seconds (the dumb-device seek)."""
     ent = _vod_sessions.get(tok)
     if not ent or ent["vid"] != vid or time.monotonic() - ent["ts"] > TTL_HLS:
         raise HTTPException(404, "vod session expired: play again")
@@ -659,6 +777,8 @@ async def vod_media(vid: str, tok: str, ext: str, request: Request):
     if request.method == "HEAD":
         return Response(status_code=200, media_type=ctype,
                         headers={"Accept-Ranges": "bytes"})
+    if start > 0:
+        return await _vod_cut(vid, tok, ext, start)
     rng = request.headers.get("range")
     if _range_is_bounded(rng):
         s, e = _bounded_range(rng, 1 << 62)  # already bounded: honour it
@@ -743,6 +863,27 @@ async def vod_media(vid: str, tok: str, ext: str, request: Request):
 
     return StreamingResponse(body(), status_code=status, headers=resp_h,
                              media_type=ctype)
+
+
+@router.get("/vod/{vid}/{tok}/subs/{idx}.vtt")
+async def vod_subs(vid: str, tok: str, idx: str):
+    """One subtitle track as WebVTT, re-proxied: the timedtext origin wants
+    the same UA/Referer as the media and a browser can't put either on a
+    ``<track>``. The web player mounts the answer as a sidecar; dumb
+    players never see this URL (they can't display sidecar subs)."""
+    ent = _vod_sessions.get(tok)
+    if not ent or ent["vid"] != vid or time.monotonic() - ent["ts"] > TTL_HLS:
+        raise HTTPException(404, "vod session expired: play again")
+    subs = ent.get("subs") or []
+    if not idx.isdigit() or int(idx) >= len(subs):
+        raise HTTPException(404, "no such subtitle track")
+    try:
+        r = await _http().get(subs[int(idx)], headers=STREAM_HEADERS)
+        r.raise_for_status()
+    except Exception:  # noqa: BLE001
+        raise HTTPException(502, "the subtitle origin did not answer")
+    return Response(r.content, media_type="text/vtt; charset=utf-8",
+                    headers={"Cache-Control": "no-store"})
 
 
 @router.get("/channels")

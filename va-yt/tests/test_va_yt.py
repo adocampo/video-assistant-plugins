@@ -7,6 +7,7 @@ import time
 import types
 
 import pytest
+from fastapi import HTTPException
 
 import vass_youtube as va
 
@@ -441,11 +442,18 @@ def test_bounded_range_normalization():
 
 
 class FakeUp:
-    def __init__(self, status=206, headers=None, chunks=(b"x",)):
+    def __init__(self, status=206, headers=None, chunks=(b"x",), text=None):
         self.status_code = status
         self.headers = headers or {}
         self._chunks = list(chunks)
         self.closed = False
+        self.text = (text if text is not None
+                     else b"".join(self._chunks).decode("utf-8", "replace"))
+        self.content = self.text.encode("utf-8")
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise RuntimeError(f"HTTP {self.status_code}")
 
     async def aiter_bytes(self, n=0):
         for c in self._chunks:
@@ -600,3 +608,170 @@ async def test_vod_relay_backs_off_on_throttle(monkeypatch):
     r = await va.vod_media("v1", tok, "mp4", _req({"range": "bytes=0-"}))
     assert r.status_code == 206
     assert fake.fails == 0          # both 403s were eaten, then the chunk came
+
+
+# ---- resolve metadata + honest tracks (owner: the device must show WHAT) --------
+
+VOD_INFO = {"id": "vid123", "live_status": "not_live",
+            "title": "Charisteas #196", "duration": 1446,
+            "thumbnails": [{"url": "https://i.ytimg.com/max.jpg", "width": 1280}],
+            "formats": [{"format_id": "18", "ext": "mp4", "vcodec": "avc1",
+                         "acodec": "mp4a", "tbr": 411, "url": "https://g/x.mp4"}]}
+
+SUBS_MANUAL = {"es-ES": [{"ext": "json3", "url": "https://tt/x.json3"},
+                         {"ext": "vtt", "url": "https://tt/es.vtt"}]}
+SUBS_AUTO = {c: [{"ext": "vtt", "url": f"https://tt/{c}.vtt"}]
+             for c in ("es-ES", "en", "ab", "aa", "af")}
+
+
+async def test_resolve_carries_metadata_and_honest_tracks(monkeypatch):
+    """The core re-sends title/thumb/duration to dumb devices: the resolve
+    must carry them, and announce the tracks per the contract (top-level
+    audio/subs) — the honest truth: one muxed audio, manual subs first,
+    only the automatic ones worth showing."""
+    va._api = FakeApi()
+    monkeypatch.setenv("VASS_PUBLIC_URL", "http://srv:8099")
+    patch_extract(monkeypatch, lambda url, extra: dict(
+        VOD_INFO, subtitles=SUBS_MANUAL, automatic_captions=SUBS_AUTO))
+    r = await va.resolve_ref("yt:vid123")
+    assert r["title"] == "Charisteas #196"
+    assert r["thumb"] == "https://i.ytimg.com/max.jpg"
+    assert r["duration"] == 1446
+    assert len(r["audio"]) == 1 and r["audio"][0]["default"] is True
+    # es-ES manual wins (the auto of the same code doesn't repeat); the
+    # auto list is filtered to the languages a human can choose
+    assert [s["name"] for s in r["subs"]] == ["Español", "Auto · English"]
+    tok = next(iter(va._vod_sessions))
+    assert va._vod_sessions[tok]["subs"] == ["https://tt/es.vtt",
+                                             "https://tt/en.vtt"]
+    assert r["subs"][0]["vtt"] == \
+        f"http://srv:8099/api/x-yt/vod/vid123/{tok}/subs/0.vtt"
+
+
+async def test_resolve_no_subs_announces_empty(monkeypatch):
+    """Empty-honest when the video truly has no subtitles — and only then."""
+    va._api = FakeApi()
+    patch_extract(monkeypatch, lambda url, extra: dict(VOD_INFO))
+    r = await va.resolve_ref("yt:vid123")
+    assert r["subs"] == []
+
+
+async def test_resolve_live_announces_title_and_thumb(monkeypatch):
+    """Directos too: the device shows the live's own title and poster."""
+    va._api = FakeApi()
+    monkeypatch.setenv("VASS_PUBLIC_URL", "http://srv:8099")
+    patch_extract(monkeypatch, lambda url, extra: {
+        "id": "live123", "live_status": "is_live", "is_live": True,
+        "title": "lofi hip hop radio", "duration": None,
+        "thumbnails": [{"url": "https://i.ytimg.com/live.jpg", "width": 720}],
+        "formats": [], "manifest_url": "https://g/master.m3u8"})
+    r = await va.resolve_ref("yt:live123")
+    assert r["title"] == "lofi hip hop radio"
+    assert r["thumb"] == "https://i.ytimg.com/live.jpg"
+    assert r["duration"] == 0
+    assert r["url"].endswith("/master.m3u8")
+    assert "subs" not in r            # live: the core probes the master itself
+
+
+# ---- VTT sidecar through the relay -----------------------------------------------
+
+class VttClient(FakeClient):
+    """get() answers like Google's timedtext: a WebVTT body."""
+
+    async def get(self, url, headers=None):
+        self.requests.append((url, dict(headers or {})))
+        return FakeUp(200, {}, text="WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nhola")
+
+
+async def test_vod_subs_sidecar(monkeypatch):
+    tok = _vod_session()
+    va._vod_sessions[tok]["subs"] = ["https://tt/es.vtt"]
+    fake = VttClient(size=1000)
+    monkeypatch.setattr(va, "_http", lambda: fake)
+    r = await va.vod_subs("v1", tok, "0")
+    assert r.status_code == 200
+    assert "WEBVTT" in r.body.decode()
+    # the timedtext origin needs the headers the browser can't put on a <track>
+    assert fake.requests[-1][1]["Referer"] == "https://www.youtube.com/"
+    with pytest.raises(HTTPException):
+        await va.vod_subs("v1", tok, "1")       # no such track
+    with pytest.raises(HTTPException):
+        await va.vod_subs("v1", "expiredtok", "0")
+
+
+# ---- seek: a jump is just another Range -------------------------------------------
+
+async def test_vod_relay_seek_from_midfile_offset(monkeypatch):
+    """After 2 min of viewing the device's player jumps: bounded or
+    open-ended, the relay stitches from wherever the jump landed."""
+    tok = _vod_session(size=1000)
+    fake = FakeClient(size=1000)
+    monkeypatch.setattr(va, "_http", lambda: fake)
+    r = await va.vod_media("v1", tok, "mp4", _req({"range": "bytes=500-999"}))
+    assert r.status_code == 206
+    assert fake.requests[-1][1]["Range"] == "bytes=500-999"
+    assert r.headers["content-range"] == "bytes 500-999/1000"
+    # ffmpeg-style open-ended jump: the cached size bounds it
+    r = await va.vod_media("v1", tok, "mp4", _req({"range": "bytes=400-"}))
+    assert r.status_code == 206
+    assert fake.requests[-1][1]["Range"] == "bytes=400-999"
+    assert r.headers["content-range"] == "bytes 400-999/1000"
+
+
+# ---- the dumb-device seek: ?start= cuts through ffmpeg ----------------------------
+
+class FakeStdout:
+    def __init__(self, chunks):
+        self._chunks = list(chunks)
+
+    async def read(self, n):
+        return self._chunks.pop(0) if self._chunks else b""
+
+
+class FakeProc:
+    def __init__(self, chunks=(b"TSdata",)):
+        self.stdout = FakeStdout(chunks)
+        self.returncode = None
+
+    def kill(self):
+        self.returncode = -9
+
+    async def wait(self):
+        return self.returncode
+
+
+async def test_vod_cut_seeks_the_relaunch(monkeypatch):
+    """A dumb device can't jump: the bar relaunches the same URL with
+    ?start=N and the relay cuts — ffmpeg index-seek, copy, TS out."""
+    monkeypatch.setenv("VASS_PUBLIC_URL", "http://srv:8099")
+    tok = _vod_session()
+    seen = {}
+    proc = FakeProc()
+
+    async def fake_exec(*cmd, stdout=None, stderr=None):
+        seen["cmd"] = list(cmd)
+        return proc
+    monkeypatch.setattr(va.asyncio, "create_subprocess_exec", fake_exec)
+    r = await va.vod_media("v1", tok, "mp4", _req(), start=120)
+    assert r.status_code == 200
+    assert r.media_type == "video/mp2t"
+    cmd = seen["cmd"]
+    assert cmd[cmd.index("-ss") + 1] == "120"      # before -i: index seek
+    assert "copy" in cmd and "mpegts" in cmd       # no re-encode
+    # ffmpeg reads the file through this very relay (the only place the
+    # googlevideo headers live) — and without a start of its own
+    assert cmd[cmd.index("-i") + 1] == \
+        f"http://srv:8099/api/x-yt/vod/v1/{tok}/media.mp4"
+    assert b"".join([c async for c in r.body_iterator]) == b"TSdata"
+
+
+async def test_vod_cut_without_ffmpeg_is_honest(monkeypatch):
+    monkeypatch.setenv("VASS_PUBLIC_URL", "http://srv:8099")
+    tok = _vod_session()
+
+    async def boom(*a, **k):
+        raise FileNotFoundError("ffmpeg")
+    monkeypatch.setattr(va.asyncio, "create_subprocess_exec", boom)
+    with pytest.raises(HTTPException) as e:
+        await va.vod_media("v1", tok, "mp4", _req(), start=120)
+    assert e.value.status_code == 502
