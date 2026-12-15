@@ -70,7 +70,7 @@ from urllib.parse import quote, urljoin, urlparse
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 
-__version__ = "0.2.3"
+__version__ = "0.2.4"
 
 log = logging.getLogger("va.yt")
 
@@ -683,14 +683,28 @@ async def vod_media(vid: str, tok: str, ext: str, request: Request):
         return client.send(client.build_request("GET", ent["url"], headers=h),
                            stream=True)
 
-    try:
-        up = await _ask(s, min(s + VOD_CHUNK - 1, e))
-    except Exception:  # noqa: BLE001
-        raise HTTPException(502, "the origin didn't answer")
-    if up.status_code not in (200, 206):
-        code = up.status_code
-        await up.aclose()
-        raise HTTPException(502, f"the origin responded {code}")
+    async def _ask_patient(start: int, stop: int):
+        """One chunk, with Google's throttle in mind: a 403 is often a
+        token bucket refilling, so back off and try the same Range twice
+        more before giving up. Returns None when it won't come."""
+        for attempt in range(3):
+            cand = None
+            try:
+                cand = await _ask(start, stop)
+            except Exception:  # noqa: BLE001
+                pass
+            if cand is not None:
+                if cand.status_code in (200, 206):
+                    return cand
+                await cand.aclose()
+                if cand.status_code != 403:
+                    return None
+            await asyncio.sleep(1.5 * (attempt + 1))
+        return None
+
+    up = await _ask_patient(s, min(s + VOD_CHUNK - 1, e))
+    if up is None:
+        raise HTTPException(502, "the origin didn't answer (or is throttling)")
     m = re.search(r"/(\d+)\s*$", up.headers.get("content-range") or "")
     total = m.group(1) if m else "*"
 
@@ -706,9 +720,9 @@ async def vod_media(vid: str, tok: str, ext: str, request: Request):
 
     async def body():
         # stitch the span from chunk-sized fetches (one per VOD_CHUNK). A
-        # 403 mid-stream is Google's throttle easing off: back off and retry
-        # the chunk a couple of times; anything else just ends the body and
-        # the device re-asks (ffmpeg reconnects, ExoPlayer retries).
+        # chunk that won't come after the patient retries just ends the body:
+        # the device sees the length short and re-asks (ffmpeg reconnects,
+        # ExoPlayer retries).
         part, cur, stop = up, s, min(s + VOD_CHUNK - 1, e)
         while True:
             try:
@@ -719,21 +733,7 @@ async def vod_media(vid: str, tok: str, ext: str, request: Request):
             if stop >= e:
                 return
             cur, stop = stop + 1, min(stop + VOD_CHUNK, e)
-            part = None
-            for attempt in range(3):
-                cand = None
-                try:
-                    cand = await _ask(cur, stop)
-                except Exception:  # noqa: BLE001
-                    pass
-                if cand is not None:
-                    if cand.status_code in (200, 206):
-                        part = cand
-                        break
-                    await cand.aclose()
-                    if cand.status_code != 403:
-                        return
-                await asyncio.sleep(1.5 * (attempt + 1))
+            part = await _ask_patient(cur, stop)
             if part is None:
                 return
 

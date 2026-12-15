@@ -570,3 +570,33 @@ async def test_vod_relay_stitches_big_spans(monkeypatch):
     assert [h["Range"] for _, h in fake.requests] == [
         "bytes=0-399", "bytes=400-799", "bytes=800-999"]
     assert r.headers["content-range"] == "bytes 0-999/1000"
+
+
+class FlakyClient(FakeClient):
+    """403s the first ``fails`` requests (Google's throttle), then behaves."""
+
+    def __init__(self, size=1000, fails=2):
+        super().__init__(size)
+        self.fails = fails
+
+    async def send(self, req, stream=False):
+        if self.fails > 0:
+            self.fails -= 1
+            self.requests.append((req[1], req[2]))
+            return FakeUp(403, {})
+        return await super().send(req, stream)
+
+
+async def test_vod_relay_backs_off_on_throttle(monkeypatch):
+    """A 403 is often a token bucket refilling: the relay must retry the
+    same Range with backoff before it gives the device a 502."""
+    tok = _vod_session()
+    fake = FlakyClient(size=1000, fails=2)
+    monkeypatch.setattr(va, "_http", lambda: fake)
+
+    async def no_sleep(_):
+        return None
+    monkeypatch.setattr(va.asyncio, "sleep", no_sleep)
+    r = await va.vod_media("v1", tok, "mp4", _req({"range": "bytes=0-"}))
+    assert r.status_code == 206
+    assert fake.fails == 0          # both 403s were eaten, then the chunk came
