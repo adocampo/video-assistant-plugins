@@ -59,3 +59,29 @@ el plugin, doctrina del owner).
 - Uso personal/doméstico; sin descarga, sin DRM, sin cuentas.
 - Si YouTube endurece la extracción, la respuesta es actualizar yt-dlp
   (documentado), no pelear con el core.
+
+## v1 ENTREGADA (2026-12-15) — nota para el agente de v2
+- `va-yt/` 0.1.1 en `main`, en el catálogo e **instalada en el servidor del
+  owner** (probado de verdad: instalar/update por marketplace, búsqueda
+  «tráiler Dune» por `/api/plugins/search`, resolve VOD con `video/mp4` real
+  por el relay del core, Lofi Girl como live con segmentos MPEG-TS reales).
+  Tests: 19 offline con yt-dlp mockeado (`cd va-yt && python3 -m pytest`).
+- **El ref `yt:<video_id>` es la interfaz estable que pedíais**: `resolve`
+  funciona desde ambos proveedores (`youtube` y `youtube_live` comparten
+  resolutor). El tráiler de la ficha es vuestro: `resolve("yt:<key TMDB>")`.
+- Hallazgo gordo del vivo: yt-dlp **2026.12.12 ya no da formatos progresivos
+  con el cliente por defecto** (0 progresivos para el web client; en
+  2026.12.06 aún salía el itag 18). El resolver los elige él de la lista y,
+  si no hay, reintenta con el cliente `android_vr` (conserva el itag 18).
+  Si YouTube sigue endureciendo: actualizar yt-dlp y, si `android_vr` muere,
+  buscar el siguiente cliente con progresivos — el punto de extensión es
+  `_pick_muxed`/`VR_OPTS` en `vass_youtube/__init__.py`.
+- Live: la pestaña `/live` es una redirección de un solo vídeo (flat no da
+  playlist); se lista la pestaña `/streams` en flat filtrando
+  `live_status == "is_live"`. La reproducción live pasa por el mini-relay
+  del plugin (`/api/x-yt/hls/…`) porque el relay del core solo sigue el host
+  del URL resuelto y los segmentos de Google viven en otros
+  `*.googlevideo.com`; **necesita `VASS_PUBLIC_URL`** (ya puesto en el
+  servidor).
+- Config del servidor dejada como quedó la verificación: canal `@LofiGirl`,
+  `search_language=es`. `safe_search` sin activar.
