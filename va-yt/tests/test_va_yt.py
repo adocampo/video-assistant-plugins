@@ -346,13 +346,22 @@ https://rr7.googlevideo.com/seg2.ts
 def test_hls_rewrite_every_url_travels():
     text = va._rewrite_hls(MASTER, "vid1", "tok1",
                            "https://manifest.googlevideo.com/master.m3u8")
-    assert "/api/x-yt/hls/vid1/tok1/seg?u=" in text
+    assert "/api/x-yt/hls/vid1/tok1/seg.m3u8?u=" in text
     assert "https://manifest.googlevideo.com/video" not in text
     # the URI= attribute and the bare variant line both went through
-    assert text.count("/api/x-yt/hls/vid1/tok1/seg") == 2
+    assert text.count("/api/x-yt/hls/vid1/tok1/seg.m3u8") == 2
     # and the original URL comes back out of the opaque u=
-    u = re.search(r"seg\?u=([\w-]+)", text).group(1)
+    u = re.search(r"seg\.m3u8\?u=([\w-]+)", text).group(1)
     assert va._unb64u(u) == "https://manifest.googlevideo.com/audio/1.m3u8"
+
+
+def test_seg_url_carries_the_origin_extension():
+    """The core's remux ffmpeg refuses extension-less segments; the seg path
+    mirrors the origin's extension (.php fragments ride as .m4s)."""
+    assert va._seg_url("v", "t", "https://rr7.googlevideo.com/file/seg.ts") \
+        .startswith("/api/x-yt/hls/v/t/seg.ts?u=")
+    assert "/seg.m4s?u=" in va._seg_url("v", "t", "https://rr7.g/seg.init.php")
+    assert "/seg.bin?u=" in va._seg_url("v", "t", "https://rr7.g/noext")
 
 
 def test_seg_host_guard():
@@ -863,7 +872,7 @@ async def test_hls_master_filters_for_vod_sessions(monkeypatch):
     r = await va.hls_master("v1", tok)
     body = r.body.decode()
     assert "vp09" not in body
-    assert "/seg?u=" in body          # every URI went through the relay
+    assert "/seg.m3u8?u=" in body      # every URI went through the relay
 
 
 async def test_hls_seg_forwards_range(monkeypatch):

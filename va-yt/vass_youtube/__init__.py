@@ -84,7 +84,7 @@ from urllib.parse import quote, urljoin, urlparse
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 
-__version__ = "0.4.0"
+__version__ = "0.4.1"
 
 log = logging.getLogger("va.yt")
 
@@ -730,7 +730,17 @@ def _seg_ok_host(url: str) -> bool:
 
 
 def _seg_url(vid: str, tok: str, abs_url: str) -> str:
-    return f"/api/x-yt/hls/{vid}/{tok}/seg?u={_b64u(abs_url)}"
+    # The seg path carries the origin's extension (…/seg.ts?u=…): the core's
+    # mp4 remux runs an ffmpeg whose HLS demuxer refuses segments whose
+    # path has no extension («not in allowed_segment_extensions», verified
+    # 2026-12-15 with the Echo Show). YouTube's CMAF fragments end in .php,
+    # which that list doesn't know either — they are fMP4, so they ride as
+    # .m4s and ffmpeg sniffs the truth from the bytes.
+    ext = urlparse(abs_url).path.lower().rsplit(".", 1)[-1]
+    ext = {"php": "m4s"}.get(ext, ext)
+    if not re.fullmatch(r"[a-z0-9]{1,5}", ext):
+        ext = "bin"
+    return f"/api/x-yt/hls/{vid}/{tok}/seg.{ext}?u={_b64u(abs_url)}"
 
 
 def _rewrite_hls(text: str, vid: str, tok: str, base: str) -> str:
@@ -796,7 +806,9 @@ async def _serve_sub(ent: dict, idx: str) -> Response:
 
 
 @router.get("/hls/{vid}/{tok}/seg")
-async def hls_seg(vid: str, tok: str, u: str, request: Request):
+@router.get("/hls/{vid}/{tok}/seg.{ext}")
+async def hls_seg(vid: str, tok: str, u: str, request: Request,
+                  ext: str = ""):
     """One resource of the stream: a playlist (rewritten again) or a
     segment (piped). Only Google's video hosts: this is not an open proxy.
     A Range from the player (BYTERANGE segments, or a byte seek inside a
