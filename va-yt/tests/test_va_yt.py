@@ -263,7 +263,8 @@ async def test_resolve_live_goes_through_own_relay(monkeypatch):
         "http://va.test:8099/api/x-yt/hls/rFZHOHl-L8A/")
     assert r["url"].endswith("/master.m3u8")
     tok = r["url"].split("/")[7]
-    assert va._hls_sessions[tok][1] == "https://manifest.googlevideo.com/master.m3u8"
+    assert va._hls_sessions[tok]["master"] \
+        == "https://manifest.googlevideo.com/master.m3u8"
 
 
 async def test_resolve_live_without_public_url_is_honest(monkeypatch):
@@ -784,3 +785,112 @@ def test_pace_sleep_matches_the_bitrate():
     assert 16 < va._pace_sleep(ent) < 18              # 2 MB / 123 KB/s ≈ 17 s
     assert va._pace_sleep({}) == 1.0                  # unknown: patient default
     assert va._pace_sleep({"size": 20_000_000, "duration": 10}) == 1.0  # floor
+
+
+# ---- VOD goes HLS-first (the shape Google never throttles) ------------------------
+
+HLS_INFO = {"id": "vidhls", "live_status": "not_live",
+            "title": "Con HLS", "duration": 600,
+            "formats": [
+                {"format_id": "18", "ext": "mp4", "vcodec": "avc1",
+                 "acodec": "mp4a", "tbr": 411, "url": "https://g/x.mp4"},
+                {"format_id": "247", "ext": "mp4", "vcodec": "avc1",
+                 "acodec": "none", "protocol": "m3u8_native",
+                 "manifest_url": "https://manifest.googlevideo.com/m.m3u8"},
+                {"format_id": "140", "ext": "m4a", "vcodec": "none",
+                 "acodec": "mp4a", "protocol": "m3u8_native",
+                 "manifest_url": "https://manifest.googlevideo.com/m.m3u8"},
+            ]}
+
+
+async def test_resolve_vod_prefers_hls_master(monkeypatch):
+    """The stitched progressive mp4 dies at ~3-4 MB (Google cuts the giant
+    file by Range, web included); the HLS master — short segments at
+    browser pace — is what a tab plays and what the bucket never punishes."""
+    va._api = FakeApi()
+    monkeypatch.setenv("VASS_PUBLIC_URL", "http://srv:8099")
+    patch_extract(monkeypatch, lambda url, extra: dict(
+        HLS_INFO, subtitles=SUBS_MANUAL))
+    r = await va.resolve_ref("yt:vidhls")
+    assert r["url"].endswith("/master.m3u8")
+    assert r["title"] == "Con HLS" and r["duration"] == 600
+    # the master announces its own audio renditions: the resolve only fills
+    # the subs gap, sidecar VTT through the hls session
+    assert "audio" not in r
+    assert "/hls/" in r["subs"][0]["vtt"] and r["subs"][0]["vtt"].endswith("/subs/0.vtt")
+    tok = next(iter(va._hls_sessions))
+    assert va._hls_sessions[tok]["vod"] is True
+    assert va._hls_sessions[tok]["subs"] == ["https://tt/es.vtt"]
+
+
+MASTER_TEXT = """#EXTM3U
+#EXT-X-INDEPENDENT-SEGMENTS
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="low",URI="https://m/aud.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=1200000,CODECS="avc1.4d401f,mp4a.40.2",AUDIO="a"
+https://m/v720.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=9000000,CODECS="vp09.00.40.08,mp4a.40.2",AUDIO="a"
+https://m/v1080vp9.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=600000,CODECS="avc1.4d401e,mp4a.40.2",AUDIO="a"
+https://m/v360.m3u8
+"""
+
+
+def test_filter_master_avc1_keeps_h264_best_first():
+    out = va._filter_master_avc1(MASTER_TEXT)
+    assert "vp09" not in out
+    assert out.index("v720") < out.index("v360")      # best bandwidth first
+    assert 'TYPE=AUDIO' in out                        # the renditions stay
+
+
+def test_filter_master_avc1_without_h264_hands_it_whole():
+    text = MASTER_TEXT.replace("avc1", "av99")
+    assert va._filter_master_avc1(text) == text
+
+
+async def test_hls_master_filters_for_vod_sessions(monkeypatch):
+    monkeypatch.setenv("VASS_PUBLIC_URL", "http://srv:8099")
+    res = va._own_master_url("v1", "https://m/master.m3u8", vod=True)
+    tok = res["url"].split("/hls/v1/")[1].split("/")[0]
+
+    class MasterClient(FakeClient):
+        async def get(self, url, headers=None):
+            self.requests.append((url, dict(headers or {})))
+            up = FakeUp(200, {"content-type": "application/vnd.apple.mpegurl"},
+                        text=MASTER_TEXT)
+            up.url = url
+            return up
+    monkeypatch.setattr(va, "_http", lambda: MasterClient())
+    r = await va.hls_master("v1", tok)
+    body = r.body.decode()
+    assert "vp09" not in body
+    assert "/seg?u=" in body          # every URI went through the relay
+
+
+async def test_hls_seg_forwards_range(monkeypatch):
+    """BYTERANGE segments (or a byte seek inside a chunk): the player's
+    Range rides through to the origin — the relay is a pipe, not a cache."""
+    monkeypatch.setenv("VASS_PUBLIC_URL", "http://srv:8099")
+    res = va._own_master_url("v1", "https://m/master.m3u8", vod=True)
+    tok = res["url"].split("/hls/v1/")[1].split("/")[0]
+
+    class SegClient(FakeClient):
+        async def get(self, url, headers=None):
+            self.requests.append((url, dict(headers or {})))
+            return FakeUp(206, {"content-range": "bytes 100-199/1000",
+                                "content-type": "video/mp4"})
+    monkeypatch.setattr(va, "_http", lambda: SegClient())
+    u = va._b64u("https://rr5.googlevideo.com/seg-1.m4s")
+    r = await va.hls_seg("v1", tok, u, _req({"range": "bytes=100-199"}))
+    assert r.status_code == 206
+    assert r.headers.get("content-range") == "bytes 100-199/1000"
+
+
+async def test_hls_subs_sidecar(monkeypatch):
+    monkeypatch.setenv("VASS_PUBLIC_URL", "http://srv:8099")
+    res = va._own_master_url("v1", "https://m/m.m3u8", vod=True,
+                             subs=[{"code": "es", "name": "Español",
+                                    "url": "https://tt/es.vtt"}])
+    tok = res["url"].split("/hls/v1/")[1].split("/")[0]
+    monkeypatch.setattr(va, "_http", lambda: VttClient())
+    r = await va.hls_subs("v1", tok, "0")
+    assert "WEBVTT" in r.body.decode()

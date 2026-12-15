@@ -24,23 +24,27 @@ December 2026):
     itself (``sp=EgIQAQ==``, videos-only, no censoring override) with the
     ``PREF=f2=8000000`` cookie — YouTube's restricted mode. The search
     language rides as ``hl=<lang>`` in the same PREF cookie.
-  * VOD playback: the best **progressive** (muxed) mp4 — a single file a dumb
-    player can swallow (itag 18, usually 360p; that is the honest price of
-    one-URL playback: the higher runtimes are DASH, video and audio split).
-    When the default clients stopped handing progressive formats out (yt-dlp
-    2026.12.12), the ``android_vr`` client still does: the resolver retries
-    there before giving up. The googlevideo URL rides the plugin's own relay
-    (``/api/x-yt/vod/...``), not the raw origin, for two reasons: the device
-    can't put UA/Referer on a stream, and — verified December 2026 —
-    googlevideo answers **403** to a request with no Range or an open-ended
-    ``bytes=0-`` (ffmpeg on the Echo Show and ExoPlayer on the Panel ask for
-    exactly that; only bounded ranges go through, and a Range bigger than a
-    few MB is a 403 too). The relay normalizes every request to a bounded
-    range (probing the file size once) and stitches the answer from 2 MB
-    upstream fetches, presenting the device a plain 200/206 it digests.
+  * VOD playback: the **HLS master** the extractor hands out (the web
+    client's, with its audio renditions) — what a browser tab actually
+    plays. Many short segments on Google's chunk hosts is the traffic shape
+    Google never throttles; the giant progressive file pulled by Range is
+    what gets cut at ~3-4 MB (~20-30 s of picture, verified December 2026,
+    web included). The relay filters VOD masters to h264 (avc1) variants —
+    what the Show's remux and the Panel digest for sure — and the core's
+    existing machinery covers the three destinations (hls.js on the web,
+    native HLS on the portal, copy-remuxed fMP4 on the Show). Fallback when
+    a video has no HLS: the best **progressive** (muxed) mp4 through the
+    stitched VOD relay (itag 18, usually 360p; the ``android_vr`` client
+    still hands it out when the default clients stopped). That relay exists
+    because googlevideo answers **403** to a request with no Range or an
+    open-ended ``bytes=0-`` — exactly what ffmpeg and ExoPlayer send (only
+    bounded ranges go through, and a Range bigger than a few MB is a 403
+    too). The relay normalizes every request to a bounded range (probing
+    the file size once), stitches the answer from 2 MB upstream fetches
+    paced to ~2x the stream's bitrate, and carries the headers itself.
   * Live playback: YouTube live has no muxed format — its HLS master
     (``hls_variant`` manifest, audio renditions included) is served through
-    the plugin's own mini-relay (``/api/x-yt/hls/...``) because the core's
+    the same plugin mini-relay (``/api/x-yt/hls/...``) because the core's
     relay only follows the resolved host and Google's segments live on other
     ``*.googlevideo.com`` hosts. Needs ``VASS_PUBLIC_URL`` (the core's own
     public URL) to build that URL.
@@ -80,7 +84,7 @@ from urllib.parse import quote, urljoin, urlparse
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 
-__version__ = "0.3.2"
+__version__ = "0.4.0"
 
 log = logging.getLogger("va.yt")
 
@@ -308,20 +312,69 @@ def _live_master(info: dict) -> str | None:
     return mu if mu.startswith("https://") else None
 
 
-def _own_master_url(vid: str, master: str) -> str:
-    """A live stream is served through the plugin's own HLS relay: the core's
+def _own_master_url(vid: str, master: str, vod: bool = False,
+                    subs: list | None = None) -> dict:
+    """A stream is served through the plugin's own HLS relay: the core's
     relay only follows the host of the resolved URL and Google's segments
-    live on other *.googlevideo.com hosts. Needs VASS_PUBLIC_URL."""
+    live on other *.googlevideo.com hosts. Needs VASS_PUBLIC_URL.
+    ``vod`` masters get filtered to h264 variants (see _filter_master_avc1);
+    ``subs`` ride the session so the relay can sidecar them as WebVTT."""
     base = os.environ.get("VASS_PUBLIC_URL", "").rstrip("/")
     if not base:
-        raise LookupError(
-            "YouTube live needs VASS_PUBLIC_URL to serve its HLS relay")
+        raise LookupError("YouTube HLS needs VASS_PUBLIC_URL to serve its relay")
     tok = secrets.token_urlsafe(12)
-    _hls_sessions[tok] = (vid, master, time.monotonic())
-    for stale in [k for k, (_, _, ts) in _hls_sessions.items()
-                  if time.monotonic() - ts > TTL_HLS]:
+    subs = subs or []
+    _hls_sessions[tok] = {"vid": vid, "master": master,
+                          "ts": time.monotonic(), "vod": vod,
+                          "subs": [s["url"] for s in subs]}
+    for stale in [k for k, v in _hls_sessions.items()
+                  if time.monotonic() - v["ts"] > TTL_HLS]:
         _hls_sessions.pop(stale, None)
-    return f"{base}/api/x-yt/hls/{vid}/{tok}/master.m3u8"
+    return {"url": f"{base}/api/x-yt/hls/{vid}/{tok}/master.m3u8",
+            "subs": [{"index": i, "name": s["name"], "lang": s["code"],
+                      "default": False,
+                      "vtt": f"{base}/api/x-yt/hls/{vid}/{tok}/subs/{i}.vtt"}
+                     for i, s in enumerate(subs)]}
+
+
+def _vod_master(info: dict) -> str | None:
+    """The HLS master of a VOD extraction (the web client's, with its audio
+    renditions). This is what a browser tab actually plays — many short
+    segments on Google's chunk hosts — and it's the traffic shape Google
+    never throttles: the giant progressive file pulled by Range is what
+    gets cut at ~3-4 MB (verified December 2026: it dies at ~20-30 s on
+    web and dumb devices alike)."""
+    for f in (info.get("formats") or []):
+        if (f.get("protocol") or "").startswith("m3u8") and f.get("manifest_url"):
+            return f["manifest_url"]
+    return None
+
+
+def _filter_master_avc1(text: str) -> str:
+    """VOD masters carry every codec YouTube knows (AV1, VP9, h264…). The
+    dumb devices and the core's remux want h264 (avc1) for sure: keep those
+    variants, best bandwidth first, and every other line as it comes. A
+    master without a single avc1 variant goes through whole — better a
+    codec gamble than nothing."""
+    head, pairs, cur = [], [], None
+    for ln in text.splitlines():
+        s = ln.strip()
+        if s.startswith("#EXT-X-STREAM-INF:"):
+            cur = [ln]
+        elif cur is not None and s and not s.startswith("#"):
+            cur.append(ln)
+            pairs.append(cur)
+            cur = None
+        else:
+            head.append(ln)
+    avc1 = [p for p in pairs if "avc1" in p[0]]
+    if not avc1:
+        return text
+    def bw(p):
+        m = re.search(r"BANDWIDTH=(\d+)", p[0])
+        return int(m.group(1)) if m else 0
+    avc1.sort(key=bw, reverse=True)
+    return "\n".join(head + [ln for p in avc1 for ln in p]) + "\n"
 
 
 def _pick_muxed(info: dict) -> dict | None:
@@ -494,8 +547,19 @@ async def resolve_ref(ref: str) -> dict:
             if master:
                 # the live's own title and poster: the TV row and the device
                 # show what is actually on air, not a bare "yt:…"
-                return {"url": _own_master_url(vid, master), "headers": {},
-                        **meta}
+                res = _own_master_url(vid, master)
+                return {"url": res["url"], "headers": {}, **meta}
+        if os.environ.get("VASS_PUBLIC_URL"):
+            # VOD goes HLS-first when the extractor hands out a master:
+            # short segments at browser pace, which is the shape Google
+            # doesn't throttle. The stitched progressive mp4 below stays as
+            # the fallback for videos without HLS.
+            master = _vod_master(info)
+            if master:
+                res = _own_master_url(vid, master, vod=True,
+                                      subs=_subs_of(info))
+                return {"url": res["url"], "headers": {},
+                        "subs": res["subs"], **meta}
         f = _pick_muxed(info)
         if f is None:
             # the default clients stopped giving progressive formats for
@@ -634,7 +698,7 @@ class YoutubeLiveProvider:
 
 router = APIRouter(prefix="/api/x-yt", tags=["va-yt"])
 
-_hls_sessions: dict[str, tuple[str, str, float]] = {}  # tok → (vid, master, ts)
+_hls_sessions: dict[str, dict] = {}   # tok → {vid, master, ts, vod, subs}
 
 _client = None
 _client_loop = None
@@ -689,30 +753,54 @@ def _rewrite_hls(text: str, vid: str, tok: str, base: str) -> str:
     return "\n".join(out) + "\n"
 
 
-def _session(vid: str, tok: str) -> tuple[str, str]:
+def _session(vid: str, tok: str) -> dict:
     ent = _hls_sessions.get(tok)
-    if not ent or ent[0] != vid or time.monotonic() - ent[2] > TTL_HLS:
+    if not ent or ent["vid"] != vid or time.monotonic() - ent["ts"] > TTL_HLS:
         raise HTTPException(404, "live session expired: play again")
-    return ent[0], ent[1]
+    return ent
 
 
 @router.get("/hls/{vid}/{tok}/master.m3u8")
 async def hls_master(vid: str, tok: str):
-    _, master = _session(vid, tok)
+    ent = _session(vid, tok)
     try:
-        r = await _http().get(master, headers=STREAM_HEADERS)
+        r = await _http().get(ent["master"], headers=STREAM_HEADERS)
         r.raise_for_status()
     except Exception:  # noqa: BLE001
         raise HTTPException(502, "the live master did not answer")
-    return Response(_rewrite_hls(r.text, vid, tok, str(r.url)),
+    text = _filter_master_avc1(r.text) if ent.get("vod") else r.text
+    return Response(_rewrite_hls(text, vid, tok, str(r.url)),
                     media_type="application/vnd.apple.mpegurl",
                     headers={"Cache-Control": "no-cache"})
 
 
+@router.get("/hls/{vid}/{tok}/subs/{idx}.vtt")
+async def hls_subs(vid: str, tok: str, idx: str):
+    """Subtitle sidecar for an HLS session (the VOD path): same story as
+    vod_subs — timedtext needs the headers a <track> can't carry."""
+    ent = _session(vid, tok)
+    return await _serve_sub(ent, idx)
+
+
+async def _serve_sub(ent: dict, idx: str) -> Response:
+    subs = ent.get("subs") or []
+    if not idx.isdigit() or int(idx) >= len(subs):
+        raise HTTPException(404, "no such subtitle track")
+    try:
+        r = await _http().get(subs[int(idx)], headers=STREAM_HEADERS)
+        r.raise_for_status()
+    except Exception:  # noqa: BLE001
+        raise HTTPException(502, "the subtitle origin did not answer")
+    return Response(r.content, media_type="text/vtt; charset=utf-8",
+                    headers={"Cache-Control": "no-store"})
+
+
 @router.get("/hls/{vid}/{tok}/seg")
-async def hls_seg(vid: str, tok: str, u: str):
-    """One resource of the live stream: a playlist (rewritten again) or a
-    segment (piped). Only Google's video hosts: this is not an open proxy."""
+async def hls_seg(vid: str, tok: str, u: str, request: Request):
+    """One resource of the stream: a playlist (rewritten again) or a
+    segment (piped). Only Google's video hosts: this is not an open proxy.
+    A Range from the player (BYTERANGE segments, or a byte seek inside a
+    chunk) rides through to the origin — the relay is a pipe, not a cache."""
     _session(vid, tok)
     try:
         url = _unb64u(u)
@@ -720,8 +808,11 @@ async def hls_seg(vid: str, tok: str, u: str):
         raise HTTPException(400, "bad seg token")
     if not url.startswith(("http://", "https://")) or not _seg_ok_host(url):
         raise HTTPException(403, "host not allowed")
+    headers = dict(STREAM_HEADERS)
+    if rng := request.headers.get("range"):
+        headers["Range"] = rng
     try:
-        r = await _http().get(url, headers=STREAM_HEADERS)
+        r = await _http().get(url, headers=headers)
         r.raise_for_status()
     except Exception:  # noqa: BLE001
         raise HTTPException(502, "the live origin did not answer")
@@ -730,7 +821,12 @@ async def hls_seg(vid: str, tok: str, u: str):
         return Response(_rewrite_hls(r.text, vid, tok, str(r.url)),
                         media_type="application/vnd.apple.mpegurl",
                         headers={"Cache-Control": "no-cache"})
-    return Response(r.content, media_type=ctype or "application/octet-stream")
+    hdrs = {}
+    if cr := r.headers.get("content-range"):
+        hdrs["Content-Range"] = cr
+    return Response(r.content, status_code=r.status_code,
+                    media_type=ctype or "application/octet-stream",
+                    headers=hdrs)
 
 
 async def _vod_cut(vid: str, tok: str, ext: str, start: int):
@@ -898,16 +994,7 @@ async def vod_subs(vid: str, tok: str, idx: str):
     ent = _vod_sessions.get(tok)
     if not ent or ent["vid"] != vid or time.monotonic() - ent["ts"] > TTL_HLS:
         raise HTTPException(404, "vod session expired: play again")
-    subs = ent.get("subs") or []
-    if not idx.isdigit() or int(idx) >= len(subs):
-        raise HTTPException(404, "no such subtitle track")
-    try:
-        r = await _http().get(subs[int(idx)], headers=STREAM_HEADERS)
-        r.raise_for_status()
-    except Exception:  # noqa: BLE001
-        raise HTTPException(502, "the subtitle origin did not answer")
-    return Response(r.content, media_type="text/vtt; charset=utf-8",
-                    headers={"Cache-Control": "no-store"})
+    return await _serve_sub(ent, idx)
 
 
 @router.get("/channels")
