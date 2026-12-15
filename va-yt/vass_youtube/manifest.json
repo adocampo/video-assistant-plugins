@@ -2,7 +2,7 @@
   "domain": "vass-youtube",
   "name": "YouTube",
   "description": "YouTube without a Google API key: video search and the live streams of the channels you add (24/7 radios, events). Personal/domestic use — no accounts, no downloads. If YouTube tightens extraction, the answer is updating yt-dlp.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "icon": "icon.png",
   "provides": [
     "search"

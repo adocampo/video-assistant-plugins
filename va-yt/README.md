@@ -53,8 +53,10 @@ form on the plugin card):
   the catalog carries the bump). The plugin never fights the core.
 * One-URL playback means **progressive quality** (itag 18/22 — usually 360p,
   sometimes 720p). The higher runtimes are DASH with video and audio split,
-  and a single URL can't carry both. Live is the exception: its HLS master
-  goes up to 1080p with audio.
+  and a single URL can't carry both. When the default clients stopped giving
+  progressive formats for some videos, the resolver retries with the
+  `android_vr` client. Live is the exception: its HLS master goes up to
+  1080p with audio.
 * Personal/domestic use: no accounts, no downloads, no DRM, no uploads.
 * Age-restricted videos may fail without a logged-in account; that is
   YouTube's, not the plugin's.

@@ -27,7 +27,10 @@ December 2026):
   * VOD playback: the best **progressive** (muxed) mp4 — a single URL a dumb
     player can swallow through the core's relay (itag 18/22, usually 360p;
     that is the honest price of one-URL playback: the higher runtimes are
-    DASH, video and audio split, and the relay pipes one URL).
+    DASH, video and audio split, and the relay pipes one URL). When the
+    default clients stopped handing progressive formats out (yt-dlp
+    2026.12.12), the ``android_vr`` client still does: the resolver retries
+    there before giving up.
   * Live playback: YouTube live has no muxed format — its HLS master
     (``hls_variant`` manifest, audio renditions included) is served through
     the plugin's own mini-relay (``/api/x-yt/hls/...``) because the core's
@@ -81,10 +84,9 @@ TTL_RESOLVE = 3600.0     # resolved URLs: 1 h (Google's URLs expire in ~6 h)
 TTL_LIVE = 300.0         # live-channel listing: 5 min
 TTL_HLS = 6 * 3600.0     # a live relay session lives as long as its URLs
 
-# progressive (muxed) mp4 first: one URL, video+audio, any player swallows
-# it; then any other muxed format; finally the adaptive pair (live HLS —
-# handled via the master manifest below before we ever get here).
-FORMAT_VOD = "b[ext=mp4]/b/bv*+ba/b"
+# The android_vr client still hands out progressive (muxed) mp4 when the
+# default clients stopped doing so (yt-dlp 2026.12.12, December 2026).
+VR_OPTS = {"extractor_args": {"youtube": {"player_client": ["android_vr"]}}}
 
 # hosts the live relay will fetch: Google's video hosts, nothing else.
 _SEG_HOSTS = ("googlevideo.com",)
@@ -305,22 +307,38 @@ def _own_master_url(vid: str, master: str) -> str:
     return f"{base}/api/x-yt/hls/{vid}/{tok}/master.m3u8"
 
 
+def _pick_muxed(info: dict) -> dict | None:
+    """The best single-file format (video *and* audio in one URL — what a
+    dumb player swallows through the relay): prefer mp4, then tbr."""
+    muxed = [f for f in (info.get("formats") or [])
+             if f.get("url") and f.get("vcodec", "none") != "none"
+             and f.get("acodec", "none") != "none"]
+    if not muxed:
+        return None
+    pool = [f for f in muxed if f.get("ext") == "mp4"] or muxed
+    return max(pool, key=lambda f: f.get("tbr") or 0)
+
+
 async def resolve_ref(ref: str) -> dict:
     """``yt:<video_id>`` → {"url", "headers"} — best progressive mp4 for
     VOD, the HLS master (via the plugin relay) for live."""
     vid = _video_id(ref)
 
     async def fetch():
-        info = await _extract_async(
-            f"https://www.youtube.com/watch?v={vid}",
-            {"format": FORMAT_VOD})
+        watch = f"https://www.youtube.com/watch?v={vid}"
+        info = await _extract_async(watch)
         if _is_live(info) or info.get("is_live"):
             master = _live_master(info)
             if master:
                 return {"url": _own_master_url(vid, master), "headers": {}}
-        fmts = info.get("requested_formats") or [info]
-        if len(fmts) == 1 and fmts[0].get("url"):
-            return {"url": fmts[0]["url"], "headers": dict(STREAM_HEADERS)}
+        f = _pick_muxed(info)
+        if f is None:
+            # the default clients stopped giving progressive formats for
+            # some videos (yt-dlp 2026.12.12): android_vr still does.
+            info = await _extract_async(watch, dict(VR_OPTS))
+            f = _pick_muxed(info)
+        if f and f.get("url"):
+            return {"url": f["url"], "headers": dict(STREAM_HEADERS)}
         raise LookupError(f"yt:{vid} has no playable single stream")
 
     try:

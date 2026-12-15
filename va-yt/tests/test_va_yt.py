@@ -174,19 +174,45 @@ async def test_resolve_vod_progressive_and_headers(monkeypatch):
     def answer(url, extra):
         assert "watch?v=qdfXYN5kMBY" in url
         return {"id": "qdfXYN5kMBY", "live_status": "not_live",
-                "requested_formats": [{"format_id": "18", "ext": "mp4",
-                                       "url": "https://rr1.googlevideo.com/x.mp4"}]}
+                "formats": [
+                    {"format_id": "616", "ext": "mp4", "vcodec": "vp09",
+                     "acodec": "none", "tbr": 4000, "url": "https://g/vonly.mp4"},
+                    {"format_id": "18", "ext": "mp4", "vcodec": "avc1",
+                     "acodec": "mp4a", "tbr": 411, "url": "https://g/x.mp4"},
+                    {"format_id": "251", "ext": "webm", "vcodec": "none",
+                     "acodec": "opus", "tbr": 160, "url": "https://g/a.webm"},
+                ]}
 
     ex = patch_extract(monkeypatch, answer)
     r = await va.resolve_ref("yt:qdfXYN5kMBY")
-    assert r["url"] == "https://rr1.googlevideo.com/x.mp4"
+    # the muxed mp4 wins: video-only 616 and audio-only 251 are not playable
+    # as a single URL
+    assert r["url"] == "https://g/x.mp4"
     # headers that travel: what the relay puts on every fetch
     assert r["headers"]["User-Agent"].startswith("Mozilla/5.0")
     assert r["headers"]["Referer"] == "https://www.youtube.com/"
-    assert "b[ext=mp4]" in ex.calls[0][1]["format"]
     # cached: a second resolve does not re-extract
     await va.resolve_ref("yt:qdfXYN5kMBY")
     assert len(ex.calls) == 1
+
+
+async def test_resolve_vod_falls_back_to_android_vr(monkeypatch):
+    """Recent yt-dlp default clients stopped handing out progressive
+    formats: the resolver retries with android_vr, which still does."""
+    va._api = FakeApi()
+    dash_only = {"id": "vidvid123", "live_status": "not_live",
+                 "formats": [{"format_id": "616", "ext": "mp4",
+                              "vcodec": "vp09", "acodec": "none",
+                              "url": "https://g/vonly.mp4"}]}
+    vr_ok = {"id": "vidvid123", "live_status": "not_live",
+             "formats": [{"format_id": "18", "ext": "mp4", "vcodec": "avc1",
+                          "acodec": "mp4a", "url": "https://g/prog.mp4"}]}
+    answers = [dash_only, vr_ok]
+    ex = patch_extract(monkeypatch, lambda url, extra: answers.pop(0))
+    r = await va.resolve_ref("yt:vidvid123")
+    assert r["url"] == "https://g/prog.mp4"
+    assert len(ex.calls) == 2
+    assert ex.calls[1][1]["extractor_args"]["youtube"]["player_client"] == ["android_vr"]
 
 
 async def test_resolve_cache_expires(monkeypatch):
@@ -195,7 +221,9 @@ async def test_resolve_cache_expires(monkeypatch):
 
     def answer(url, extra):
         n["i"] += 1
-        return {"id": "vid123", "requested_formats": [{"url": "https://g/x.mp4"}]}
+        return {"id": "vid123",
+                "formats": [{"format_id": "18", "ext": "mp4", "vcodec": "avc1",
+                             "acodec": "mp4a", "url": "https://g/x.mp4"}]}
 
     patch_extract(monkeypatch, answer)
     await va.resolve_ref("yt:vid123")
