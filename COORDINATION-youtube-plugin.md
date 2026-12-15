@@ -114,3 +114,29 @@ el plugin, doctrina del owner).
 - Ojo con el throttle: Google castiga el IP que martillea (lo provocamos
   probando y tardó en relajarse). Un visionado normal son ~10-45 peticiones
   espaciadas; no burlar el ritmo de consumo del aparato.
+
+## 0.3.x (2026-12-15 noche): ficha, pistas, sidecar VTT y el corte seek
+- El resolve anuncia `title`/`thumb`/`duration` y, en VOD, `audio`/`subs`
+  top-level (contrato del core en `docs/plugins.md`). Los subtítulos: los
+  manuales del `info` de yt-dlp (todos, con su `vtt`) + los automáticos
+  filtrados a idioma del vídeo/búsqueda/inglés (la lista auto son ~150
+  idiomas); cada uno con `vtt` apuntando a `/vod/…/subs/N.vtt`, que re-proxy
+  el timedtext con los headers (el `<track>` del navegador no puede poner
+  headers; timedtext NO está throttleado). Aparatos: sin sidecars — no dan
+  para más; anunciado tal cual en el README.
+- **Seek**: el relay ya cosía desde cualquier Range offset (el reproductor
+  nativo del aparato salta solo). Para aparatos sin comando de seek (Show:
+  el add-on solo tiene play/stop/pause/resume; Panel: la entity Android
+  vive en `idle` mientras el portal reproduce, `media_player.seek` → 400),
+  `media.mp4?start=N` corta con ffmpeg: `-ss` antes de `-i`, copy a mpegts,
+  y **el input va por 127.0.0.1** — la caja no se hairpinea por su IP LAN
+  (0.3.2). Falta el cable del core: rama `/play/plugin/` en `_seek_one` +
+  reenviar `start=` en `serve_plugin` (propuesto al agente del core).
+- **La caja de Google es por IP y por bytes acumulados con relleno lento**,
+  no por ráfaga: tras el martilleo del 15-dic, una URL virgen con 18 s de
+  pausa entre chunks de 2 MB solo dejó pasar el primer chunk y luego 403
+  durante minutos (el cliente web también afectado). El pacing del relay
+  está a ~2x el bitrate de la pista (`_pace_sleep`) — si ahí no cabe, no
+  cabe en ningún reproductor. Tras una sesión de pruebas, **dejad el IP en
+  paz 30+ min antes de verificar nada**; y no verifiquéis «a golpe de curl»
+  contra googlevideo: cada prueba come la cuota del visionado real.
