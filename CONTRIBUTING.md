@@ -108,6 +108,31 @@ A packaged plugin carries a `manifest.json` **inside the package**:
 `__version__`. An invalid manifest is ignored with a warning — it never
 breaks the plugin.
 
+## The icon
+
+A plugin that wants a face ships **one square PNG** inside the package and
+names it in the manifest:
+
+```json
+{ "icon": "icon.png" }
+```
+
+The policy the core's installer enforces (`vass/plugins.py: icon_problem`):
+
+* **PNG**, **square**, and at an **accepted resolution: 240×240 or 512×512**.
+  Anything else (non-square, wrong size, not a PNG) is **rejected** at
+  install/update with a clear message; the plugin still installs and rides
+  the neutral puzzle glyph until the art is fixed.
+* Ship **one master square** — the core **scales it itself** to every size
+  it uses (the corner badge on a card, the source row, the plugin card, the
+  TV legend). Never a set of sizes: the core defines sizes and embedding,
+  the plugin defines the brand, and neither crosses over.
+* The catalog entry repeats the art as an absolute `icon` URL (the raw file
+  on this repo) so marketplace rows wear the brand **before** install.
+
+`python3 check_icons.py` (repo root) validates every plugin here against the
+policy — the same rules the installer applies. Run it before the PR.
+
 ## What a plugin must NOT do
 
 * Touch core internals: you only know the `api` object, scoped to your id.
