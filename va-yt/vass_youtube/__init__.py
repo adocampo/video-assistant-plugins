@@ -24,13 +24,19 @@ December 2026):
     itself (``sp=EgIQAQ==``, videos-only, no censoring override) with the
     ``PREF=f2=8000000`` cookie — YouTube's restricted mode. The search
     language rides as ``hl=<lang>`` in the same PREF cookie.
-  * VOD playback: the best **progressive** (muxed) mp4 — a single URL a dumb
-    player can swallow through the core's relay (itag 18/22, usually 360p;
-    that is the honest price of one-URL playback: the higher runtimes are
-    DASH, video and audio split, and the relay pipes one URL). When the
-    default clients stopped handing progressive formats out (yt-dlp
+  * VOD playback: the best **progressive** (muxed) mp4 — a single file a dumb
+    player can swallow (itag 18, usually 360p; that is the honest price of
+    one-URL playback: the higher runtimes are DASH, video and audio split).
+    When the default clients stopped handing progressive formats out (yt-dlp
     2026.12.12), the ``android_vr`` client still does: the resolver retries
-    there before giving up.
+    there before giving up. The googlevideo URL rides the plugin's own relay
+    (``/api/x-yt/vod/...``), not the raw origin, for two reasons: the device
+    can't put UA/Referer on a stream, and — verified December 2026 —
+    googlevideo answers **403** to a request with no Range or an open-ended
+    ``bytes=0-`` (ffmpeg on the Echo Show and ExoPlayer on the Panel ask for
+    exactly that; only bounded ranges go through). The relay normalizes every
+    request to a bounded range (probing the file size once) and presents the
+    device a plain 200/206 it digests.
   * Live playback: YouTube live has no muxed format — its HLS master
     (``hls_variant`` manifest, audio renditions included) is served through
     the plugin's own mini-relay (``/api/x-yt/hls/...``) because the core's
@@ -60,10 +66,10 @@ import tempfile
 import time
 from urllib.parse import quote, urljoin, urlparse
 
-from fastapi import APIRouter, HTTPException
-from fastapi.responses import Response
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import Response, StreamingResponse
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 log = logging.getLogger("va.yt")
 
@@ -309,7 +315,8 @@ def _own_master_url(vid: str, master: str) -> str:
 
 def _pick_muxed(info: dict) -> dict | None:
     """The best single-file format (video *and* audio in one URL — what a
-    dumb player swallows through the relay): prefer mp4, then tbr."""
+    dumb player swallows through the relay): prefer mp4 (h264+aac is what
+    ExoPlayer and the Echo Show's ffmpeg digest for sure), then tbr."""
     muxed = [f for f in (info.get("formats") or [])
              if f.get("url") and f.get("vcodec", "none") != "none"
              and f.get("acodec", "none") != "none"]
@@ -317,6 +324,74 @@ def _pick_muxed(info: dict) -> dict | None:
         return None
     pool = [f for f in muxed if f.get("ext") == "mp4"] or muxed
     return max(pool, key=lambda f: f.get("tbr") or 0)
+
+
+# ---- VOD relay -----------------------------------------------------------------
+# googlevideo demands a *bounded* Range: a plain GET or an open-ended
+# ``bytes=0-`` gets a 403 (verified December 2026). ffmpeg (Echo Show) and
+# ExoPlayer (Panel) ask for exactly that, and the core's relay forwards the
+# device's Range verbatim — so VOD is resolved to our own endpoint, which
+# normalizes the range and carries the UA/Referer the device can't.
+
+_vod_sessions: dict[str, dict] = {}   # tok → {vid, url, size, ts}
+
+
+def _own_vod_url(vid: str, f: dict) -> dict:
+    base = os.environ.get("VASS_PUBLIC_URL", "").rstrip("/")
+    if not base:
+        # no public URL to build the relay on: hand the origin URL with its
+        # headers (the core's relay pipes them; only players that send
+        # bounded ranges will be happy — the browser does)
+        return {"url": f["url"], "headers": dict(STREAM_HEADERS)}
+    ext = re.sub(r"[^a-z0-9]", "", str(f.get("ext") or "mp4").lower()) or "mp4"
+    size = f.get("filesize") or f.get("filesize_approx")
+    tok = secrets.token_urlsafe(12)
+    _vod_sessions[tok] = {"vid": vid, "url": f["url"],
+                          "size": int(size) if size else None,
+                          "ts": time.monotonic()}
+    for stale in [k for k, v in _vod_sessions.items()
+                  if time.monotonic() - v["ts"] > TTL_HLS]:
+        _vod_sessions.pop(stale, None)
+    return {"url": f"{base}/api/x-yt/vod/{vid}/{tok}/media.{ext}",
+            "headers": {}}
+
+
+_RANGE_RE = re.compile(r"bytes=(\d*)-(\d*)$")
+
+
+def _bounded_range(header: str | None, size: int) -> tuple[int, int]:
+    """(start, end) inclusive for the origin, from the device's Range (or
+    the whole file when it sent none / an open-ended / a suffix one)."""
+    m = _RANGE_RE.fullmatch((header or "").strip())
+    start_s, end_s = m.groups() if m else ("", "")
+    if start_s and end_s:
+        s, e = int(start_s), int(end_s)
+    elif start_s:                       # bytes=start-
+        s, e = int(start_s), size - 1
+    elif end_s:                         # bytes=-N (last N bytes)
+        s, e = max(0, size - int(end_s)), size - 1
+    else:                               # no Range: the whole file
+        s, e = 0, size - 1
+    return min(s, max(size - 1, 0)), min(e, size - 1)
+
+
+def _range_is_bounded(header: str | None) -> bool:
+    m = _RANGE_RE.fullmatch((header or "").strip()) if header else None
+    return bool(m and m.group(1) and m.group(2))
+
+
+async def _probe_size(url: str) -> int | None:
+    """Total size of a googlevideo file: one byte is enough (Content-Range)."""
+    try:
+        r = await _http().get(url, headers={**STREAM_HEADERS,
+                                            "Range": "bytes=0-0"})
+        m = re.search(r"/(\d+)\s*$", r.headers.get("content-range") or "")
+        if m:
+            return int(m.group(1))
+        cl = r.headers.get("content-length") or ""
+        return int(cl) if r.status_code == 200 and cl.isdigit() else None
+    except Exception:  # noqa: BLE001
+        return None
 
 
 async def resolve_ref(ref: str) -> dict:
@@ -338,7 +413,7 @@ async def resolve_ref(ref: str) -> dict:
             info = await _extract_async(watch, dict(VR_OPTS))
             f = _pick_muxed(info)
         if f and f.get("url"):
-            return {"url": f["url"], "headers": dict(STREAM_HEADERS)}
+            return _own_vod_url(vid, f)
         raise LookupError(f"yt:{vid} has no playable single stream")
 
     try:
@@ -555,6 +630,69 @@ async def hls_seg(vid: str, tok: str, u: str):
                         media_type="application/vnd.apple.mpegurl",
                         headers={"Cache-Control": "no-cache"})
     return Response(r.content, media_type=ctype or "application/octet-stream")
+
+
+@router.api_route("/vod/{vid}/{tok}/media.{ext}", methods=["GET", "HEAD"])
+async def vod_media(vid: str, tok: str, ext: str, request: Request):
+    """One progressive VOD file, re-proxied from googlevideo with the range
+    normalized: the origin 403s on no-Range / ``bytes=0-`` requests, which is
+    exactly what ffmpeg (Echo Show) and ExoPlayer (Panel) send. The device
+    never learns about googlevideo: UA/Referer die here, with the origin."""
+    ent = _vod_sessions.get(tok)
+    if not ent or ent["vid"] != vid or time.monotonic() - ent["ts"] > TTL_HLS:
+        raise HTTPException(404, "vod session expired: play again")
+    if not _seg_ok_host(ent["url"]):
+        raise HTTPException(403, "host not allowed")
+    ctype = {"mp4": "video/mp4", "webm": "video/webm", "mkv": "video/x-matroska"} \
+        .get(ext, "application/octet-stream")
+    if request.method == "HEAD":
+        return Response(status_code=200, media_type=ctype,
+                        headers={"Accept-Ranges": "bytes"})
+    rng = request.headers.get("range")
+    full = rng is None                      # the device asked for everything
+    if _range_is_bounded(rng):
+        s, e = _bounded_range(rng, 1 << 62)  # already bounded: pass it through
+    else:
+        size = ent.get("size") or await _probe_size(ent["url"])
+        if not size:
+            raise HTTPException(502, "the origin won't tell the file size")
+        ent["size"] = size
+        s, e = _bounded_range(rng, size)
+    headers = dict(STREAM_HEADERS)
+    headers["Range"] = f"bytes={s}-{e}"
+    client = _http()
+    try:
+        up = await client.send(client.build_request("GET", ent["url"],
+                                                    headers=headers),
+                               stream=True)
+    except Exception:  # noqa: BLE001
+        raise HTTPException(502, "the origin didn't answer")
+    if up.status_code not in (200, 206):
+        code = up.status_code
+        await up.aclose()
+        raise HTTPException(502, f"the origin responded {code}")
+
+    resp_h = {"Accept-Ranges": "bytes", "Cache-Control": "no-store"}
+    if full:
+        # googlevideo only knows 206; a device that asked for the whole file
+        # expects a plain 200 with the full length — give it that face.
+        status, body_len = 200, e - s + 1
+    else:
+        status = 206
+        resp_h["Content-Range"] = up.headers.get("content-range") or \
+            f"bytes {s}-{e}/{e + 1}"
+        body_len = int(up.headers.get("content-length") or (e - s + 1))
+    resp_h["Content-Length"] = str(body_len)
+
+    async def body():
+        try:
+            async for chunk in up.aiter_bytes(64 * 1024):
+                yield chunk
+        finally:
+            await up.aclose()
+
+    return StreamingResponse(body(), status_code=status, headers=resp_h,
+                             media_type=ctype)
 
 
 @router.get("/channels")

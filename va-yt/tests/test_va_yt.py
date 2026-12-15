@@ -1,8 +1,10 @@
 """va-yt tests: yt-dlp is mocked at the single seam (_extract), so these
 run offline and instantly. They cover the contract: opaque refs, headers
-that travel, the caches, the live flat listing and the HLS rewrite relay."""
+that travel, the caches, the live flat listing, the HLS rewrite relay and
+the VOD relay that normalizes ranges for the dumb players."""
 import re
 import time
+import types
 
 import pytest
 
@@ -41,6 +43,7 @@ class FakeApi:
 def clean_state(monkeypatch):
     va._cache.clear()
     va._hls_sessions.clear()
+    va._vod_sessions.clear()
     va._api = None
     monkeypatch.delenv("VASS_PUBLIC_URL", raising=False)
 
@@ -356,3 +359,196 @@ def test_seg_host_guard():
     assert not va._seg_ok_host("https://evil.com/googlevideo.com")
     assert not va._seg_ok_host("https://googlevideo.com.evil.com/x")
     assert not va._seg_ok_host("https://youtube.com/watch")
+
+
+# ---- live listing: nothing invented, nothing duplicated ----------------------------------
+
+async def test_live_no_channels_contributes_nothing(monkeypatch):
+    """The owner's rule: with no channels configured, youtube_live adds
+    ZERO items — it must not even touch yt-dlp."""
+    va._api = FakeApi({})
+    ex = patch_extract(monkeypatch, lambda url, extra: LIVE_STREAMS)
+    assert await va.live_items() == []
+    prov = va.YoutubeLiveProvider()
+    assert await prov.search("lofi", 10) == []
+    assert await prov.browse("lofi", 10) == []
+    assert await prov.browse(None, 10) == []
+    assert ex.calls == []
+
+
+async def test_live_listing_dedupes_by_video_id(monkeypatch):
+    """The flat playlist can hand the same live several times (variants of
+    one stream): one entry per video_id, no matter how many times it comes."""
+    va._api = FakeApi({"channels": "@LofiGirl"})
+    dup = {"channel": "Lofi Girl", "entries": [
+        {"id": "rFZHOHl-L8A", "title": "lofi hip hop radio", "duration": None,
+         "live_status": "is_live", "channel": "Lofi Girl"},
+        {"id": "rFZHOHl-L8A", "title": "lofi hip hop radio (variant)",
+         "duration": None, "live_status": "is_live", "channel": "Lofi Girl"},
+        {"id": "4t4AQ15yj1M", "title": "christmas lofi radio", "duration": None,
+         "live_status": "is_live", "channel": "Lofi Girl"},
+    ]}
+    patch_extract(monkeypatch, lambda url, extra: dup)
+    items = await va.live_items()
+    assert [i["ref"] for i in items] == ["yt:rFZHOHl-L8A", "yt:4t4AQ15yj1M"]
+
+
+# ---- the VOD relay: ranges the dumb players can send -------------------------------------
+
+async def test_resolve_vod_rides_the_own_relay(monkeypatch):
+    """With a public URL, VOD resolves to the plugin's own endpoint (the
+    device carries no headers and googlevideo 403s its open-ended ranges);
+    the origin URL and its size live in the session."""
+    monkeypatch.setenv("VASS_PUBLIC_URL", "http://va.test:8099")
+    patch_extract(monkeypatch, lambda url, extra: {
+        "id": "qdfXYN5kMBY", "live_status": "not_live",
+        "formats": [{"format_id": "18", "ext": "mp4", "vcodec": "avc1",
+                     "acodec": "mp4a", "url": "https://v.googlevideo.com/x.mp4",
+                     "filesize": 12345}]})
+    r = await va.resolve_ref("yt:qdfXYN5kMBY")
+    assert r["url"].startswith("http://va.test:8099/api/x-yt/vod/qdfXYN5kMBY/")
+    assert r["url"].endswith("/media.mp4")
+    assert r["headers"] == {}          # the relay carries UA/Referer itself
+    tok = r["url"].split("/")[7]
+    ent = va._vod_sessions[tok]
+    assert ent["url"] == "https://v.googlevideo.com/x.mp4"
+    assert ent["size"] == 12345
+
+
+async def test_resolve_vod_without_public_url_falls_back_to_origin(monkeypatch):
+    va._api = FakeApi()
+    patch_extract(monkeypatch, lambda url, extra: {
+        "id": "vidvid123", "live_status": "not_live",
+        "formats": [{"format_id": "18", "ext": "mp4", "vcodec": "avc1",
+                     "acodec": "mp4a", "url": "https://g/x.mp4"}]})
+    r = await va.resolve_ref("yt:vidvid123")
+    assert r["url"] == "https://g/x.mp4"
+    assert r["headers"]["Referer"] == "https://www.youtube.com/"
+
+
+def test_bounded_range_normalization():
+    assert va._bounded_range("bytes=0-999", 1000) == (0, 999)
+    assert va._bounded_range("bytes=500-", 1000) == (500, 999)
+    assert va._bounded_range("bytes=-100", 1000) == (900, 999)
+    assert va._bounded_range(None, 1000) == (0, 999)
+    assert va._bounded_range("bytes=2000-", 1000) == (999, 999)
+    assert va._range_is_bounded("bytes=0-999") is True
+    assert va._range_is_bounded("bytes=0-") is False
+    assert va._range_is_bounded("bytes=-99") is False
+    assert va._range_is_bounded(None) is False
+
+
+class FakeUp:
+    def __init__(self, status=206, headers=None, chunks=(b"x",)):
+        self.status_code = status
+        self.headers = headers or {}
+        self._chunks = list(chunks)
+        self.closed = False
+
+    async def aiter_bytes(self, n=0):
+        for c in self._chunks:
+            yield c
+
+    async def aclose(self):
+        self.closed = True
+
+
+class FakeClient:
+    """Answers googlevideo-style: only bounded ranges exist (206 +
+    Content-Range); a probe of one byte reveals the total."""
+
+    def __init__(self, size=1000):
+        self.size = size
+        self.requests = []
+        self.is_closed = True   # forces _http() users to take the fake
+
+    def build_request(self, method, url, headers=None):
+        return (method, url, dict(headers or {}))
+
+    async def send(self, req, stream=False):
+        method, url, headers = req
+        self.requests.append((url, headers))
+        m = re.fullmatch(r"bytes=(\d+)-(\d+)", headers.get("Range") or "")
+        if not m:
+            return FakeUp(403, {})
+        s, e = int(m.group(1)), int(m.group(2))
+        n = e - s + 1
+        return FakeUp(206, {"content-range": f"bytes {s}-{e}/{self.size}",
+                            "content-length": str(n)}, [b"y" * min(n, 4096)])
+
+    async def get(self, url, headers=None):
+        self.requests.append((url, dict(headers or {})))
+        return FakeUp(206, {"content-range": f"bytes 0-0/{self.size}"})
+
+
+def _req(headers=None, method="GET"):
+    return types.SimpleNamespace(headers=headers or {}, method=method)
+
+
+def _vod_session(size=1000):
+    tok = "toktoktoktoktok"
+    va._vod_sessions[tok] = {"vid": "v1",
+                             "url": "https://v.googlevideo.com/x.mp4",
+                             "size": size, "ts": time.monotonic()}
+    return tok
+
+
+async def test_vod_relay_open_range_becomes_bounded(monkeypatch):
+    """ffmpeg/ExoPlayer ask for bytes=0- and googlevideo 403s that: the
+    relay must ask the origin for a bounded range and hand back a 206."""
+    tok = _vod_session()
+    fake = FakeClient(size=1000)
+    monkeypatch.setattr(va, "_http", lambda: fake)
+    r = await va.vod_media("v1", tok, "mp4", _req({"range": "bytes=0-"}))
+    assert r.status_code == 206
+    assert fake.requests[-1][1]["Range"] == "bytes=0-999"
+    assert r.headers["content-range"] == "bytes 0-999/1000"
+    assert r.headers["content-length"] == "1000"
+    # the UA/Referer die at the relay: they went to the origin
+    assert fake.requests[-1][1]["Referer"] == "https://www.youtube.com/"
+
+
+async def test_vod_relay_no_range_is_a_plain_200(monkeypatch):
+    tok = _vod_session()
+    fake = FakeClient(size=1000)
+    monkeypatch.setattr(va, "_http", lambda: fake)
+    r = await va.vod_media("v1", tok, "mp4", _req())
+    assert r.status_code == 200
+    assert r.headers["content-length"] == "1000"
+    assert "content-range" not in r.headers
+    assert fake.requests[-1][1]["Range"] == "bytes=0-999"
+
+
+async def test_vod_relay_bounded_range_passes_through(monkeypatch):
+    tok = _vod_session()
+    fake = FakeClient(size=1000)
+    monkeypatch.setattr(va, "_http", lambda: fake)
+    r = await va.vod_media("v1", tok, "mp4", _req({"range": "bytes=10-19"}))
+    assert r.status_code == 206
+    assert fake.requests[-1][1]["Range"] == "bytes=10-19"
+    assert r.headers["content-range"] == "bytes 10-19/1000"
+
+
+async def test_vod_relay_probes_size_when_unknown(monkeypatch):
+    tok = _vod_session(size=None)
+    fake = FakeClient(size=1000)
+    monkeypatch.setattr(va, "_http", lambda: fake)
+    r = await va.vod_media("v1", tok, "mp4", _req({"range": "bytes=500-"}))
+    assert r.status_code == 206
+    assert fake.requests[0][1]["Range"] == "bytes=0-0"      # the probe
+    assert fake.requests[-1][1]["Range"] == "bytes=500-999"
+    assert va._vod_sessions[tok]["size"] == 1000           # remembered
+
+
+async def test_vod_relay_session_guard():
+    tok = _vod_session()
+    with pytest.raises(Exception):   # HTTPException 404
+        await va.vod_media("other", tok, "mp4", _req())
+    with pytest.raises(Exception):
+        await va.vod_media("v1", "nope", "mp4", _req())
+
+
+async def test_vod_relay_head_is_polite(monkeypatch):
+    tok = _vod_session()
+    r = await va.vod_media("v1", tok, "mp4", _req(method="HEAD"))
+    assert r.status_code == 200

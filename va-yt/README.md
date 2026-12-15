@@ -30,10 +30,15 @@ form on the plugin card):
 * **Search**: `ytsearchN:query` with `extract_flat` — id, title, duration,
   channel, thumbnails and `live_status` without touching the player API.
   Results are cached 1 min.
-* **VOD playback**: the best **progressive** (muxed) mp4 — one URL with
-  video *and* audio that any player swallows through the core's relay, with
-  the `User-Agent`/`Referer` headers Google asks for. Resolution cache 1 h
-  (the URLs Google hands out expire in ~6 h).
+* **VOD playback**: the best **progressive** (muxed) mp4 (h264+aac — what
+  ExoPlayer and the Echo Show's ffmpeg digest) served through the plugin's own
+  relay (`/api/x-yt/vod/…`). Two reasons not to hand the raw googlevideo URL
+  to a player: devices can't put `User-Agent`/`Referer` on a stream, and
+  googlevideo answers **403** to a request with no Range or an open-ended
+  `bytes=0-` — exactly what ffmpeg and ExoPlayer send (only bounded ranges go
+  through, verified December 2026). The relay normalizes every request to a
+  bounded range (probing the file size once) and carries the headers itself.
+  Resolution cache 1 h (the URLs Google hands out expire in ~6 h).
 * **Live playback**: YouTube live has no muxed format — its HLS master
   (with audio renditions, up to 1080p) is served through the plugin's own
   mini-relay (`/api/x-yt/hls/…`), because the core's relay only follows the
@@ -68,6 +73,7 @@ form on the plugin card):
 | `GET /status` | plugin + yt-dlp versions, config summary, lives right now |
 | `GET /channels` | the live items the TV grid gets (5-min cache) |
 | `GET /hls/{vid}/{tok}/master.m3u8` + `/seg` | the live relay (only Google's video hosts; the token is minted by `resolve`) |
+| `GET /vod/{vid}/{tok}/media.{ext}` | the VOD relay: re-proxies the googlevideo file with the Range normalized (open-ended → bounded) and the UA/Referer applied |
 
 ## Installing
 
@@ -92,4 +98,6 @@ cd va-yt && python3 -m pytest
 
 yt-dlp is mocked at the single extraction seam: the suite runs offline and
 covers search items and refs, the safe-search URL, headers that travel, the
-resolve cache, the live flat listing and the HLS rewrite relay.
+resolve cache, the live flat listing (empty config contributes nothing; one
+entry per video_id), the HLS rewrite relay and the VOD relay's range
+normalization.
