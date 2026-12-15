@@ -606,10 +606,12 @@ class FlakyClient(FakeClient):
 
 
 async def test_vod_relay_backs_off_on_throttle(monkeypatch):
-    """A 403 is often a token bucket refilling: the relay must retry the
-    same Range with backoff before it gives the device a 502."""
+    """A 403 is often a token bucket refilling: the relay retries the same
+    Range once with backoff before it gives the device a 502. The FIRST
+    chunk is strict (owner's rule, 2026-12-15): a device frozen at 00:00
+    eating backoffs is worse than an honest error in ~6 s."""
     tok = _vod_session()
-    fake = FlakyClient(size=1000, fails=2)
+    fake = FlakyClient(size=1000, fails=1)
     monkeypatch.setattr(va, "_http", lambda: fake)
 
     async def no_sleep(_):
@@ -617,7 +619,23 @@ async def test_vod_relay_backs_off_on_throttle(monkeypatch):
     monkeypatch.setattr(va.asyncio, "sleep", no_sleep)
     r = await va.vod_media("v1", tok, "mp4", _req({"range": "bytes=0-"}))
     assert r.status_code == 206
-    assert fake.fails == 0          # both 403s were eaten, then the chunk came
+    assert fake.fails == 0          # the 403 was eaten, then the chunk came
+
+
+async def test_vod_relay_first_chunk_fails_fast(monkeypatch):
+    """Two 403s on the first chunk: 502 with the friendly message, no
+    forty-second silent backoff while the device stares at 00:00."""
+    tok = _vod_session()
+    fake = FlakyClient(size=1000, fails=2)
+    monkeypatch.setattr(va, "_http", lambda: fake)
+
+    async def no_sleep(_):
+        return None
+    monkeypatch.setattr(va.asyncio, "sleep", no_sleep)
+    with pytest.raises(HTTPException) as ei:
+        await va.vod_media("v1", tok, "mp4", _req({"range": "bytes=0-"}))
+    assert ei.value.status_code == 502
+    assert "Google" in str(ei.value.detail)
 
 
 # ---- resolve metadata + honest tracks (owner: the device must show WHAT) --------
@@ -854,6 +872,25 @@ def test_filter_master_avc1_keeps_h264_best_first():
 def test_filter_master_avc1_without_h264_hands_it_whole():
     text = MASTER_TEXT.replace("avc1", "av99")
     assert va._filter_master_avc1(text) == text
+
+
+def test_filter_master_avc1_sizes_down_to_browser_bandwidth():
+    """Two 1080p60 streams cannibalize the per-IP bucket (owner, 2026-12-15):
+    dumb devices take the first variant they see, so it must be ≤720p."""
+    text = ('#EXTM3U\n'
+            '#EXT-X-STREAM-INF:BANDWIDTH=7500000,CODECS="avc1.64002A",'
+            'RESOLUTION=1920x1080\nhttps://m/v1080.m3u8\n'
+            '#EXT-X-STREAM-INF:BANDWIDTH=2500000,CODECS="avc1.4D4020",'
+            'RESOLUTION=1280x720\nhttps://m/v720.m3u8\n'
+            '#EXT-X-STREAM-INF:BANDWIDTH=800000,CODECS="avc1.4D401E",'
+            'RESOLUTION=640x360\nhttps://m/v360.m3u8\n')
+    out = va._filter_master_avc1(text)
+    assert "v1080" not in out
+    assert out.index("v720") < out.index("v360")
+    # a master whose only h264 is 1080p still goes through (codec > size)
+    big = text.replace("v720.m3u8", "v720x.m3u8").replace("1280x720", "1920x1080") \
+              .replace("v360.m3u8", "v360x.m3u8").replace("640x360", "1920x1080")
+    assert "v720x" in va._filter_master_avc1(big)
 
 
 async def test_hls_master_filters_for_vod_sessions(monkeypatch):

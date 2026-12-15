@@ -84,7 +84,7 @@ from urllib.parse import quote, urljoin, urlparse
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 
-__version__ = "0.4.1"
+__version__ = "0.4.2"
 
 log = logging.getLogger("va.yt")
 
@@ -370,11 +370,22 @@ def _filter_master_avc1(text: str) -> str:
     avc1 = [p for p in pairs if "avc1" in p[0]]
     if not avc1:
         return text
+
     def bw(p):
         m = re.search(r"BANDWIDTH=(\d+)", p[0])
         return int(m.group(1)) if m else 0
-    avc1.sort(key=bw, reverse=True)
-    return "\n".join(head + [ln for p in avc1 for ln in p]) + "\n"
+
+    def fits(p):
+        m = re.search(r"RESOLUTION=(\d+)x(\d+)", p[0])
+        return not m or int(m.group(2)) <= 720
+    # Google's bucket is per-IP: two 1080p60 variants (7.5 Mbps each)
+    # cannibalize each other and die at ~4 min (owner's field data,
+    # 2026-12-15). A browser ABRs down on its own; dumb devices take the
+    # first variant they see — so the first one they see is browser-sized:
+    # 720p and below when the master has any.
+    keep = [p for p in avc1 if fits(p)] or avc1
+    keep.sort(key=bw, reverse=True)
+    return "\n".join(head + [ln for p in keep for ln in p]) + "\n"
 
 
 def _pick_muxed(info: dict) -> dict | None:
@@ -932,14 +943,18 @@ async def vod_media(vid: str, tok: str, ext: str, request: Request,
         return client.send(client.build_request("GET", ent["url"], headers=h),
                            stream=True)
 
-    async def _ask_patient(start: int, stop: int):
+    async def _ask_patient(start: int, stop: int, first: bool = False):
         """One chunk, with Google's throttle in mind: a 403 is the bucket
-        emptying and it refills on Google's clock — back off over the best
-        part of a minute before admitting defeat. The device waits on its
-        buffer meanwhile (ffmpeg stalls reading, ExoPlayer retries): a
-        short block is a hiccup on the picture, not a death. Returns None
-        when it won't come."""
-        for attempt in range(5):
+        emptying and it refills on Google's clock. Mid-stream, back off over
+        the best part of a minute before admitting defeat — the device waits
+        on its buffer meanwhile (ffmpeg stalls reading, ExoPlayer retries):
+        a short block is a hiccup on the picture, not a death. The FIRST
+        chunk is different (owner's rule, 2026-12-15): if the picture can't
+        start in ~6 s, say so — a device frozen at 00:00 eating backoffs in
+        silence is worse than an honest error. Returns None when it won't
+        come."""
+        tries, wait = (2, 2.5) if first else (5, 4.0)
+        for attempt in range(tries):
             cand = None
             try:
                 cand = await _ask(start, stop)
@@ -951,12 +966,14 @@ async def vod_media(vid: str, tok: str, ext: str, request: Request,
                 await cand.aclose()
                 if cand.status_code != 403:
                     return None
-            await asyncio.sleep(4.0 * (attempt + 1))
+            if attempt < tries - 1:
+                await asyncio.sleep(wait * (attempt + 1))
         return None
 
-    up = await _ask_patient(s, min(s + VOD_CHUNK - 1, e))
+    up = await _ask_patient(s, min(s + VOD_CHUNK - 1, e), first=True)
     if up is None:
-        raise HTTPException(502, "the origin didn't answer (or is throttling)")
+        raise HTTPException(502, "Google no está respondiendo ahora mismo "
+                                 "(IP saturada): inténtalo en un momento")
     m = re.search(r"/(\d+)\s*$", up.headers.get("content-range") or "")
     total = m.group(1) if m else "*"
 
