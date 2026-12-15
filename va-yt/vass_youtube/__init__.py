@@ -70,7 +70,7 @@ from urllib.parse import quote, urljoin, urlparse
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 
-__version__ = "0.2.4"
+__version__ = "0.2.5"
 
 log = logging.getLogger("va.yt")
 
@@ -722,7 +722,10 @@ async def vod_media(vid: str, tok: str, ext: str, request: Request):
         # stitch the span from chunk-sized fetches (one per VOD_CHUNK). A
         # chunk that won't come after the patient retries just ends the body:
         # the device sees the length short and re-asks (ffmpeg reconnects,
-        # ExoPlayer retries).
+        # ExoPlayer retries). The little sleep between chunks keeps the pace
+        # browser-like (~2x the stream's bitrate): ffmpeg reads greedily and
+        # a download-like burst is exactly what Google's per-IP bucket
+        # punishes with a 403 that outlives the request.
         part, cur, stop = up, s, min(s + VOD_CHUNK - 1, e)
         while True:
             try:
@@ -732,6 +735,7 @@ async def vod_media(vid: str, tok: str, ext: str, request: Request):
                 await part.aclose()
             if stop >= e:
                 return
+            await asyncio.sleep(1.0)
             cur, stop = stop + 1, min(stop + VOD_CHUNK, e)
             part = await _ask_patient(cur, stop)
             if part is None:
