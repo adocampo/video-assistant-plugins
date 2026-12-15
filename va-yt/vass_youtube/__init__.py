@@ -69,7 +69,7 @@ from urllib.parse import quote, urljoin, urlparse
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 
-__version__ = "0.2.1"
+__version__ = "0.2.2"
 
 log = logging.getLogger("va.yt")
 
@@ -356,6 +356,12 @@ def _own_vod_url(vid: str, f: dict) -> dict:
     return {"url": f"{base}/api/x-yt/vod/{vid}/{tok}/media.{ext}",
             "headers": {}}
 
+
+# googlevideo also caps how much one Range may ask for: 2 MB still answers,
+# 4 MB is a 403 (verified December 2026). A whole-file request therefore has
+# to be stitched from chunked upstream fetches — what yt-dlp itself does
+# when it downloads. 1 MB keeps a safe margin at negligible overhead.
+VOD_CHUNK = 1 << 20
 
 _RANGE_RE = re.compile(r"bytes=(\d*)-(\d*)$")
 
@@ -650,47 +656,71 @@ async def vod_media(vid: str, tok: str, ext: str, request: Request):
         return Response(status_code=200, media_type=ctype,
                         headers={"Accept-Ranges": "bytes"})
     rng = request.headers.get("range")
-    full = rng is None                      # the device asked for everything
     if _range_is_bounded(rng):
-        s, e = _bounded_range(rng, 1 << 62)  # already bounded: pass it through
+        s, e = _bounded_range(rng, 1 << 62)  # already bounded: honour it
+        full = False
     else:
+        # open-ended / suffix / none: the truth about the size comes from a
+        # one-byte probe (yt-dlp's filesize can lie, and an end past the EOF
+        # is a fresh 403)
         size = ent.get("size") or await _probe_size(ent["url"])
         if not size:
             raise HTTPException(502, "the origin won't tell the file size")
         ent["size"] = size
         s, e = _bounded_range(rng, size)
-    headers = dict(STREAM_HEADERS)
-    headers["Range"] = f"bytes={s}-{e}"
+        full = rng is None
+        if s >= size:
+            raise HTTPException(416, "range past the end of the file")
     client = _http()
+
+    def _ask(start: int, stop: int):
+        h = dict(STREAM_HEADERS)
+        h["Range"] = f"bytes={start}-{stop}"
+        return client.send(client.build_request("GET", ent["url"], headers=h),
+                           stream=True)
+
     try:
-        up = await client.send(client.build_request("GET", ent["url"],
-                                                    headers=headers),
-                               stream=True)
+        up = await _ask(s, min(s + VOD_CHUNK - 1, e))
     except Exception:  # noqa: BLE001
         raise HTTPException(502, "the origin didn't answer")
     if up.status_code not in (200, 206):
         code = up.status_code
         await up.aclose()
         raise HTTPException(502, f"the origin responded {code}")
+    m = re.search(r"/(\d+)\s*$", up.headers.get("content-range") or "")
+    total = m.group(1) if m else "*"
 
     resp_h = {"Accept-Ranges": "bytes", "Cache-Control": "no-store"}
     if full:
         # googlevideo only knows 206; a device that asked for the whole file
         # expects a plain 200 with the full length — give it that face.
-        status, body_len = 200, e - s + 1
+        status = 200
     else:
         status = 206
-        resp_h["Content-Range"] = up.headers.get("content-range") or \
-            f"bytes {s}-{e}/{e + 1}"
-        body_len = int(up.headers.get("content-length") or (e - s + 1))
-    resp_h["Content-Length"] = str(body_len)
+        resp_h["Content-Range"] = f"bytes {s}-{e}/{total}"
+    resp_h["Content-Length"] = str(e - s + 1)
 
     async def body():
-        try:
-            async for chunk in up.aiter_bytes(64 * 1024):
-                yield chunk
-        finally:
-            await up.aclose()
+        # stitch the span from chunk-sized fetches: one upstream request per
+        # VOD_CHUNK, because a bigger single Range is a 403. A chunk that
+        # fails mid-stream just ends the body: the device sees the length
+        # short and re-asks (ffmpeg reconnects, ExoPlayer retries).
+        part, cur, stop = up, s, min(s + VOD_CHUNK - 1, e)
+        while True:
+            try:
+                async for chunk in part.aiter_bytes(64 * 1024):
+                    yield chunk
+            finally:
+                await part.aclose()
+            if stop >= e:
+                return
+            cur, stop = stop + 1, min(stop + VOD_CHUNK, e)
+            try:
+                part = await _ask(cur, stop)
+            except Exception:  # noqa: BLE001
+                return
+            if part.status_code not in (200, 206):
+                return
 
     return StreamingResponse(body(), status_code=status, headers=resp_h,
                              media_type=ctype)

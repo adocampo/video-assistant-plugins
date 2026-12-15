@@ -554,3 +554,19 @@ async def test_vod_relay_head_is_polite(monkeypatch):
     tok = _vod_session()
     r = await va.vod_media("v1", tok, "mp4", _req(method="HEAD"))
     assert r.status_code == 200
+
+
+async def test_vod_relay_stitches_big_spans(monkeypatch):
+    """googlevideo caps one Range at ~2-4 MB: a whole-file request must be
+    stitched from VOD_CHUNK fetches upstream, one honest body downstream."""
+    tok = _vod_session(size=1000)
+    fake = FakeClient(size=1000)
+    monkeypatch.setattr(va, "_http", lambda: fake)
+    monkeypatch.setattr(va, "VOD_CHUNK", 400)
+    r = await va.vod_media("v1", tok, "mp4", _req({"range": "bytes=0-"}))
+    assert r.status_code == 206
+    body = b"".join([c async for c in r.body_iterator])
+    assert len(body) == 1000
+    assert [h["Range"] for _, h in fake.requests] == [
+        "bytes=0-399", "bytes=400-799", "bytes=800-999"]
+    assert r.headers["content-range"] == "bytes 0-999/1000"
