@@ -412,7 +412,9 @@ async def test_resolve_vod_rides_the_own_relay(monkeypatch):
     tok = r["url"].split("/")[7]
     ent = va._vod_sessions[tok]
     assert ent["url"] == "https://v.googlevideo.com/x.mp4"
-    assert ent["size"] == 12345
+    # yt-dlp's filesize is a lie we won't bet a range on: the size starts
+    # unknown and the endpoint probes the truth (bytes=0-0) once
+    assert ent["size"] is None
 
 
 async def test_resolve_vod_without_public_url_falls_back_to_origin(monkeypatch):

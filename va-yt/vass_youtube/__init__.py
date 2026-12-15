@@ -69,7 +69,7 @@ from urllib.parse import quote, urljoin, urlparse
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 
 log = logging.getLogger("va.yt")
 
@@ -344,10 +344,11 @@ def _own_vod_url(vid: str, f: dict) -> dict:
         # bounded ranges will be happy — the browser does)
         return {"url": f["url"], "headers": dict(STREAM_HEADERS)}
     ext = re.sub(r"[^a-z0-9]", "", str(f.get("ext") or "mp4").lower()) or "mp4"
-    size = f.get("filesize") or f.get("filesize_approx")
+    # no f.get("filesize") here: yt-dlp's figure can be a few KB off the real
+    # URL (verified: 89478459 vs 89473532) and an end past the truth is a
+    # fresh 403. The endpoint probes the real size once (bytes=0-0).
     tok = secrets.token_urlsafe(12)
-    _vod_sessions[tok] = {"vid": vid, "url": f["url"],
-                          "size": int(size) if size else None,
+    _vod_sessions[tok] = {"vid": vid, "url": f["url"], "size": None,
                           "ts": time.monotonic()}
     for stale in [k for k, v in _vod_sessions.items()
                   if time.monotonic() - v["ts"] > TTL_HLS]:
