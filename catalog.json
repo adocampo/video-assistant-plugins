@@ -10,6 +10,7 @@
       "version": "0.6.10",
       "pkg": "va-tve",
       "pip": "git+https://github.com/adocampo/video-assistant-plugins.git#subdirectory=va-tve",
+      "icon": "https://raw.githubusercontent.com/adocampo/video-assistant-plugins/main/va-tve/va_tve/icon.png",
       "documentation": "https://github.com/adocampo/video-assistant-plugins/tree/main/va-tve"
     }
   ]
