@@ -80,7 +80,7 @@ from urllib.parse import quote, urljoin, urlparse
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 
 log = logging.getLogger("va.yt")
 
@@ -386,7 +386,8 @@ def _subs_of(info: dict) -> list[dict]:
 _vod_sessions: dict[str, dict] = {}   # tok → {vid, url, size, ts}
 
 
-def _own_vod_url(vid: str, f: dict, subs: list | None = None) -> dict:
+def _own_vod_url(vid: str, f: dict, subs: list | None = None,
+                 duration: int = 0) -> dict:
     base = os.environ.get("VASS_PUBLIC_URL", "").rstrip("/")
     if not base:
         # no public URL to build the relay on: hand the origin URL with its
@@ -401,7 +402,7 @@ def _own_vod_url(vid: str, f: dict, subs: list | None = None) -> dict:
     tok = secrets.token_urlsafe(12)
     subs = subs or []
     _vod_sessions[tok] = {"vid": vid, "url": f["url"], "size": None,
-                          "ts": time.monotonic(),
+                          "ts": time.monotonic(), "duration": duration,
                           "subs": [s["url"] for s in subs]}
     for stale in [k for k, v in _vod_sessions.items()
                   if time.monotonic() - v["ts"] > TTL_HLS]:
@@ -418,10 +419,23 @@ def _own_vod_url(vid: str, f: dict, subs: list | None = None) -> dict:
 # googlevideo 403s a Range whose span passes ~3-4 MB (verified December
 # 2026: 3MB answers, 5MB doesn't — it even broke yt-dlp's own 10 MB default
 # chunk), and it 403s open-ended ranges outright. 2 MB keeps a safe margin.
-# The stitching paces itself: the generator only fetches the next chunk when
-# the device has drained the last one, so a player at 1x asks for one chunk
-# every (2 MB / bitrate) seconds — browser-like traffic, not a download.
+# The stitching paces itself to the stream (see _pace_sleep): the relay's
+# footprint must look like a browser tab watching the video, not like a
+# download.
 VOD_CHUNK = 2 * 1024 * 1024
+
+
+def _pace_sleep(ent: dict) -> float:
+    """Seconds between upstream chunks: ~2x the stream's own bitrate. A
+    greedy ffmpeg pulls the relay at full speed and Google's per-IP bucket
+    punishes that burst (verified December 2026: ~4 MB at 2 MB/s and the
+    origin 403s for minutes); at 2x the bitrate the device's buffer still
+    fills faster than it drains while the traffic stays browser-shaped.
+    Unknown size/duration: a patient 1 s."""
+    dur, size = ent.get("duration") or 0, ent.get("size") or 0
+    if dur <= 0 or size <= 0:
+        return 1.0
+    return max(1.0, min(30.0, VOD_CHUNK / (size / dur * 2)))
 
 _RANGE_RE = re.compile(r"bytes=(\d*)-(\d*)$")
 
@@ -491,7 +505,7 @@ async def resolve_ref(ref: str) -> dict:
             vr = await _extract_async(watch, dict(VR_OPTS))
             f = _pick_muxed(vr)
         if f and f.get("url"):
-            res = _own_vod_url(vid, f, _subs_of(info))
+            res = _own_vod_url(vid, f, _subs_of(info), meta["duration"])
             # the contract's announcement (docs/plugins.md): top-level
             # audio/subs lists. Honest: a progressive file carries exactly
             # one muxed audio (the popup shows it, no options to invent);
@@ -804,10 +818,13 @@ async def vod_media(vid: str, tok: str, ext: str, request: Request,
                            stream=True)
 
     async def _ask_patient(start: int, stop: int):
-        """One chunk, with Google's throttle in mind: a 403 is often a
-        token bucket refilling, so back off and try the same Range twice
-        more before giving up. Returns None when it won't come."""
-        for attempt in range(3):
+        """One chunk, with Google's throttle in mind: a 403 is the bucket
+        emptying and it refills on Google's clock — back off over the best
+        part of a minute before admitting defeat. The device waits on its
+        buffer meanwhile (ffmpeg stalls reading, ExoPlayer retries): a
+        short block is a hiccup on the picture, not a death. Returns None
+        when it won't come."""
+        for attempt in range(5):
             cand = None
             try:
                 cand = await _ask(start, stop)
@@ -819,7 +836,7 @@ async def vod_media(vid: str, tok: str, ext: str, request: Request,
                 await cand.aclose()
                 if cand.status_code != 403:
                     return None
-            await asyncio.sleep(1.5 * (attempt + 1))
+            await asyncio.sleep(4.0 * (attempt + 1))
         return None
 
     up = await _ask_patient(s, min(s + VOD_CHUNK - 1, e))
@@ -842,10 +859,10 @@ async def vod_media(vid: str, tok: str, ext: str, request: Request,
         # stitch the span from chunk-sized fetches (one per VOD_CHUNK). A
         # chunk that won't come after the patient retries just ends the body:
         # the device sees the length short and re-asks (ffmpeg reconnects,
-        # ExoPlayer retries). The little sleep between chunks keeps the pace
-        # browser-like (~2x the stream's bitrate): ffmpeg reads greedily and
-        # a download-like burst is exactly what Google's per-IP bucket
-        # punishes with a 403 that outlives the request.
+        # ExoPlayer retries). Between chunks the relay paces to the stream's
+        # own bitrate (_pace_sleep): that's what keeps the whole stitching
+        # under Google's radar, and the device's buffer still fills faster
+        # than it drains.
         part, cur, stop = up, s, min(s + VOD_CHUNK - 1, e)
         while True:
             try:
@@ -855,7 +872,7 @@ async def vod_media(vid: str, tok: str, ext: str, request: Request,
                 await part.aclose()
             if stop >= e:
                 return
-            await asyncio.sleep(1.0)
+            await asyncio.sleep(_pace_sleep(ent))
             cur, stop = stop + 1, min(stop + VOD_CHUNK, e)
             part = await _ask_patient(cur, stop)
             if part is None:

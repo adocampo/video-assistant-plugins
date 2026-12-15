@@ -38,8 +38,10 @@ form on the plugin card):
   `bytes=0-` — exactly what ffmpeg and ExoPlayer send (only bounded ranges go
   through, and a Range over ~3-4 MB is a 403 too, verified December 2026).
   The relay normalizes every request to a bounded range (probing the file
-  size once) and stitches the answer from 2 MB upstream fetches, paced by
-  what the device consumes; it carries the headers itself.
+  size once) and stitches the answer from 2 MB upstream fetches paced to
+  ~2x the stream's bitrate — a browser-shaped footprint is what keeps
+  Google's per-IP bucket calm; a greedy download-like burst gets 403'd for
+  minutes. It carries the headers itself.
   Resolution cache 1 h (the URLs Google hands out expire in ~6 h).
 * **Live playback**: YouTube live has no muxed format — its HLS master
   (with audio renditions, up to 1080p) is served through the plugin's own
@@ -51,6 +53,18 @@ form on the plugin card):
   playlist, keeping the entries with `live_status == "is_live"` (the `/live`
   tab is a single-video redirect: flat mode returns no playlist there).
   Cached 5 min. No EPG: the «now» is the live's own title.
+* **What the device sees**: `resolve` announces `title`/`thumb`/`duration`
+  (VOD and live alike), so Echo/Panel show what is actually playing, and
+  VOD announces honest tracks: one muxed audio (a progressive file carries
+  exactly one) plus the real subtitle list — manual tracks first, automatic
+  ones filtered to the eligible languages — served as sidecar WebVTT
+  (`/vod/…/subs/N.vtt`) that the web mounts as a `<track>`; dumb players
+  can't display sidecar subs, so they simply play without them.
+* **Seek**: the relay stitches from any Range offset, so a player that
+  seeks natively (ExoPlayer, ffmpeg, the browser) just re-opens with
+  `Range: bytes=N-` and lands where it asked. A dumb device without a seek
+  command gets the relaunch cut: the same media URL with `?start=N` is
+  index-seeked by ffmpeg (`-ss` before `-i`, copy, TS out) — no re-encode.
 
 ## Honest limits
 
@@ -75,7 +89,8 @@ form on the plugin card):
 | `GET /status` | plugin + yt-dlp versions, config summary, lives right now |
 | `GET /channels` | the live items the TV grid gets (5-min cache) |
 | `GET /hls/{vid}/{tok}/master.m3u8` + `/seg` | the live relay (only Google's video hosts; the token is minted by `resolve`) |
-| `GET /vod/{vid}/{tok}/media.{ext}` | the VOD relay: re-proxies the googlevideo file with the Range normalized (open-ended → bounded) and the UA/Referer applied |
+| `GET /vod/{vid}/{tok}/media.{ext}` | the VOD relay: re-proxies the googlevideo file with the Range normalized (open-ended → bounded) and the UA/Referer applied; `?start=N` answers the cut version (TS, copy) for devices that can't jump |
+| `GET /vod/{vid}/{tok}/subs/N.vtt` | one subtitle track as WebVTT, re-proxied (the timedtext origin needs the same headers as the media) |
 
 ## Installing
 

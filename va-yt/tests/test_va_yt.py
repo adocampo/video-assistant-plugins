@@ -775,3 +775,12 @@ async def test_vod_cut_without_ffmpeg_is_honest(monkeypatch):
     with pytest.raises(HTTPException) as e:
         await va.vod_media("v1", tok, "mp4", _req(), start=120)
     assert e.value.status_code == 502
+
+
+def test_pace_sleep_matches_the_bitrate():
+    """The stitching must look like a browser tab, not a download: ~2x the
+    stream's own bitrate (Google's bucket punishes the greedy burst)."""
+    ent = {"size": 89_000_000, "duration": 1446}      # itag-18: ~61 KB/s
+    assert 16 < va._pace_sleep(ent) < 18              # 2 MB / 123 KB/s ≈ 17 s
+    assert va._pace_sleep({}) == 1.0                  # unknown: patient default
+    assert va._pace_sleep({"size": 20_000_000, "duration": 10}) == 1.0  # floor
