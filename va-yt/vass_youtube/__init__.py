@@ -1,0 +1,593 @@
+"""va-yt: YouTube for Video Assistant — no Google API key, yt-dlp only.
+
+Exposes two providers:
+
+  * ``youtube``       — video search (``ytsearch``) and playback of any
+    ``yt:<video_id>`` ref. The ref is the stable interface with the rest of
+    the house: the core's v2 "watch trailer on the detail card" resolves
+    ``yt:<tmdb trailer key>`` through this same provider.
+  * ``youtube_live``  — the *currently live* streams of the channels the user
+    adds in the plugin config (24/7 radios, event channels). No EPG: the
+    "now" is the live's own title.
+
+Everything goes through ``yt-dlp`` (pip dependency): search with the
+``ytsearchN:`` key, stream extraction with the YouTube extractor (signature
+and cipher resolved by yt-dlp). No Data API v3, no accounts, no downloads.
+
+How the pieces work (researched on youtube.com with yt-dlp 2026.12,
+December 2026):
+
+  * Search: ``ytsearchN:query`` with ``extract_flat`` gives id/title/duration/
+    channel/thumbnails and ``live_status`` without touching the player API.
+    yt-dlp's default search ``sp`` param *forces* safe search off
+    (``EgIQAfABAQ==``); to turn it ON the plugin requests the results page
+    itself (``sp=EgIQAQ==``, videos-only, no censoring override) with the
+    ``PREF=f2=8000000`` cookie — YouTube's restricted mode. The search
+    language rides as ``hl=<lang>`` in the same PREF cookie.
+  * VOD playback: the best **progressive** (muxed) mp4 — a single URL a dumb
+    player can swallow through the core's relay (itag 18/22, usually 360p;
+    that is the honest price of one-URL playback: the higher runtimes are
+    DASH, video and audio split, and the relay pipes one URL).
+  * Live playback: YouTube live has no muxed format — its HLS master
+    (``hls_variant`` manifest, audio renditions included) is served through
+    the plugin's own mini-relay (``/api/x-yt/hls/...``) because the core's
+    relay only follows the resolved host and Google's segments live on other
+    ``*.googlevideo.com`` hosts. Needs ``VASS_PUBLIC_URL`` (the core's own
+    public URL) to build that URL.
+  * Live listing: the channel's ``/streams`` tab as a flat playlist, keeping
+    the entries with ``live_status == "is_live"``. (The ``/live`` tab is a
+    single-video redirect: yt-dlp's flat mode returns no playlist there.)
+
+Config (``PUT /api/plugins/vass-youtube/config``): ``search_language``,
+``safe_search`` and ``channels`` — see manifest.json.
+
+The module is self-contained: the same file can be copied as a drop-in to
+``<VASS_DATA_DIR>/plugins/vass_youtube.py`` (with ``vass_youtube.manifest.json``
+next to it) and hot-loads without restarting.
+"""
+from __future__ import annotations
+
+import asyncio
+import base64
+import logging
+import os
+import re
+import secrets
+import tempfile
+import time
+from urllib.parse import quote, urljoin, urlparse
+
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import Response
+
+__version__ = "0.1.0"
+
+log = logging.getLogger("va.yt")
+
+_api = None  # the core's PluginApi (scoped to this plugin)
+
+# Chrome UA: what yt-dlp's own web client uses; Google treats it politely.
+UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+      "(KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36")
+# What a player needs to swallow googlevideo URLs (verified December 2026).
+STREAM_HEADERS = {"User-Agent": UA, "Referer": "https://www.youtube.com/"}
+
+# search sp param: videos only, WITHOUT yt-dlp's "uncensored" override —
+# then the PREF cookie decides the restricted mode (see module docstring).
+SP_SAFE = "EgIQAQ%3D%3D"
+
+TTL_SEARCH = 60.0        # search results: 1 min
+TTL_RESOLVE = 3600.0     # resolved URLs: 1 h (Google's URLs expire in ~6 h)
+TTL_LIVE = 300.0         # live-channel listing: 5 min
+TTL_HLS = 6 * 3600.0     # a live relay session lives as long as its URLs
+
+# progressive (muxed) mp4 first: one URL, video+audio, any player swallows
+# it; then any other muxed format; finally the adaptive pair (live HLS —
+# handled via the master manifest below before we ever get here).
+FORMAT_VOD = "b[ext=mp4]/b/bv*+ba/b"
+
+# hosts the live relay will fetch: Google's video hosts, nothing else.
+_SEG_HOSTS = ("googlevideo.com",)
+
+
+# ---- plugin config -------------------------------------------------------------
+
+def _cfg() -> dict:
+    try:
+        return (_api.config() if _api else {}) or {}
+    except Exception:  # noqa: BLE001 — config must never take a search down
+        return {}
+
+
+def _lang() -> str:
+    return str(_cfg().get("search_language") or "").strip()[:8]
+
+
+def _safe_on() -> bool:
+    return str(_cfg().get("safe_search") or "").strip().lower() in (
+        "1", "on", "true", "yes", "sí", "si")
+
+
+def _pref() -> str:
+    """The PREF cookie value the search requests carry (empty = none)."""
+    bits = []
+    if lang := _lang():
+        bits.append(f"hl={lang}")
+    if _safe_on():
+        bits.append("f2=8000000")   # YouTube restricted mode
+    return "&".join(bits)
+
+
+def _channels_cfg() -> list[str]:
+    """The configured channels as /streams tab URLs. Accepts full URLs,
+    @handles, bare handles and channel ids (UC…)."""
+    raw = str(_cfg().get("channels") or "")
+    out: list[str] = []
+    for part in re.split(r"[,\n;]+", raw):
+        p = part.strip().rstrip("/")
+        if not p:
+            continue
+        if p.startswith(("http://", "https://")):
+            u = urlparse(p)
+            base = f"{u.scheme}://{u.netloc}{u.path}".rstrip("/")
+            if re.search(r"/(live|streams|videos|home|playlists|about|community|search|featured)$", base):
+                base = base.rsplit("/", 1)[0]
+            url = base + "/streams"
+        elif p.startswith("@"):
+            url = f"https://www.youtube.com/{p}/streams"
+        elif re.fullmatch(r"UC[\w-]{22}", p):
+            url = f"https://www.youtube.com/channel/{p}/streams"
+        else:
+            url = f"https://www.youtube.com/@{p}/streams"
+        if url not in out:
+            out.append(url)
+    return out
+
+
+# ---- yt-dlp seam -----------------------------------------------------------------
+# One seam, sync, run in a worker thread: the provider contract is 100 %
+# async and yt-dlp is 100 % blocking. Tests patch _extract and never load
+# yt_dlp at all.
+
+def _extract(url: str, extra: dict | None = None) -> dict:
+    """Run one yt-dlp extraction (blocking). ``extra`` merges into the opts."""
+    import yt_dlp  # lazy: import of the plugin must not require the network
+
+    opts = {
+        "quiet": True, "no_warnings": True, "skip_download": True,
+        "noplaylist": True, "socket_timeout": 15,
+        "http_headers": {"User-Agent": UA},
+    }
+    if lang := _lang():
+        opts["http_headers"]["Accept-Language"] = f"{lang},en;q=0.8"
+    tmp = None
+    if pref := _pref():
+        tmp = tempfile.NamedTemporaryFile(
+            "w", suffix=".cookies.txt", delete=False)
+        with tmp:
+            tmp.write("# Netscape HTTP Cookie File\n"
+                      f".youtube.com\tTRUE\t/\tFALSE\t0\tPREF\t{pref}\n")
+        opts["cookiefile"] = tmp.name
+    opts.update(extra or {})
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            return ydl.extract_info(url, download=False)
+    finally:
+        if tmp:
+            try:
+                os.unlink(tmp.name)
+            except OSError:
+                pass
+
+
+async def _extract_async(url: str, extra: dict | None = None) -> dict:
+    return await asyncio.to_thread(_extract, url, extra)
+
+
+# ---- TTL cache ---------------------------------------------------------------------
+
+_cache: dict[str, tuple[float, object]] = {}
+
+
+async def _cached(key: str, ttl: float, fn):
+    now = time.monotonic()
+    hit = _cache.get(key)
+    if hit and hit[0] > now:
+        return hit[1]
+    value = await fn()
+    _cache[key] = (now + ttl, value)
+    return value
+
+
+# ---- items ---------------------------------------------------------------------------
+
+def _best_thumb(entry: dict) -> str | None:
+    thumbs = [t for t in (entry.get("thumbnails") or []) if t.get("url")]
+    if not thumbs:
+        return entry.get("thumbnail") or None
+    return max(thumbs, key=lambda t: t.get("width") or 0)["url"]
+
+
+def _is_live(entry: dict) -> bool:
+    ls = entry.get("live_status")
+    if ls is not None:
+        return ls == "is_live"
+    return not entry.get("duration")   # flat entries without duration: live
+
+
+def _video_item(e: dict) -> dict:
+    vid = e["id"]
+    dur = e.get("duration")
+    try:
+        dur_ms = int(float(dur) * 1000) if dur else None
+    except (TypeError, ValueError):
+        dur_ms = None
+    return {
+        "ref": f"yt:{vid}",
+        "title": e.get("title") or "(untitled)",
+        "poster": _best_thumb(e) or f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg",
+        "duration_ms": dur_ms,
+        "channel": e.get("channel") or e.get("uploader"),
+        "live": _is_live(e),
+        "html_url": f"https://www.youtube.com/watch?v={vid}",
+    }
+
+
+# ---- search ---------------------------------------------------------------------------
+
+def _search_url(query: str, limit: int, safe: bool) -> str:
+    if safe:
+        # the results page, videos-only, no uncensoring override: the PREF
+        # cookie (f2=8000000) decides restricted mode.
+        return (f"https://www.youtube.com/results?search_query={quote(query)}"
+                f"&sp={SP_SAFE}")
+    return f"ytsearch{max(limit, 5)}:{query}"
+
+
+async def search_videos(query: str, limit: int) -> list[dict]:
+    query = (query or "").strip()
+    if not query:
+        return []
+    safe = _safe_on()
+
+    async def fetch():
+        extra = {"extract_flat": "in_playlist"}
+        if safe:
+            extra["playlistend"] = limit   # the results page would keep paging
+        info = await _extract_async(_search_url(query, limit, safe), extra)
+        entries = info.get("entries")
+        if entries is None:
+            entries = [info] if info.get("id") else []
+        return [_video_item(e) for e in entries if e.get("id")]
+
+    key = f"search:{_lang()}:{int(safe)}:{query.lower()}"
+    try:
+        items = await _cached(key, TTL_SEARCH, fetch)
+    except Exception as e:  # noqa: BLE001 — an empty search beats an explosion
+        log.warning("va-yt: search %r failed: %s", query, e)
+        return []
+    return items[:limit]
+
+
+# ---- resolve ---------------------------------------------------------------------------
+
+def _video_id(ref: str) -> str:
+    """The opaque ref is ours: ``yt:<video_id>`` and nothing else."""
+    kind, _, vid = (ref or "").partition(":")
+    if kind != "yt" or not re.fullmatch(r"[\w-]{6,20}", vid):
+        raise LookupError(f"unknown ref: {ref!r} (expected yt:<video_id>)")
+    return vid
+
+
+def _live_master(info: dict) -> str | None:
+    """The HLS master (with its audio renditions) of a live extraction."""
+    for f in (info.get("requested_formats") or []):
+        mu = f.get("manifest_url") or ""
+        if mu.startswith("https://"):
+            return mu
+    mu = info.get("manifest_url") or ""
+    return mu if mu.startswith("https://") else None
+
+
+def _own_master_url(vid: str, master: str) -> str:
+    """A live stream is served through the plugin's own HLS relay: the core's
+    relay only follows the host of the resolved URL and Google's segments
+    live on other *.googlevideo.com hosts. Needs VASS_PUBLIC_URL."""
+    base = os.environ.get("VASS_PUBLIC_URL", "").rstrip("/")
+    if not base:
+        raise LookupError(
+            "YouTube live needs VASS_PUBLIC_URL to serve its HLS relay")
+    tok = secrets.token_urlsafe(12)
+    _hls_sessions[tok] = (vid, master, time.monotonic())
+    for stale in [k for k, (_, _, ts) in _hls_sessions.items()
+                  if time.monotonic() - ts > TTL_HLS]:
+        _hls_sessions.pop(stale, None)
+    return f"{base}/api/x-yt/hls/{vid}/{tok}/master.m3u8"
+
+
+async def resolve_ref(ref: str) -> dict:
+    """``yt:<video_id>`` → {"url", "headers"} — best progressive mp4 for
+    VOD, the HLS master (via the plugin relay) for live."""
+    vid = _video_id(ref)
+
+    async def fetch():
+        info = await _extract_async(
+            f"https://www.youtube.com/watch?v={vid}",
+            {"format": FORMAT_VOD})
+        if _is_live(info) or info.get("is_live"):
+            master = _live_master(info)
+            if master:
+                return {"url": _own_master_url(vid, master), "headers": {}}
+        fmts = info.get("requested_formats") or [info]
+        if len(fmts) == 1 and fmts[0].get("url"):
+            return {"url": fmts[0]["url"], "headers": dict(STREAM_HEADERS)}
+        raise LookupError(f"yt:{vid} has no playable single stream")
+
+    try:
+        return await _cached(f"res:{vid}", TTL_RESOLVE, fetch)
+    except LookupError:
+        raise
+    except Exception as e:  # noqa: BLE001 — surface as a clean failure
+        log.warning("va-yt: resolve %s failed: %s", ref, e)
+        raise LookupError(f"could not resolve {ref}: {e}") from e
+
+
+# ---- live channels -----------------------------------------------------------------------
+
+async def _live_of_channel(url: str) -> list[dict]:
+    """The current live streams of one channel (flat /streams tab)."""
+    info = await _extract_async(url, {"extract_flat": "in_playlist",
+                                       "playlistend": 10})
+    chan = info.get("channel") or info.get("title") or url
+    avatar = _best_thumb(info)
+    out = []
+    for e in (info.get("entries") or []):
+        if not e.get("id") or not _is_live(e):
+            continue
+        label = e.get("channel") or chan
+        title = e.get("title") or "(live)"
+        out.append({
+            "ref": f"yt:{e['id']}",
+            "title": f"{label} · {title}" if title != label else label,
+            "poster": _best_thumb(e) or avatar \
+                or f"https://i.ytimg.com/vi/{e['id']}/hqdefault.jpg",
+            "channel": label,
+            "live": True,
+            # no EPG: the "now" is the live's own title (contract)
+            "epg": {"now": {"titulo": title}, "next": None},
+        })
+        if len(out) >= 4:      # a channel rarely airs more; the grid says enough
+            break
+    return out
+
+
+async def live_items() -> list[dict]:
+    urls = _channels_cfg()
+    if not urls:
+        return []
+
+    async def fetch():
+        groups = await asyncio.gather(
+            *(_live_of_channel(u) for u in urls), return_exceptions=True)
+        out, seen = [], set()
+        for g in groups:
+            if isinstance(g, Exception):
+                log.debug("va-yt: live channel unavailable: %s", g)
+                continue
+            for it in g:
+                if it["ref"] not in seen:
+                    seen.add(it["ref"])
+                    out.append(it)
+        return out
+
+    try:
+        return await _cached("live:all", TTL_LIVE, fetch)
+    except Exception as e:  # noqa: BLE001
+        log.warning("va-yt: live listing failed: %s", e)
+        return []
+
+
+# ---- providers ---------------------------------------------------------------------------
+
+class YoutubeProvider:
+    id = "youtube"
+    title = "YouTube"
+
+    async def search(self, query: str, limit: int) -> list[dict]:
+        return await search_videos(query, limit)
+
+    async def browse(self, query: str | None, limit: int,
+                     offset: int = 0) -> list[dict]:
+        # YouTube has no meaningful showcase without a query (the trending
+        # page is gone): the grid is a search box.
+        if not (query or "").strip():
+            return []
+        items = await search_videos(query, limit + offset)
+        return items[offset:]
+
+    async def resolve(self, ref: str) -> dict:
+        return await resolve_ref(ref)
+
+
+class YoutubeLiveProvider:
+    id = "youtube_live"
+    title = "YouTube · Live"
+    media = "tv"
+
+    async def search(self, query: str, limit: int) -> list[dict]:
+        items = await live_items()
+        q = (query or "").strip().lower()
+        if not q:
+            return items[:limit]
+        words = q.split()
+        out = [it for it in items
+               if all(w in f"{it['channel']} {it['title']}".lower()
+                      for w in words)]
+        return out[:limit]
+
+    async def browse(self, query: str | None, limit: int,
+                     offset: int = 0) -> list[dict]:
+        items = await self.search(query or "", limit + offset)
+        return items[offset:]
+
+    async def resolve(self, ref: str) -> dict:
+        # the live items carry plain yt: refs: the same resolver plays them
+        # (and the core's v2 trailers use that ref as its stable interface).
+        return await resolve_ref(ref)
+
+
+# ---- own router: live HLS relay + status ---------------------------------------------------
+
+router = APIRouter(prefix="/api/x-yt", tags=["va-yt"])
+
+_hls_sessions: dict[str, tuple[str, str, float]] = {}  # tok → (vid, master, ts)
+
+_client = None
+_client_loop = None
+
+
+def _http():
+    """Shared client, bound to the loop that created it (tests, rescans…)."""
+    global _client, _client_loop
+    loop = asyncio.get_running_loop()
+    if _client is None or _client.is_closed or _client_loop is not loop:
+        import httpx
+        _client = httpx.AsyncClient(timeout=httpx.Timeout(20.0, read=None),
+                                    follow_redirects=True)
+        _client_loop = loop
+    return _client
+
+
+def _b64u(s: str) -> str:
+    return base64.urlsafe_b64encode(s.encode()).decode().rstrip("=")
+
+
+def _unb64u(s: str) -> str:
+    return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4)).decode()
+
+
+def _seg_ok_host(url: str) -> bool:
+    host = (urlparse(url).hostname or "").lower()
+    return any(host == h or host.endswith("." + h) for h in _SEG_HOSTS)
+
+
+def _seg_url(vid: str, tok: str, abs_url: str) -> str:
+    return f"/api/x-yt/hls/{vid}/{tok}/seg?u={_b64u(abs_url)}"
+
+
+def _rewrite_hls(text: str, vid: str, tok: str, base: str) -> str:
+    """Every URI/URL inside a playlist (master or media) goes through the
+    plugin's seg endpoint: the player never talks to googlevideo directly."""
+    out = []
+    for line in text.splitlines():
+        s = line.strip()
+        if not s:
+            out.append(line)
+        elif s.startswith("#"):
+            out.append(re.sub(
+                r'URI="([^"]+)"',
+                lambda m: f'URI="{_seg_url(vid, tok, urljoin(base, m.group(1)))}"',
+                line))
+        elif s.startswith(("http://", "https://")):
+            out.append(_seg_url(vid, tok, s))
+        else:
+            out.append(line)
+    return "\n".join(out) + "\n"
+
+
+def _session(vid: str, tok: str) -> tuple[str, str]:
+    ent = _hls_sessions.get(tok)
+    if not ent or ent[0] != vid or time.monotonic() - ent[2] > TTL_HLS:
+        raise HTTPException(404, "live session expired: play again")
+    return ent[0], ent[1]
+
+
+@router.get("/hls/{vid}/{tok}/master.m3u8")
+async def hls_master(vid: str, tok: str):
+    _, master = _session(vid, tok)
+    try:
+        r = await _http().get(master, headers=STREAM_HEADERS)
+        r.raise_for_status()
+    except Exception:  # noqa: BLE001
+        raise HTTPException(502, "the live master did not answer")
+    return Response(_rewrite_hls(r.text, vid, tok, str(r.url)),
+                    media_type="application/vnd.apple.mpegurl",
+                    headers={"Cache-Control": "no-cache"})
+
+
+@router.get("/hls/{vid}/{tok}/seg")
+async def hls_seg(vid: str, tok: str, u: str):
+    """One resource of the live stream: a playlist (rewritten again) or a
+    segment (piped). Only Google's video hosts: this is not an open proxy."""
+    _session(vid, tok)
+    try:
+        url = _unb64u(u)
+    except Exception:  # noqa: BLE001
+        raise HTTPException(400, "bad seg token")
+    if not url.startswith(("http://", "https://")) or not _seg_ok_host(url):
+        raise HTTPException(403, "host not allowed")
+    try:
+        r = await _http().get(url, headers=STREAM_HEADERS)
+        r.raise_for_status()
+    except Exception:  # noqa: BLE001
+        raise HTTPException(502, "the live origin did not answer")
+    ctype = r.headers.get("content-type", "")
+    if "mpegurl" in ctype or urlparse(url).path.endswith(".m3u8"):
+        return Response(_rewrite_hls(r.text, vid, tok, str(r.url)),
+                        media_type="application/vnd.apple.mpegurl",
+                        headers={"Cache-Control": "no-cache"})
+    return Response(r.content, media_type=ctype or "application/octet-stream")
+
+
+@router.get("/channels")
+async def channels():
+    """The live channels the plugin sees right now (what the TV grid gets)."""
+    return {"channels": await live_items()}
+
+
+@router.get("/status")
+async def status():
+    try:
+        import yt_dlp
+        ytdlp = yt_dlp.version.__version__
+    except Exception:  # noqa: BLE001
+        ytdlp = "not installed"
+    return {
+        "version": __version__,
+        "yt_dlp": ytdlp,
+        "safe_search": _safe_on(),
+        "search_language": _lang() or None,
+        "channels_configured": len(_channels_cfg()),
+        "lives_now": len(await live_items()),
+    }
+
+
+# ---- registration -------------------------------------------------------------------------
+
+def register(api) -> None:
+    global _api
+    _api = api
+    # yt-dlp is not instant: 20 s per provider call instead of the default 15.
+    api.add_provider(YoutubeProvider(), timeout=20)
+    api.add_provider(YoutubeLiveProvider(), timeout=20)
+    api.add_router(router)
+    api.on_startup(_startup)
+    api.on_shutdown(_paro)
+
+
+async def _startup() -> None:
+    n = len(_channels_cfg())
+    log.info("va-yt up and running (%d live channels configured)", n)
+    if n:
+        try:
+            items = await live_items()
+            log.info("va-yt: %d live streams right now", len(items))
+        except Exception as e:  # noqa: BLE001 — no network is not a failure
+            log.warning("va-yt: could not list the live channels: %s", e)
+
+
+async def _paro() -> None:
+    global _client, _client_loop
+    if _client is not None and not _client.is_closed:
+        await _client.aclose()
+    _client, _client_loop = None, None

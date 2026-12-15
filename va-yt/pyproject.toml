@@ -1,0 +1,26 @@
+[project]
+name = "va-yt"
+version = "0.1.0"
+description = "Video Assistant plugin: YouTube — video search and live channels via yt-dlp (no Google API key)"
+requires-python = ">=3.12"
+dependencies = ["yt-dlp>=2025.6.30"]
+
+# El core descubre los plugins por este grupo de entry-points
+# (vass/plugins.py: ENTRY_GROUP = "vass.plugins").
+[project.entry-points."vass.plugins"]
+vass-youtube = "vass_youtube"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["vass_youtube"]
+
+[tool.setuptools.package-data]
+vass_youtube = ["manifest.json", "icon.png"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+pythonpath = ["."]

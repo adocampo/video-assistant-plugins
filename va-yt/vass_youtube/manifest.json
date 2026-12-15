@@ -1,0 +1,35 @@
+{
+  "domain": "vass-youtube",
+  "name": "YouTube",
+  "description": "YouTube without a Google API key: video search and the live streams of the channels you add (24/7 radios, events). Personal/domestic use — no accounts, no downloads. If YouTube tightens extraction, the answer is updating yt-dlp.",
+  "version": "0.1.0",
+  "icon": "icon.png",
+  "provides": [
+    "search"
+  ],
+  "stage": "experimental",
+  "config": [
+    {
+      "key": "search_language",
+      "type": "text",
+      "label": "Search language (e.g. es, en)",
+      "required": false,
+      "help": "Locale hint sent to YouTube (PREF hl / Accept-Language). Empty = YouTube default."
+    },
+    {
+      "key": "safe_search",
+      "type": "text",
+      "label": "Safe search (on / off)",
+      "required": false,
+      "help": "'on' applies YouTube's restricted mode to searches (best effort, cookie-based)."
+    },
+    {
+      "key": "channels",
+      "type": "text",
+      "label": "Live channels (comma-separated)",
+      "required": false,
+      "help": "URLs or @handles whose current live streams appear as TV channels, e.g. @LofiGirl, https://www.youtube.com/@NHK WORLD."
+    }
+  ],
+  "documentation": "https://github.com/adocampo/video-assistant-plugins/tree/main/va-yt"
+}

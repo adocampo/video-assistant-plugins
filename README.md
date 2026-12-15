@@ -28,6 +28,7 @@ and loads the plugin **hot**, with no restart.
 | Plugin | Source folder |
 |---|---|
 | RTVE Play (`va_tve`) | [`va-tve/`](va-tve/README.md) — Televisión Española: live channels with EPG, series, movies, documentaries |
+| YouTube (`vass-youtube`) | [`va-yt/`](va-yt/README.md) — video search and live channels via yt-dlp, no Google API key |
 
 `va-hello/` is a worked example of the plugin API. It is deliberately **not**
 listed in the catalog — use it as the template for your own plugin.
