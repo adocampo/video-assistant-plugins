@@ -18,7 +18,7 @@
       "name": "YouTube",
       "description": "YouTube sin API de Google: búsqueda de vídeos y los directos de los canales que añadas (radios 24/7, eventos), todo vía yt-dlp. Uso personal — sin cuentas ni descargas. Si YouTube endurece, se actualiza yt-dlp.",
       "stage": "experimental",
-      "version": "0.2.2",
+      "version": "0.2.3",
       "pkg": "va-yt",
       "pip": "git+https://github.com/adocampo/video-assistant-plugins.git#subdirectory=va-yt",
       "icon": "https://raw.githubusercontent.com/adocampo/video-assistant-plugins/main/va-yt/vass_youtube/icon.png",

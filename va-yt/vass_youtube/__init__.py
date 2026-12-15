@@ -34,9 +34,10 @@ December 2026):
     can't put UA/Referer on a stream, and — verified December 2026 —
     googlevideo answers **403** to a request with no Range or an open-ended
     ``bytes=0-`` (ffmpeg on the Echo Show and ExoPlayer on the Panel ask for
-    exactly that; only bounded ranges go through). The relay normalizes every
-    request to a bounded range (probing the file size once) and presents the
-    device a plain 200/206 it digests.
+    exactly that; only bounded ranges go through, and a Range bigger than a
+    few MB is a 403 too). The relay normalizes every request to a bounded
+    range (probing the file size once) and stitches the answer from 2 MB
+    upstream fetches, presenting the device a plain 200/206 it digests.
   * Live playback: YouTube live has no muxed format — its HLS master
     (``hls_variant`` manifest, audio renditions included) is served through
     the plugin's own mini-relay (``/api/x-yt/hls/...``) because the core's
@@ -69,7 +70,7 @@ from urllib.parse import quote, urljoin, urlparse
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 
-__version__ = "0.2.2"
+__version__ = "0.2.3"
 
 log = logging.getLogger("va.yt")
 
@@ -357,11 +358,14 @@ def _own_vod_url(vid: str, f: dict) -> dict:
             "headers": {}}
 
 
-# googlevideo also caps how much one Range may ask for: 2 MB still answers,
-# 4 MB is a 403 (verified December 2026). A whole-file request therefore has
-# to be stitched from chunked upstream fetches — what yt-dlp itself does
-# when it downloads. 1 MB keeps a safe margin at negligible overhead.
-VOD_CHUNK = 1 << 20
+# A whole-file request has to be stitched from chunked upstream fetches:
+# googlevideo 403s a Range whose span passes ~3-4 MB (verified December
+# 2026: 3MB answers, 5MB doesn't — it even broke yt-dlp's own 10 MB default
+# chunk), and it 403s open-ended ranges outright. 2 MB keeps a safe margin.
+# The stitching paces itself: the generator only fetches the next chunk when
+# the device has drained the last one, so a player at 1x asks for one chunk
+# every (2 MB / bitrate) seconds — browser-like traffic, not a download.
+VOD_CHUNK = 2 * 1024 * 1024
 
 _RANGE_RE = re.compile(r"bytes=(\d*)-(\d*)$")
 
@@ -701,10 +705,10 @@ async def vod_media(vid: str, tok: str, ext: str, request: Request):
     resp_h["Content-Length"] = str(e - s + 1)
 
     async def body():
-        # stitch the span from chunk-sized fetches: one upstream request per
-        # VOD_CHUNK, because a bigger single Range is a 403. A chunk that
-        # fails mid-stream just ends the body: the device sees the length
-        # short and re-asks (ffmpeg reconnects, ExoPlayer retries).
+        # stitch the span from chunk-sized fetches (one per VOD_CHUNK). A
+        # 403 mid-stream is Google's throttle easing off: back off and retry
+        # the chunk a couple of times; anything else just ends the body and
+        # the device re-asks (ffmpeg reconnects, ExoPlayer retries).
         part, cur, stop = up, s, min(s + VOD_CHUNK - 1, e)
         while True:
             try:
@@ -715,11 +719,22 @@ async def vod_media(vid: str, tok: str, ext: str, request: Request):
             if stop >= e:
                 return
             cur, stop = stop + 1, min(stop + VOD_CHUNK, e)
-            try:
-                part = await _ask(cur, stop)
-            except Exception:  # noqa: BLE001
-                return
-            if part.status_code not in (200, 206):
+            part = None
+            for attempt in range(3):
+                cand = None
+                try:
+                    cand = await _ask(cur, stop)
+                except Exception:  # noqa: BLE001
+                    pass
+                if cand is not None:
+                    if cand.status_code in (200, 206):
+                        part = cand
+                        break
+                    await cand.aclose()
+                    if cand.status_code != 403:
+                        return
+                await asyncio.sleep(1.5 * (attempt + 1))
+            if part is None:
                 return
 
     return StreamingResponse(body(), status_code=status, headers=resp_h,

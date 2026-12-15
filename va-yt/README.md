@@ -36,8 +36,10 @@ form on the plugin card):
   to a player: devices can't put `User-Agent`/`Referer` on a stream, and
   googlevideo answers **403** to a request with no Range or an open-ended
   `bytes=0-` — exactly what ffmpeg and ExoPlayer send (only bounded ranges go
-  through, verified December 2026). The relay normalizes every request to a
-  bounded range (probing the file size once) and carries the headers itself.
+  through, and a Range over ~3-4 MB is a 403 too, verified December 2026).
+  The relay normalizes every request to a bounded range (probing the file
+  size once) and stitches the answer from 2 MB upstream fetches, paced by
+  what the device consumes; it carries the headers itself.
   Resolution cache 1 h (the URLs Google hands out expire in ~6 h).
 * **Live playback**: YouTube live has no muxed format — its HLS master
   (with audio renditions, up to 1080p) is served through the plugin's own
