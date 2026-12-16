@@ -16,8 +16,23 @@ which is the package's only extraction dependency.
 | `youtube_recs` | your recommended feed (login required) |
 
 The ref `yt:<video_id>` is the plugin's stable interface with the rest of the
-house: when the core grows its «watch trailer» button on detail cards, it
-resolves the TMDB trailer key as `yt:<key>` through this same provider.
+house: the core's TMDB cards offer their **Trailer** because this plugin
+declares `ref_prefixes = ["yt:"]`, and the ref plays through the same
+resolve/relay as anything else the plugin publishes.
+
+## Hub sections (Ajustes → Plugins → YouTube)
+
+The `youtube` provider declares the core's hub contract (`sections()` +
+`section(id, limit, offset=0)`), so the Plugins tab shows a YouTube card
+with five apartados: **Canales** (subscriptions), **Tus vídeos** (uploads),
+**A media** (history), **Ver más tarde** and **Sugeridos** (recommended).
+Each rides the same account feed as its provider twin — one cache, one
+session — and without a login each shows the same honest `yt:login` row.
+
+The manifest declares `capabilities: {"browse": false}`: YouTube is searched
+and played, not navigated, so it stays out of Navegar, the «add source»
+popup and the provider filters (`/api/plugins/browse/youtube` answers 404).
+Search, playback and the Discover «Ahora» row are untouched.
 
 ## Login (optional, TV-code style)
 

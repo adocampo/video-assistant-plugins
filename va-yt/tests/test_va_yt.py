@@ -2,9 +2,11 @@
 run offline and instantly. They cover the contract: opaque refs, headers
 that travel, the caches, the live flat listing, the HLS rewrite relay and
 the VOD relay that normalizes ranges for the dumb players."""
+import json
 import re
 import time
 import types
+from pathlib import Path
 
 import pytest
 from fastapi import HTTPException
@@ -1287,6 +1289,86 @@ async def test_feed_failure_contributes_nothing(monkeypatch):
         raise RuntimeError("google says no")
     monkeypatch.setattr(va, "_extract", boom)
     assert await va.YoutubeSubsProvider().browse(None, 20) == []
+
+
+# ---- hub sections (the core's Plugins tab) -----------------------------------------------
+
+def test_hub_declares_both_halves_of_the_contract():
+    """The core shows the hub card only when the provider declares sections()
+    AND section() (a listed apartado nobody can fill is no apartado)."""
+    p = va.YoutubeProvider()
+    assert callable(p.sections) and callable(p.section)
+    import inspect
+    sig = inspect.signature(p.section)
+    params = list(sig.parameters.values())
+    assert params[2].name == "offset" and params[2].default == 0  # pages like browse
+
+
+def test_ref_prefixes_declared_where_yt_resolves():
+    """Every provider here resolves plain yt: refs, so every one declares the
+    prefix: the core's TMDB card offers its Trailer only when some enabled
+    provider declares yt:, and per-provider switches must not hide the button
+    a still-alive provider could serve."""
+    for cls in (va.YoutubeProvider, va.YoutubeLiveProvider, va.YoutubeSubsProvider,
+                va.YoutubeMineProvider, va.YoutubeWatchLaterProvider,
+                va.YoutubeHistoryProvider, va.YoutubeRecommendedProvider):
+        assert cls.ref_prefixes == ["yt:"]
+
+
+def test_manifest_opts_out_of_navegar():
+    """YouTube is searched and played, not browsed: capabilities.browse false
+    hides it from Navegar and 404s /api/plugins/browse/* (core, 0c3bc01)."""
+    m = json.loads(Path(va.__file__).with_name("manifest.json").read_text())
+    assert m["capabilities"]["browse"] is False
+
+
+async def test_hub_sections_list_the_apartados():
+    secs = await va.YoutubeProvider().sections()
+    assert [s["id"] for s in secs] == ["canales", "tus-videos", "a-medias",
+                                       "ver-mas-tarde", "sugeridos"]
+    assert [s["title"] for s in secs] == ["Canales", "Tus vídeos", "A media",
+                                          "Ver más tarde", "Sugeridos"]
+
+
+async def test_hub_section_without_login_is_the_honest_row(monkeypatch):
+    va._api = FakeApi()
+    patch_extract(monkeypatch)
+    items = await va.YoutubeProvider().section("canales", 20)
+    assert [it["ref"] for it in items] == ["yt:login"]
+    assert "inicia sesión" in items[0]["title"]
+
+
+async def test_hub_section_fills_and_pages_from_its_feed(monkeypatch):
+    va._api = _logged_api()
+    ex = patch_extract(monkeypatch, lambda url, extra: FEED_ITEMS)
+    p = va.YoutubeProvider()
+    items = await p.section("canales", 20)
+    assert [it["ref"] for it in items] == ["yt:aaa111aaa111", "yt:bbb222bbb222"]
+    assert ex.calls[0][0] == "https://www.youtube.com/feed/subscriptions"
+    # offset rides the same positional contract as browse (the core pages it)
+    assert [it["ref"] for it in await p.section("canales", 1, 1)] == ["yt:bbb222bbb222"]
+    assert await p.section("canales", 1, 2) == []
+
+
+async def test_hub_apartados_ride_their_own_feeds(monkeypatch):
+    """Each apartado opens its own yt-dlp feed: Canales→subscriptions,
+    A media→history, Ver más tarde→watch_later, Sugeridos→recommended."""
+    va._api = _logged_api()
+    ex = patch_extract(monkeypatch, lambda url, extra: FEED_ITEMS)
+    p = va.YoutubeProvider()
+    for sec, url in [("canales", "https://www.youtube.com/feed/subscriptions"),
+                     ("a-medias", "https://www.youtube.com/feed/history"),
+                     ("ver-mas-tarde", "https://www.youtube.com/feed/watch_later"),
+                     ("sugeridos", "https://www.youtube.com/feed/recommended")]:
+        va._cache.clear()   # force a real fetch per apartado
+        assert len(await p.section(sec, 5)) == 2
+        assert ex.calls[-1][0] == url
+
+
+async def test_hub_section_unknown_is_empty():
+    """An unknown apartado answers with nothing: the core guards the call, an
+    exception would count against the plugin's circuit breaker."""
+    assert await va.YoutubeProvider().section("no-existe", 20) == []
 
 
 # ---- quality: the master's entry point per device --------------------------------------

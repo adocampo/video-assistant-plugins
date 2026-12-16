@@ -97,7 +97,7 @@ from urllib.parse import quote, urljoin, urlparse
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 
-__version__ = "0.5.0"
+__version__ = "0.6.0"
 
 log = logging.getLogger("va.yt")
 
@@ -1115,6 +1115,11 @@ class _AccountFeedProvider:
     a single honest row pointing at the login button and search stays quiet
     (a logged-out house shouldn't meet the same row on every query)."""
 
+    # the rows carry plain yt: refs and resolve() plays them: the declaration
+    # is what lets the core hand external yt: refs (a TMDB trailer) to this
+    # plugin by declaration alone (docs/plugins.md, ref_prefixes).
+    ref_prefixes = ["yt:"]
+
     async def search(self, query: str, limit: int) -> list[dict]:
         if not _logged_in():
             return []
@@ -1180,11 +1185,35 @@ class YoutubeRecommendedProvider(_AccountFeedProvider):
         return await _feed_items("https://www.youtube.com/feed/recommended")
 
 
+# One instance each: register() hands them to the core as sources, and the
+# hub card below fills its apartados from the very same feeds (one cache,
+# one session, one honest login row between the grid and the hub).
+_FEED_PROVIDERS = {p.id: p for p in (
+    YoutubeSubsProvider(), YoutubeMineProvider(), YoutubeWatchLaterProvider(),
+    YoutubeHistoryProvider(), YoutubeRecommendedProvider())}
+
+# The hub apartados (the core's Plugins tab, contract sections()/section()):
+# Canales rides the subscriptions feed, Tus vídeos the account's uploads,
+# A media the history (the closest YouTube gets to in-progress), Ver más
+# tarde the watch-later playlist and Sugeridos the recommended home feed.
+_HUB_SECTIONS = [
+    ("canales", "Canales", "youtube_subs"),
+    ("tus-videos", "Tus vídeos", "youtube_mine"),
+    ("a-medias", "A media", "youtube_history"),
+    ("ver-mas-tarde", "Ver más tarde", "youtube_wlater"),
+    ("sugeridos", "Sugeridos", "youtube_recs"),
+]
+
+
 # ---- providers ---------------------------------------------------------------------------
 
 class YoutubeProvider:
     id = "youtube"
     title = "YouTube"
+    # every ref this plugin publishes (and every ref TMDB publishes) is a
+    # plain yt:<id>: the declaration is what makes the core's TMDB card offer
+    # its Trailer button and route it here (docs/plugins.md, ref_prefixes).
+    ref_prefixes = ["yt:"]
 
     async def search(self, query: str, limit: int) -> list[dict]:
         return await search_videos(query, limit)
@@ -1201,6 +1230,25 @@ class YoutubeProvider:
         items = await search_videos(query, min(limit + offset, 100))
         return items[offset:]
 
+    async def sections(self) -> list[dict]:
+        """The hub apartados this provider fills (contract: sections() ->
+        [{id, title}]). The core shows the card only because section() is
+        here too — a listed apartado nobody can fill is no apartado."""
+        return [{"id": sid, "title": title} for sid, title, _ in _HUB_SECTIONS]
+
+    async def section(self, section_id: str, limit: int,
+                      offset: int = 0) -> list[dict]:
+        """One apartado, filled by its account feed with the usual item shape
+        (opaque yt: refs). Without a session, the same honest single row the
+        feed's own grid shows; unknown apartado: nothing, never an error."""
+        for sid, title, feed_id in _HUB_SECTIONS:
+            if sid == section_id:
+                if not _logged_in():
+                    return [_login_item(f"YouTube · {title}")]
+                items = await _FEED_PROVIDERS[feed_id]._items()
+                return items[offset:offset + limit]
+        return []
+
     async def resolve(self, ref: str) -> dict:
         return await resolve_ref(ref)
 
@@ -1209,6 +1257,7 @@ class YoutubeLiveProvider:
     id = "youtube_live"
     title = "YouTube · Live"
     media = "tv"
+    ref_prefixes = ["yt:"]   # the live rows are plain yt: refs too
 
     async def search(self, query: str, limit: int) -> list[dict]:
         items = await live_items()
@@ -1665,9 +1714,7 @@ def register(api) -> None:
     api.add_provider(YoutubeLiveProvider(), timeout=20)
     # the personal sections (they answer with a login hint when there's no
     # session, so they're always registered — the core lists them as sources)
-    for prov in (YoutubeSubsProvider(), YoutubeMineProvider(),
-                 YoutubeWatchLaterProvider(), YoutubeHistoryProvider(),
-                 YoutubeRecommendedProvider()):
+    for prov in _FEED_PROVIDERS.values():
         api.add_provider(prov, timeout=20)
     api.add_router(router)
     api.on_startup(_startup)
