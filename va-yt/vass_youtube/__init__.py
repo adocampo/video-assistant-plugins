@@ -1037,6 +1037,133 @@ async def live_items() -> list[dict]:
         return []
 
 
+# ---- account sections (need the login) ------------------------------------------------
+
+TTL_FEED = 300.0   # a personal feed: 5 min — fresh enough, kind to the account
+
+
+def _login_item(section: str) -> dict:
+    """The one honest answer a section has without a session: the browse
+    contract is items-only, so the hint travels as a row that points at the
+    login button (and resolving it says the same thing)."""
+    return {"ref": "yt:login",
+            "title": f"{section} — {LOGIN_HINT}",
+            "live": False}
+
+
+def _filter_words(items: list[dict], query: str | None) -> list[dict]:
+    q = (query or "").strip().lower()
+    if not q:
+        return items
+    words = q.split()
+    return [it for it in items
+            if all(w in f"{it.get('channel') or ''} {it['title']}".lower()
+                   for w in words)]
+
+
+async def _feed_items(url: str) -> list[dict]:
+    """One account feed as flat items (5-min cache). The feeds are yt-dlp's
+    own tab pages — subscriptions, watch-later, history, recommended —
+    extracted with the session's cookiefile, so they show what a signed-in
+    tab shows."""
+    async def fetch():
+        await _ensure_cookies()
+        info = await _extract_async(url, {"extract_flat": "in_playlist",
+                                           "playlistend": 100})
+        return [_video_item(e) for e in (info.get("entries") or [])
+                if e and e.get("id")]
+
+    try:
+        return await _cached(f"feed:{url}", TTL_FEED, fetch)
+    except Exception as e:  # noqa: BLE001 — a dead feed contributes nothing
+        log.warning("va-yt: feed %s failed: %s", url, e)
+        return []
+
+
+async def _my_channel() -> str:
+    """The signed-in account's channel id (cached in config): the uploads
+    tab needs it and only the account page gives it away."""
+    if uc := str(_cfg().get("yt_channel") or ""):
+        return uc
+    headers = _session_auth_headers()
+    if not headers:
+        return ""
+    chan, _ = await _whoami(headers)
+    if chan and _api:
+        _api.set_config({"yt_channel": chan})
+    return chan
+
+
+class _AccountFeedProvider:
+    """One personal YouTube section. Without a session the grid answers with
+    a single honest row pointing at the login button and search stays quiet
+    (a logged-out house shouldn't meet the same row on every query)."""
+
+    async def search(self, query: str, limit: int) -> list[dict]:
+        if not _logged_in():
+            return []
+        return _filter_words(await self._items(), query)[:limit]
+
+    async def browse(self, query: str | None, limit: int,
+                     offset: int = 0) -> list[dict]:
+        if not _logged_in():
+            return [_login_item(self.title)]
+        return _filter_words(await self._items(), query)[offset:offset + limit]
+
+    async def resolve(self, ref: str) -> dict:
+        # the rows carry plain yt: refs: the same resolver plays them
+        return await resolve_ref(ref)
+
+
+class YoutubeSubsProvider(_AccountFeedProvider):
+    """Recent videos from the channels the account follows (the subscriptions
+    feed — playable rows; the channel list itself is feed/channels)."""
+    id = "youtube_subs"
+    title = "YouTube · Suscritos"
+
+    async def _items(self):
+        return await _feed_items("https://www.youtube.com/feed/subscriptions")
+
+
+class YoutubeMineProvider(_AccountFeedProvider):
+    """The account's own uploads."""
+    id = "youtube_mine"
+    title = "YouTube · Mis vídeos"
+
+    async def _items(self):
+        uc = await _my_channel()
+        if not uc:
+            return []
+        return await _feed_items(f"https://www.youtube.com/channel/{uc}/videos")
+
+
+class YoutubeWatchLaterProvider(_AccountFeedProvider):
+    id = "youtube_wlater"
+    title = "YouTube · Ver más tarde"
+
+    async def _items(self):
+        return await _feed_items("https://www.youtube.com/feed/watch_later")
+
+
+class YoutubeHistoryProvider(_AccountFeedProvider):
+    """What the account has been watching — the closest YouTube gets to
+    «in progress» (a-medias): the history feed, newest first."""
+    id = "youtube_history"
+    title = "YouTube · Historial"
+
+    async def _items(self):
+        return await _feed_items("https://www.youtube.com/feed/history")
+
+
+class YoutubeRecommendedProvider(_AccountFeedProvider):
+    """The account's recommended feed — what the logged-in home page shows."""
+    id = "youtube_recs"
+    title = "YouTube · Recomendados"
+
+    async def _items(self):
+        return await _feed_items("https://www.youtube.com/feed/recommended")
+
+
 # ---- providers ---------------------------------------------------------------------------
 
 class YoutubeProvider:
@@ -1509,6 +1636,12 @@ def register(api) -> None:
     # yt-dlp is not instant: 20 s per provider call instead of the default 15.
     api.add_provider(YoutubeProvider(), timeout=20)
     api.add_provider(YoutubeLiveProvider(), timeout=20)
+    # the personal sections (they answer with a login hint when there's no
+    # session, so they're always registered — the core lists them as sources)
+    for prov in (YoutubeSubsProvider(), YoutubeMineProvider(),
+                 YoutubeWatchLaterProvider(), YoutubeHistoryProvider(),
+                 YoutubeRecommendedProvider()):
+        api.add_provider(prov, timeout=20)
     api.add_router(router)
     api.on_startup(_startup)
     api.on_shutdown(_paro)

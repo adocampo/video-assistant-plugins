@@ -106,7 +106,8 @@ def test_register_providers_timeout_and_router():
     api = FakeApi()
     va.register(api)
     ids = [p.id for p, _ in api.providers]
-    assert ids == ["youtube", "youtube_live"]
+    assert ids == ["youtube", "youtube_live", "youtube_subs", "youtube_mine",
+                   "youtube_wlater", "youtube_history", "youtube_recs"]
     assert all(t == 20 for _, t in api.providers)   # yt-dlp is not instant
     assert api.routers and api.startups and api.shutdowns
     live = next(p for p, _ in api.providers if p.id == "youtube_live")
@@ -1208,3 +1209,81 @@ async def test_access_token_refreshes_when_aged(monkeypatch):
     monkeypatch.setattr(va, "_http", lambda: OAuthClient())
     assert await va._access_token() == "AT2"
     assert va._api.cfg["yt_tokens"]["access_token"] == "AT2"
+
+
+# ---- account sections ---------------------------------------------------------------
+
+FEED_ITEMS = {"entries": [
+    {"id": "aaa111aaa111", "title": "Vídeo de un canal", "duration": 60,
+     "channel": "Canal Uno", "live_status": None, "thumbnails": []},
+    {"id": "bbb222bbb222", "title": "Otro vídeo", "duration": 120,
+     "channel": "Canal Dos", "live_status": None, "thumbnails": []},
+]}
+
+
+def _logged_api():
+    return FakeApi({"yt_cookies": ".youtube.com\tTRUE\t/\tTRUE\t0\tSID\tabc"})
+
+
+async def test_sections_without_login_answer_with_the_hint(monkeypatch):
+    """No session: the grid shows one honest row pointing at the button and
+    search contributes nothing (the hint must not leak into every query)."""
+    va._api = FakeApi()
+    patch_extract(monkeypatch)
+    for cls in (va.YoutubeSubsProvider, va.YoutubeMineProvider,
+                va.YoutubeWatchLaterProvider, va.YoutubeHistoryProvider,
+                va.YoutubeRecommendedProvider):
+        p = cls()
+        items = await p.browse(None, 20)
+        assert [it["ref"] for it in items] == ["yt:login"]
+        assert "inicia sesión" in items[0]["title"]
+        assert await p.search("nada", 10) == []
+
+
+async def test_sections_list_the_feed(monkeypatch):
+    va._api = _logged_api()
+    ex = patch_extract(monkeypatch, lambda url, extra: FEED_ITEMS)
+    p = va.YoutubeSubsProvider()
+    items = await p.browse(None, 20)
+    assert [it["ref"] for it in items] == ["yt:aaa111aaa111", "yt:bbb222bbb222"]
+    assert ex.calls[0][0] == "https://www.youtube.com/feed/subscriptions"
+    assert ex.calls[0][1]["extract_flat"] == "in_playlist"
+
+
+async def test_sections_filter_and_page(monkeypatch):
+    va._api = _logged_api()
+    patch_extract(monkeypatch, lambda url, extra: FEED_ITEMS)
+    p = va.YoutubeWatchLaterProvider()
+    assert [it["ref"] for it in await p.browse("dos", 20)] == ["yt:bbb222bbb222"]
+    assert [it["ref"] for it in await p.browse(None, 1, 1)] == ["yt:bbb222bbb222"]
+    assert await p.browse(None, 1, 2) == []
+
+
+async def test_mine_uses_the_account_channel(monkeypatch):
+    va._api = _logged_api()
+    seen = []
+
+    def answer(url, extra):
+        seen.append(url)
+        return FEED_ITEMS
+    patch_extract(monkeypatch, answer)
+
+    async def whoami(headers):
+        assert "Cookie" in headers
+        return CHAN, "Mi Canal"
+    monkeypatch.setattr(va, "_whoami", whoami)
+    items = await va.YoutubeMineProvider().browse(None, 20)
+    assert seen[0] == f"https://www.youtube.com/channel/{CHAN}/videos"
+    assert va._api.cfg["yt_channel"] == CHAN
+    assert len(items) == 2
+
+
+async def test_feed_failure_contributes_nothing(monkeypatch):
+    """A dead feed is an empty grid, never an exception: the core counts
+    exceptions against the plugin's circuit breaker."""
+    va._api = _logged_api()
+
+    def boom(url, extra=None):
+        raise RuntimeError("google says no")
+    monkeypatch.setattr(va, "_extract", boom)
+    assert await va.YoutubeSubsProvider().browse(None, 20) == []
