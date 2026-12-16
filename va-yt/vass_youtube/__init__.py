@@ -394,11 +394,11 @@ def _filter_master_avc1(text: str) -> str:
     keep = [p for p in avc1 if fits(p)] or avc1
     # Lowest bitrate first. The core's oven (the mp4 remux that feeds dumb
     # devices like the Echo Show) maps the master's FIRST variant, and the
-    # Show reads a remux at a trickle — measured 2026-12-16: ~30 KB/s, and
-    # it froze at frame one of a 720p stream while the pipe ran at full
-    # speed. A smart player (hls.js, the Panel's portal) ABRs on its own
-    # and does not care about the order; the dumb ones take what they see
-    # first, so what they see first must be something they can swallow.
+    # Show decodes to raw frames on a weak CPU: 720p30 rawvideo is beyond
+    # it, 240p plays (capture-verified 2026-12-16). A smart player (hls.js,
+    # the Panel's portal) ABRs on its own and does not care about the
+    # order; the dumb ones take what they see first, so what they see
+    # first must be something they can actually decode.
     keep.sort(key=bw)
     return "\n".join(head + [ln for p in keep for ln in p]) + "\n"
 

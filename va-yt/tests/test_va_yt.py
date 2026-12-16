@@ -877,8 +877,8 @@ def test_filter_master_avc1_without_h264_hands_it_whole():
 def test_filter_master_avc1_sizes_down_to_browser_bandwidth():
     """Two 1080p60 streams cannibalize the per-IP bucket (owner, 2026-12-15):
     the oven maps the master's first variant, so it must be ≤720p — and the
-    dumb devices read a trickle (the Show: ~30 KB/s, 2026-12-16), so the
-    first variant is the lowest one they can actually swallow."""
+    Show's weak decoder only digests the low variants (capture-verified
+    with 240p, 2026-12-16), so the first variant is the lowest."""
     text = ('#EXTM3U\n'
             '#EXT-X-STREAM-INF:BANDWIDTH=7500000,CODECS="avc1.64002A",'
             'RESOLUTION=1920x1080\nhttps://m/v1080.m3u8\n'
