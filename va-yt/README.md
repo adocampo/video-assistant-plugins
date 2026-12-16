@@ -49,11 +49,25 @@ television runs.
    yt-dlp — extraction behaves exactly like a signed-in browser tab.
 
 `POST /api/x-yt/logout` clears the session. `GET /api/x-yt/status` carries
-`logged`/`user`/`login_error` for the core's source card. Without a session
-each section grid shows one honest row pointing at the login button instead
-of pretending to be empty. The OAuth client is the public one from YouTube's
-own TV app (nothing to register); if Google ever kills the cookie exchange
-the token is kept and the feeds ride the Authorization header instead.
+`logged`/`user`/`login_error` for the core's source card — and it also
+**drives the flow**: the generic convention (POST /login + status polling)
+is all some screens call, so the status poll is what asks Google for the
+token once the code has been typed. Every explicit `POST /login` starts a
+**fresh** code: a retry never re-offers one Google already burned. Without a
+session each section grid shows one honest row pointing at the login button
+instead of pretending to be empty. The OAuth client is the public one from
+YouTube's own TV app (nothing to register).
+
+**What the token buys (and what it doesn't, since late 2025):** Google's
+`get_cookies` exchange no longer trades a TV token for a web session — it
+answers with visitor crumbs behind a consent redirect. So the personal
+feeds ride the path the TV app itself rides: **innertube browse with the
+token as the TVHTML5 client** — subscriptions (`FEsubscriptions`), history
+(`FEhistory`) and watch-later (`VLWL`) come back as playable tiles. The
+account's own uploads and the recommended feed have no TV browseId: they
+stay on the yt-dlp tab pages, which need a real cookiefile — until Google
+returns the exchange, or a manual cookie import ships. The plugin never
+stores the visitor crumbs as if they were a session.
 
 ## Configuration
 

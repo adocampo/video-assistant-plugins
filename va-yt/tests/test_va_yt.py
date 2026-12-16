@@ -1213,6 +1213,173 @@ async def test_access_token_refreshes_when_aged(monkeypatch):
     assert va._api.cfg["yt_tokens"]["access_token"] == "AT2"
 
 
+# ---- login: the generic convention must drive the flow to completion ------------------
+
+async def test_status_poll_completes_the_flow(monkeypatch):
+    """The core's settings page only ever calls POST /login + GET /status:
+    that status poll must be what exchanges the approved code. Without it
+    Google says «continue on the television», nobody asks for the token, and
+    the settings stay «Iniciar sesión» until the code rots (owner's live
+    bug, 2026-12-16)."""
+    va._api = FakeApi()
+    patch_extract(monkeypatch)
+    monkeypatch.setattr(va, "_http", lambda: OAuthClient(
+        token_script=[{"access_token": "AT", "refresh_token": "RT",
+                       "expires_in": 3600}]))
+    await va.login_start()
+    st = await va.status()                      # the poll every screen does
+    assert st["logged"] is True
+    assert st["login"] is None                  # the flow is over
+    assert va._api.cfg["yt_tokens"]["access_token"] == "AT"
+
+
+async def test_status_without_flow_never_touches_google(monkeypatch):
+    va._api = FakeApi()
+
+    def boom():
+        raise AssertionError("status must not open a client without a flow")
+    monkeypatch.setattr(va, "_http", boom)
+    assert (await va.status())["logged"] is False
+
+
+async def test_login_generic_forces_a_fresh_code(monkeypatch):
+    """A retry after a dead attempt must never re-offer a burned code: the
+    explicit click starts a new flow (Google already consumed the old one
+    when the owner typed it)."""
+    va._api = FakeApi()
+    seq = iter([("DEV1", "AAA-AAA-AAA"), ("DEV2", "BBB-BBB-BBB")])
+
+    class CodeClient:
+        async def post(self, url, json=None, headers=None):
+            assert url == va._DEVICE_CODE_URL
+            dev, user = next(seq)
+            return OAuthResp(json_data={"device_code": dev, "user_code": user,
+                                        "verification_url": "https://x/activate",
+                                        "expires_in": 1800, "interval": 5})
+
+        async def get(self, url, params=None, headers=None):
+            raise AssertionError(url)
+    monkeypatch.setattr(va, "_http", lambda: CodeClient())
+    with pytest.raises(HTTPException) as first:
+        await va.login_generic()
+    with pytest.raises(HTTPException) as second:
+        await va.login_generic()
+    assert "AAA-AAA-AAA" in first.value.detail
+    assert "BBB-BBB-BBB" in second.value.detail    # not the burned one
+
+
+async def test_web_cookies_demands_a_real_session(monkeypatch):
+    """Since late 2025 get_cookies answers the TV token with visitor crumbs
+    (SOCS, VISITOR_*) instead of a session: storing those as cookies would
+    fake a logged-in house that extracts logged-out. Only SID is a session."""
+    crumbs = OAuthClient(cookies=["SOCS=CAA; Domain=.youtube.com; Path=/",
+                                  "VISITOR_INFO1_LIVE=x; Domain=.youtube.com"])
+    monkeypatch.setattr(va, "_http", lambda: crumbs)
+    assert await va._web_cookies("AT") == ""
+    real = OAuthClient(cookies=["SID=s3cr3t; Domain=.youtube.com; Secure",
+                                "__Secure-1PSID=x; Domain=.youtube.com"])
+    monkeypatch.setattr(va, "_http", lambda: real)
+    assert "SID" in await va._web_cookies("AT")
+
+
+# ---- innertube: the token path for the personal feeds ---------------------------------
+
+TILE = {"onSelectCommand": {"watchEndpoint": {"videoId": "aaa111aaa111"}},
+        "header": {"tileHeaderRenderer": {
+            "thumbnails": [{"url": "https://i.ytimg.com/tile.jpg", "width": 480}],
+            "thumbnailOverlays": [
+                {"thumbnailOverlayTimeStatusRenderer":
+                     {"text": {"simpleText": "13:05"}}},
+                {"thumbnailOverlayResumePlaybackRenderer":
+                     {"percentDurationWatched": 42}}]}},
+        "metadata": {"tileMetadataRenderer": {
+            "title": {"simpleText": "Vídeo de un canal"},
+            "lines": [{"lineRenderer": {"items": [{"lineItemRenderer": {
+                "text": {"runs": [{"text": "Canal Uno"}]}}}]}}]}}}
+
+
+def test_tile_item_reads_the_tv_shape():
+    it = va._tile_item(TILE)
+    assert it["ref"] == "yt:aaa111aaa111"
+    assert it["title"] == "Vídeo de un canal"
+    assert it["channel"] == "Canal Uno"
+    assert it["duration_ms"] == 785_000
+    assert it["poster"] == "https://i.ytimg.com/tile.jpg"
+    assert it["live"] is False
+    assert va._tile_item({"metadata": {}}) is None      # nothing playable
+
+
+def test_innertube_tiles_walks_the_nesting_and_dedupes():
+    payload = {"contents": {"shelf": {"horizontalListRenderer":
+                 {"items": [{"tileRenderer": TILE}, {"tileRenderer": TILE}]}}}}
+    assert [it["ref"] for it in va._innertube_tiles(payload)] == ["yt:aaa111aaa111"]
+
+
+async def test_innertube_browse_rides_the_token(monkeypatch):
+    va._api = FakeApi({"yt_tokens": {"access_token": "AT", "refresh_token": "R",
+                                     "expires": time.time() + 3600}})
+    seen = []
+
+    class ItubeClient:
+        async def post(self, url, json=None, headers=None):
+            seen.append((url, json, headers))
+            return OAuthResp(json_data={"contents": {"x": [{"tileRenderer": TILE}]}})
+
+        async def get(self, url, params=None, headers=None):
+            raise AssertionError(url)
+    monkeypatch.setattr(va, "_http", lambda: ItubeClient())
+    items = await va._innertube_browse("FEsubscriptions")
+    assert [it["ref"] for it in items] == ["yt:aaa111aaa111"]
+    url, body, headers = seen[0]
+    assert url == va._INNERTUBE_BROWSE
+    assert headers["Authorization"] == "Bearer AT"
+    assert body["browseId"] == "FEsubscriptions"
+    await va._innertube_browse("FEsubscriptions")   # 5-min cache: one ask
+    assert len(seen) == 1
+
+
+async def test_innertube_without_token_is_quiet():
+    va._api = FakeApi()
+    assert await va._innertube_browse("FEsubscriptions") == []
+
+
+async def test_feeds_prefer_the_token_path(monkeypatch):
+    """With a device-flow session the feed rides innertube; yt-dlp must not
+    even be reached (its cookiefile path is the fallback now)."""
+    va._api = FakeApi({"yt_tokens": {"access_token": "AT",
+                                     "expires": time.time() + 3600}})
+
+    class ItubeClient:
+        async def post(self, url, json=None, headers=None):
+            return OAuthResp(json_data={"contents": {"x": [{"tileRenderer": TILE}]}})
+
+        async def get(self, url, params=None, headers=None):
+            raise AssertionError(url)
+    monkeypatch.setattr(va, "_http", lambda: ItubeClient())
+    ex = patch_extract(monkeypatch)
+    items = await va.YoutubeSubsProvider().browse(None, 20)
+    assert [it["ref"] for it in items] == ["yt:aaa111aaa111"]
+    assert ex.calls == []
+
+
+async def test_feeds_fall_back_to_the_cookie_path(monkeypatch):
+    """Innertube dry (Google says no): the yt-dlp tab page still answers for
+    whoever has a cookiefile — the feeds never go dark on one dead path."""
+    va._api = FakeApi({"yt_tokens": {"access_token": "AT",
+                                     "expires": time.time() + 3600}})
+
+    class DryClient:
+        async def post(self, url, json=None, headers=None):
+            return OAuthResp(status=403, json_data={})
+
+        async def get(self, url, params=None, headers=None):
+            raise AssertionError(url)
+    monkeypatch.setattr(va, "_http", lambda: DryClient())
+    patch_extract(monkeypatch, lambda url, extra: FEED_ITEMS)
+    items = await va.YoutubeSubsProvider().browse(None, 20)
+    assert [it["ref"] for it in items] == ["yt:aaa111aaa111", "yt:bbb222bbb222"]
+
+
 # ---- account sections ---------------------------------------------------------------
 
 FEED_ITEMS = {"entries": [

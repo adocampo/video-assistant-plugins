@@ -97,7 +97,7 @@ from urllib.parse import quote, urljoin, urlparse
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 
-__version__ = "0.6.0"
+__version__ = "0.6.1"
 
 log = logging.getLogger("va.yt")
 
@@ -310,7 +310,15 @@ async def _web_cookies(access_token: str) -> str:
                               headers={"User-Agent": UA})
         if r.status_code != 200:
             return ""
-        return _netscape(r.headers.get_list("set-cookie"))
+        cookies = _netscape(r.headers.get_list("set-cookie"))
+        # visitor crumbs (SOCS, VISITOR_*, YSC) are not a session: only SID
+        # means the exchange actually happened. Since late 2025 the endpoint
+        # answers the TV token with a consent redirect and visitor cookies
+        # only — that's no session, and storing the crumbs as if it were one
+        # would make every feed extract logged-out behind a logged-in badge.
+        names = {line.split("\t")[5] for line in cookies.splitlines()
+                 if line.count("\t") >= 6}
+        return cookies if {"SID", "__Secure-1PSID"} & names else ""
     except Exception:  # noqa: BLE001 — the fallback is the token itself
         return ""
 
@@ -416,12 +424,17 @@ def _login_public() -> dict:
             "expires_in": max(0, int(f.get("until", 0) - time.time()))}
 
 
-async def _oauth_start() -> dict:
+async def _oauth_start(fresh: bool = False) -> dict:
     """Start (or reuse) the device flow: YouTube answers with the code the
-    user must type at the verification URL. The code lives ~30 min."""
+    user must type at the verification URL. The code lives ~30 min.
+    fresh=True is an explicit human click: the old code may already be typed
+    (approved and burned on Google's side) or abandoned, so re-offering it
+    only meets «code used» — start a new flow instead."""
     global _login_flow, _login_error
     if _logged_in():
         return {"state": "authorized", "logged": True, "user": _session_user()}
+    if fresh:
+        _login_flow = None
     if _login_flow and time.time() < _login_flow["until"]:
         return _login_public()
     try:
@@ -498,12 +511,13 @@ async def _oauth_poll(force: bool = False) -> dict:
     return {"state": "authorized", "logged": True, "user": _session_user()}
 
 
-def _session_auth_headers() -> dict:
+async def _session_auth_headers() -> dict:
     """Headers for a logged-in httpx call: the web cookies when they exist,
     a fresh OAuth token when only the token survived."""
     if str(_cfg().get("yt_cookies") or "").strip():
         return {"Cookie": _cookie_header()}
-    return {}
+    at = await _access_token()
+    return {"Authorization": f"Bearer {at}"} if at else {}
 
 
 # ---- yt-dlp seam -----------------------------------------------------------------
@@ -1101,7 +1115,7 @@ async def _my_channel() -> str:
     tab needs it and only the account page gives it away."""
     if uc := str(_cfg().get("yt_channel") or ""):
         return uc
-    headers = _session_auth_headers()
+    headers = await _session_auth_headers()
     if not headers:
         return ""
     chan, _ = await _whoami(headers)
@@ -1110,15 +1124,128 @@ async def _my_channel() -> str:
     return chan
 
 
+# ---- innertube: the TV path (the token authenticates where cookies used to) ----------
+# Google killed the get_cookies exchange: the owner's first real login (code
+# HBF-KXR-PWC) proved the endpoint now answers the TV token with a consent
+# redirect and visitor crumbs, never a session. The TV app itself, though,
+# still reads its personal feeds through innertube browse with the very same
+# device-flow token as the TVHTML5 client — so that's what the account feeds
+# ride now. The yt-dlp tab-page path stays as the fallback for whoever brings
+# their own browser cookies.
+
+_INNERTUBE_BROWSE = "https://www.youtube.com/youtubei/v1/browse"
+_TV_CLIENT = {"clientName": "TVHTML5", "clientVersion": "7.20250110.00.00"}
+
+
+def _tile_item(t: dict) -> dict | None:
+    """One TVHTML5 tile as an item in the usual shape; None when it isn't a
+    plain playable video."""
+    vid = ((t.get("onSelectCommand") or {}).get("watchEndpoint") or {}).get("videoId")
+    meta = ((t.get("metadata") or {}).get("tileMetadataRenderer") or {})
+    title = ((meta.get("title") or {}).get("simpleText") or "").strip()
+    if not vid or not title:
+        return None
+    item: dict = {"ref": f"yt:{vid}", "title": title, "live": False,
+                  "poster": f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg",
+                  "html_url": f"https://www.youtube.com/watch?v={vid}"}
+    header = ((t.get("header") or {}).get("tileHeaderRenderer") or {})
+    for th in header.get("thumbnails") or []:
+        if th.get("url"):
+            item["poster"] = th["url"]
+            break
+    for ov in header.get("thumbnailOverlays") or []:
+        if ot := ov.get("thumbnailOverlayTimeStatusRenderer"):
+            txt = ((ot.get("text") or {}).get("simpleText") or "").strip()
+            if txt.upper() == "LIVE":
+                item["live"] = True
+            elif ":" in txt:
+                parts = txt.split(":")
+                try:
+                    secs = int(parts[-1]) + int(parts[-2]) * 60
+                    if len(parts) == 3:
+                        secs += int(parts[0]) * 3600
+                    item["duration_ms"] = secs * 1000
+                except ValueError:
+                    pass
+    lines = meta.get("lines") or []
+    if lines:
+        items = ((lines[0].get("lineRenderer") or {}).get("items") or [])
+        text = ((items[0].get("lineItemRenderer") or {}).get("text")
+                if items else {}) or {}
+        chan = "".join(r.get("text", "") for r in text.get("runs") or []) \
+            or text.get("simpleText") or ""
+        if chan:
+            item["channel"] = chan
+    return item
+
+
+def _innertube_tiles(payload) -> list[dict]:
+    """Every playable tile in a browse payload, in the order they appear
+    (the TV payloads nest shelves and sections in ways that shift between
+    versions: walk for the shape, don't chase the path)."""
+    out: list[dict] = []
+    seen: set[str] = set()
+
+    def walk(o):
+        if isinstance(o, dict):
+            if t := o.get("tileRenderer"):
+                it = _tile_item(t)
+                if it and it["ref"] not in seen:
+                    seen.add(it["ref"])
+                    out.append(it)
+            for v in o.values():
+                walk(v)
+        elif isinstance(o, list):
+            for v in o:
+                walk(v)
+
+    walk(payload)
+    return out
+
+
+async def _innertube_browse(browse_id: str) -> list[dict]:
+    """One TV-client browse as flat items (5-min cache), authenticated with
+    the device-flow token. Quiet empty when there's no session or Google
+    says no — a dead feed contributes nothing, never an exception."""
+    at = await _access_token()
+    if not at:
+        return []
+
+    async def fetch():
+        r = await _http().post(
+            _INNERTUBE_BROWSE,
+            json={"context": {"client": _TV_CLIENT}, "browseId": browse_id},
+            headers={"Authorization": f"Bearer {at}",
+                     "X-Youtube-Client-Name": "7",
+                     "X-Youtube-Client-Version": _TV_CLIENT["clientVersion"],
+                     "User-Agent": UA})
+        if r.status_code != 200:
+            log.warning("va-yt: innertube %s → HTTP %d", browse_id, r.status_code)
+            return []
+        return _innertube_tiles(r.json())
+
+    try:
+        return await _cached(f"itube:{browse_id}", TTL_FEED, fetch)
+    except Exception as e:  # noqa: BLE001
+        log.warning("va-yt: innertube %s failed: %s", browse_id, e)
+        return []
+
+
 class _AccountFeedProvider:
     """One personal YouTube section. Without a session the grid answers with
     a single honest row pointing at the login button and search stays quiet
-    (a logged-out house shouldn't meet the same row on every query)."""
+    (a logged-out house shouldn't meet the same row on every query).
 
-    # the rows carry plain yt: refs and resolve() plays them: the declaration
+    With a session the feed rides innertube (the token path) when the TV
+    client knows the browseId, and yt-dlp's tab page (the cookie path)
+    otherwise or when innertube comes back dry."""
+
+    # every ref here is a plain yt: and resolve() plays it: the declaration
     # is what lets the core hand external yt: refs (a TMDB trailer) to this
     # plugin by declaration alone (docs/plugins.md, ref_prefixes).
     ref_prefixes = ["yt:"]
+    browse_id = ""    # innertube TV browseId, when the TV client has one
+    feed_url = ""     # yt-dlp tab page (needs the cookiefile)
 
     async def search(self, query: str, limit: int) -> list[dict]:
         if not _logged_in():
@@ -1131,6 +1258,11 @@ class _AccountFeedProvider:
             return [_login_item(self.title)]
         return _filter_words(await self._items(), query)[offset:offset + limit]
 
+    async def _items(self):
+        if self.browse_id and (items := await _innertube_browse(self.browse_id)):
+            return items
+        return await _feed_items(self.feed_url) if self.feed_url else []
+
     async def resolve(self, ref: str) -> dict:
         # the rows carry plain yt: refs: the same resolver plays them
         return await resolve_ref(ref)
@@ -1141,9 +1273,8 @@ class YoutubeSubsProvider(_AccountFeedProvider):
     feed — playable rows; the channel list itself is feed/channels)."""
     id = "youtube_subs"
     title = "YouTube · Suscritos"
-
-    async def _items(self):
-        return await _feed_items("https://www.youtube.com/feed/subscriptions")
+    browse_id = "FEsubscriptions"
+    feed_url = "https://www.youtube.com/feed/subscriptions"
 
 
 class YoutubeMineProvider(_AccountFeedProvider):
@@ -1161,9 +1292,8 @@ class YoutubeMineProvider(_AccountFeedProvider):
 class YoutubeWatchLaterProvider(_AccountFeedProvider):
     id = "youtube_wlater"
     title = "YouTube · Ver más tarde"
-
-    async def _items(self):
-        return await _feed_items("https://www.youtube.com/feed/watch_later")
+    browse_id = "VLWL"
+    feed_url = "https://www.youtube.com/feed/watch_later"
 
 
 class YoutubeHistoryProvider(_AccountFeedProvider):
@@ -1171,18 +1301,16 @@ class YoutubeHistoryProvider(_AccountFeedProvider):
     «in progress» (a-medias): the history feed, newest first."""
     id = "youtube_history"
     title = "YouTube · Historial"
-
-    async def _items(self):
-        return await _feed_items("https://www.youtube.com/feed/history")
+    browse_id = "FEhistory"
+    feed_url = "https://www.youtube.com/feed/history"
 
 
 class YoutubeRecommendedProvider(_AccountFeedProvider):
-    """The account's recommended feed — what the logged-in home page shows."""
+    """The account's recommended feed — what the logged-in home page shows.
+    No TV browseId for it (the TV home is not a browse): cookie path only."""
     id = "youtube_recs"
     title = "YouTube · Recomendados"
-
-    async def _items(self):
-        return await _feed_items("https://www.youtube.com/feed/recommended")
+    feed_url = "https://www.youtube.com/feed/recommended"
 
 
 # One instance each: register() hands them to the core as sources, and the
@@ -1661,11 +1789,14 @@ async def login_finish():
 @router.post("/login")
 async def login_generic():
     """The core's generic <router>/login convention. YouTube's login is not
-    one click: start the flow and answer 425 with the code in the message,
-    so even the generic UI shows what the user must type."""
+    one click: start a FRESH flow and answer 425 with the code in the
+    message, so even the generic UI shows what the user must type. Fresh,
+    always: whoever clicks «Iniciar sesión» again after a dead attempt faces
+    a code Google has already burned (typed and approved, or abandoned) —
+    re-offering it is the «código usado» dead end the owner walked into."""
     if _logged_in():
         return {"user": _session_user()}
-    pub = await _oauth_start()
+    pub = await _oauth_start(fresh=True)
     raise HTTPException(425, f"Teclea el código {pub['code']} en {pub['url']} "
                              "para completar el inicio de sesión")
 
@@ -1683,6 +1814,15 @@ async def logout():
 
 @router.get("/status")
 async def status():
+    # The generic convention (POST /login once + GET /status polling) is all
+    # some screens ever call — so this poll is what must drive the device flow
+    # to completion. Without it an approved code sits unexchanged until it
+    # expires: Google said «continue on the television», nobody ever asked
+    # Google for the token, and the settings stayed «Iniciar sesión» forever
+    # (the owner's first real login, 2026-12-16). The flow's own interval is
+    # respected inside _oauth_poll, so polling status hard stays polite.
+    if _login_flow:
+        await _oauth_poll()
     try:
         import yt_dlp
         ytdlp = yt_dlp.version.__version__
