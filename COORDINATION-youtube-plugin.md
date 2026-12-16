@@ -140,3 +140,73 @@ el plugin, doctrina del owner).
   cabe en ningún reproductor. Tras una sesión de pruebas, **dejad el IP en
   paz 30+ min antes de verificar nada**; y no verifiquéis «a golpe de curl»
   contra googlevideo: cada prueba come la cuota del visionado real.
+
+## 0.4.x — VOD pasa a HLS-first (dato de campo del owner, 2026-12-15 noche)
+
+El pacing del mp4 cosido no era la mitad buena del arreglo: **el patrón
+progresivo-por-Range es lo que Google corta** (~3-4 MB acumulados por URL,
+también en el visor web del owner). El extractor reparte el master HLS del
+cliente web — segmentos cortos en los chunk hosts, la forma que una pestaña
+de navegador usa de verdad — y el relay propio (`/api/x-yt/hls/…`, el mismo
+del live) lo sirve filtrado a avc1. El mp4 cosido queda de fallback para
+vídeos sin HLS. Consecuencias verificadas esta noche:
+
+- **El seg del relay lleva extensión de origen** (`seg.ts`, CMAF `.php`
+  viaja como `.m4s`): el ffmpeg del remux mp4 del core rechaza segmentos
+  sin extensión (`allowed_segment_extensions`) y el Show se congelaba. El
+  Panel y hls.js toleraban el `.bin`, pero todos rectos con la convención
+  del core (`_plugin_seg_url`).
+- **El cubo es POR IP y para el total de streams**: dos reproducciones
+  simultáneas desde la caja se canibalizan — el owner vio Panel+Despacho
+  petar a ~3'52'' con dos variantes 1080p60 (7.5 Mbps cada una). Un
+  navegador ABRía hacia abajo; los aparatos tontos cogen la primera
+  variante del master, así que `_filter_master_avc1` recorta a ≤720p
+  cuando las hay (codec > tamaño: sin avc1 ≤720p pasa el master entero).
+- **Fail-fast**: el primer chunk del relay cosido solo admite un rebote
+  (~6 s); si no, 502 con mensaje honesto. Congelar el aparato en 00:00
+  comiéndose 40 s de backoffs es peor que un error claro (regla del owner).
+- **Verificación**: con dos destinos a la vez (la gauntlet v2: Despacho+
+  Panel y Web+Panel, 5 min por celda). Si dos streams HLS ≤720p no
+  conviven, la respuesta honesta es «un YouTube a la vez» con guarda y
+  error amable — documentado, no un pete cruzado.
+- **Web por SPA**: el botón Play on → Web de la ficha está roto en el core
+  (POST 200 con browser:true y el `<video>` no monta; repro en el INBOX
+  del core). La gauntlet ejercita hls.js sobre la URL del relay — el
+  mismo mecanismo del SPA — hasta que el agente del core lo cierre.
+
+## Reordenación del owner (2026-12-16)
+- **APARCADO con ficha** (no fix ahora): seek en el relay; subtítulos (roto:
+  reinician el vídeo desde el principio al cambiarlos). Anotados como v2.
+- **PRIORIDAD ÚNICA**: que un vídeo de YouTube SE VEA en los Echo Show
+  (Despacho 192.168.1.104; luego Cocina). El Panel ya va; el Echo hiela en
+  00:00 — encontrar por qué el relay sirve al Panel y al Echo no (UA, Range,
+  HEAD probe, primer chunk) y arreglarlo.
+- **REGLA DURADERA**: el relay NUNCA sirve YouTube a más de un dispositivo a la
+  vez — serializar con cola corta o rechazo claro («ya hay otro YouTube
+  sonando»), nunca dos streams Google simultáneos desde el servidor.
+- **VERIFICACIÓN**: solo un aparato por prueba, capturas de pantalla del Echo
+  como única evidencia (2 fotogramas >60 s aparte que muestren avance), nada
+  de rondas repetidas de lo ya aprobado.
+
+### Root-cause del congelado del Echo (16-dic, verificado con capturas)
+
+**El reproductor del Show (ffmpeg del daemon techo5) se hiela en el frame 1 con
+el fMP4 fragmentado (`empty_moov+default_base_moof`) que escupe el horno del
+core (`serve_plugin_mp4`); con MPEG-TS del mismo origen reproduce de verdad.**
+A/B estático vía `esphome.despacho_play_video` (el daemon traga URLs directas):
+fMP4 con las flags del horno → tres capturas idénticas (md5 `257629a4f4`, la
+misma firma que el congelado del horno); `-c copy -f mpegts` del mismo source
+→ dos fotogramas distintos 40 s aparte (`ts-t1/t2.png`) — primera vez que un
+YouTube se ve en el Despacho. RTVE nunca tuvo el problema porque su horno
+(darrvod) saca `-f mpegts`. Consecuencias:
+
+- **Arreglo en carril del core**: `serve_plugin_mp4` → `-f mpegts` (mime
+  `video/mp2t`), fuera `-bsf:a aac_adtstoasc` (solo mp4) y los flags
+  `frag_*`/`movflags`. Receta enviada al agente del core (INBOX core 08:58).
+- **va-yt 0.4.4**: master ordenado de menor a mayor bitrate — el horno mapea
+  `0:v:0` y la CPU del Show solo digiere variants bajos (240p verificado;
+  rawvideo 720p es imposible en un Echo Show 5). Los listos (hls.js, Panel)
+  ABRan solos y el orden les da igual.
+- El `rwnd_limited 99.5%` que marcaba `ss -ti` con el Show helado NO era falta
+  de ancho: era el player atascado sin leer el socket (el relay fluía a
+  velocidad real). No fiarse de esa métrica como síntoma de cubo.
