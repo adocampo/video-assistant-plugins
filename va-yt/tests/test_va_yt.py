@@ -862,10 +862,10 @@ https://m/v360.m3u8
 """
 
 
-def test_filter_master_avc1_keeps_h264_best_first():
+def test_filter_master_avc1_keeps_h264_lowest_first():
     out = va._filter_master_avc1(MASTER_TEXT)
     assert "vp09" not in out
-    assert out.index("v720") < out.index("v360")      # best bandwidth first
+    assert out.index("v360") < out.index("v720")      # dumb-safe first
     assert 'TYPE=AUDIO' in out                        # the renditions stay
 
 
@@ -876,7 +876,9 @@ def test_filter_master_avc1_without_h264_hands_it_whole():
 
 def test_filter_master_avc1_sizes_down_to_browser_bandwidth():
     """Two 1080p60 streams cannibalize the per-IP bucket (owner, 2026-12-15):
-    dumb devices take the first variant they see, so it must be ≤720p."""
+    the oven maps the master's first variant, so it must be ≤720p — and the
+    dumb devices read a trickle (the Show: ~30 KB/s, 2026-12-16), so the
+    first variant is the lowest one they can actually swallow."""
     text = ('#EXTM3U\n'
             '#EXT-X-STREAM-INF:BANDWIDTH=7500000,CODECS="avc1.64002A",'
             'RESOLUTION=1920x1080\nhttps://m/v1080.m3u8\n'
@@ -886,7 +888,7 @@ def test_filter_master_avc1_sizes_down_to_browser_bandwidth():
             'RESOLUTION=640x360\nhttps://m/v360.m3u8\n')
     out = va._filter_master_avc1(text)
     assert "v1080" not in out
-    assert out.index("v720") < out.index("v360")
+    assert out.index("v360") < out.index("v720")      # lowest first
     # a master whose only h264 is 1080p still goes through (codec > size)
     big = text.replace("v720.m3u8", "v720x.m3u8").replace("1280x720", "1920x1080") \
               .replace("v360.m3u8", "v360x.m3u8").replace("640x360", "1920x1080")

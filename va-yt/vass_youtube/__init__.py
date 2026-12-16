@@ -84,7 +84,7 @@ from urllib.parse import quote, urljoin, urlparse
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 
-__version__ = "0.4.3"
+__version__ = "0.4.4"
 
 log = logging.getLogger("va.yt")
 
@@ -360,7 +360,8 @@ def _vod_master(info: dict) -> str | None:
 def _filter_master_avc1(text: str) -> str:
     """VOD masters carry every codec YouTube knows (AV1, VP9, h264…). The
     dumb devices and the core's remux want h264 (avc1) for sure: keep those
-    variants, best bandwidth first, and every other line as it comes. A
+    variants, lowest bandwidth first (see the sort below), and every
+    other line as it comes. A
     master without a single avc1 variant goes through whole — better a
     codec gamble than nothing."""
     head, pairs, cur = [], [], None
@@ -391,7 +392,14 @@ def _filter_master_avc1(text: str) -> str:
     # first variant they see — so the first one they see is browser-sized:
     # 720p and below when the master has any.
     keep = [p for p in avc1 if fits(p)] or avc1
-    keep.sort(key=bw, reverse=True)
+    # Lowest bitrate first. The core's oven (the mp4 remux that feeds dumb
+    # devices like the Echo Show) maps the master's FIRST variant, and the
+    # Show reads a remux at a trickle — measured 2026-12-16: ~30 KB/s, and
+    # it froze at frame one of a 720p stream while the pipe ran at full
+    # speed. A smart player (hls.js, the Panel's portal) ABRs on its own
+    # and does not care about the order; the dumb ones take what they see
+    # first, so what they see first must be something they can swallow.
+    keep.sort(key=bw)
     return "\n".join(head + [ln for p in keep for ln in p]) + "\n"
 
 
