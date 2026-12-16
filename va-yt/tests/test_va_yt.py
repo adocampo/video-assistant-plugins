@@ -1287,3 +1287,57 @@ async def test_feed_failure_contributes_nothing(monkeypatch):
         raise RuntimeError("google says no")
     monkeypatch.setattr(va, "_extract", boom)
     assert await va.YoutubeSubsProvider().browse(None, 20) == []
+
+
+# ---- quality: the master's entry point per device --------------------------------------
+
+LADDER = ('#EXTM3U\n'
+          '#EXT-X-STREAM-INF:BANDWIDTH=350000,RESOLUTION=426x240,CODECS="avc1.4d400d"\n'
+          'https://m/v240.m3u8\n'
+          '#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=854x480,CODECS="avc1.4d401f"\n'
+          'https://m/v480.m3u8\n'
+          '#EXT-X-STREAM-INF:BANDWIDTH=3000000,RESOLUTION=1280x720,CODECS="avc1.4d4020"\n'
+          'https://m/v720.m3u8\n')
+
+
+def test_filter_master_floor_lifts_the_entry_point():
+    """?q=480: the oven maps the FIRST variant, so the first must be the
+    lowest that clears the floor; the rest of the ladder stays (an ABR
+    player may still ride it down)."""
+    out = va._filter_master_avc1(LADDER, floor=480)
+    assert out.index("v480") < out.index("v720") < out.index("v240")
+
+
+def test_filter_master_floor_zero_keeps_the_show5_order():
+    out = va._filter_master_avc1(LADDER, floor=0)
+    assert out.index("v240") < out.index("v480") < out.index("v720")
+
+
+def test_filter_master_floor_above_the_ladder_changes_nothing():
+    """A floor nothing clears must not reorder anything: the safe order
+    survives (better 240p than a variant the device can't decode)."""
+    out = va._filter_master_avc1(LADDER, floor=1080)
+    assert out.index("v240") < out.index("v480") < out.index("v720")
+
+
+async def test_hls_master_q_lifts_the_first_variant(monkeypatch):
+    """The relay knows the oven maps 0:v:0; ?q= is how the core (who knows
+    the device) asks for a higher entry point. The STREAM-INF lines keep
+    their order through the rewrite (the URIs become relay seg URLs)."""
+    monkeypatch.setenv("VASS_PUBLIC_URL", "http://srv:8099")
+    res = va._own_master_url("v1", "https://m/master.m3u8", vod=True)
+    tok = res["url"].split("/hls/v1/")[1].split("/")[0]
+
+    class MasterClient(FakeClient):
+        async def get(self, url, headers=None):
+            up = FakeUp(200, {"content-type": "application/vnd.apple.mpegurl"},
+                        text=LADDER)
+            up.url = url          # httpx echoes the final URL; the rewrite needs it
+            return up
+    monkeypatch.setattr(va, "_http", lambda: MasterClient())
+
+    out = (await va.hls_master("v1", tok, q=480)).body.decode()
+    assert out.index("BANDWIDTH=900000") < out.index("BANDWIDTH=3000000") \
+        < out.index("BANDWIDTH=350000")
+    out0 = (await va.hls_master("v1", tok)).body.decode()
+    assert out0.index("BANDWIDTH=350000") < out0.index("BANDWIDTH=900000")

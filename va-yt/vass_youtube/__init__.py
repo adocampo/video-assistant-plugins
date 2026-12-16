@@ -692,7 +692,7 @@ def _vod_master(info: dict) -> str | None:
     return None
 
 
-def _filter_master_avc1(text: str) -> str:
+def _filter_master_avc1(text: str, floor: int = 0) -> str:
     """VOD masters carry every codec YouTube knows (AV1, VP9, h264…). The
     dumb devices and the core's remux want h264 (avc1) for sure: keep those
     variants, lowest bandwidth first (see the sort below), and every
@@ -721,6 +721,10 @@ def _filter_master_avc1(text: str) -> str:
     def fits(p):
         m = re.search(r"RESOLUTION=(\d+)x(\d+)", p[0])
         return not m or int(m.group(2)) <= 720
+
+    def height(p):
+        m = re.search(r"RESOLUTION=(\d+)x(\d+)", p[0])
+        return int(m.group(2)) if m else 0
     # Google's bucket is per-IP: two 1080p60 variants (7.5 Mbps each)
     # cannibalize each other and die at ~4 min (owner's field data,
     # 2026-12-15). A browser ABRs down on its own; dumb devices take the
@@ -734,7 +738,12 @@ def _filter_master_avc1(text: str) -> str:
     # the Panel's portal) ABRs on its own and does not care about the
     # order; the dumb ones take what they see first, so what they see
     # first must be something they can actually decode.
-    keep.sort(key=bw)
+    # ``floor`` (the master URL's ?q=) lifts the entry point: the first
+    # variant becomes the lowest one that clears the floor — for devices
+    # with decoding headroom (Show 8, anything going through the oven that
+    # is not the Show 5). The rest keeps ascending order so an ABR player
+    # still sees the whole ladder; a floor nothing clears changes nothing.
+    keep.sort(key=lambda p: (0 if height(p) >= floor else 1, bw(p)))
     return "\n".join(head + [ln for p in keep for ln in p]) + "\n"
 
 
@@ -1290,7 +1299,14 @@ def _session(vid: str, tok: str) -> dict:
 
 
 @router.get("/hls/{vid}/{tok}/master.m3u8")
-async def hls_master(vid: str, tok: str):
+async def hls_master(vid: str, tok: str, q: int = 0):
+    """``?q=<height>`` lifts the entry point of the ladder for devices with
+    decoding headroom: the core's oven maps the master's FIRST variant, so
+    with q the first variant is the lowest one at or above that height (see
+    _filter_master_avc1). No q keeps the Show-5-safe order — lowest first —
+    which is also what ABR players (web, Panel) get: they ignore the order.
+    The core knows which device it is serving; the plugin can't tell the
+    Show 5 from the Show 8 (both arrive as the oven's ffmpeg)."""
     ent = _session(vid, tok)
     ent["last"] = time.monotonic()
     try:
@@ -1298,7 +1314,8 @@ async def hls_master(vid: str, tok: str):
         r.raise_for_status()
     except Exception:  # noqa: BLE001
         raise HTTPException(502, "the live master did not answer")
-    text = _filter_master_avc1(r.text) if ent.get("vod") else r.text
+    text = (_filter_master_avc1(r.text, floor=max(0, min(q, 720)))
+            if ent.get("vod") else r.text)
     return Response(_rewrite_hls(text, vid, tok, str(r.url)),
                     media_type="application/vnd.apple.mpegurl",
                     headers={"Cache-Control": "no-cache"})
