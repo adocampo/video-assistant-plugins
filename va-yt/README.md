@@ -9,10 +9,36 @@ which is the package's only extraction dependency.
 |---|---|
 | `youtube` | any video: search (`ytsearch`), refs `yt:<video_id>` |
 | `youtube_live` | the **currently live** streams of the channels you add (24/7 radios, event channels) — they show up in the TV view as «YouTube · Live» |
+| `youtube_subs` | recent videos from the channels your account follows (login required) |
+| `youtube_mine` | your own uploads (login required) |
+| `youtube_wlater` | your watch-later (login required) |
+| `youtube_history` | your history — what YouTube gets closest to «in progress» (login required) |
+| `youtube_recs` | your recommended feed (login required) |
 
 The ref `yt:<video_id>` is the plugin's stable interface with the rest of the
 house: when the core grows its «watch trailer» button on detail cards, it
 resolves the TMDB trailer key as `yt:<key>` through this same provider.
+
+## Login (optional, TV-code style)
+
+The personal providers need a signed-in session, and the plugin gets one
+without ever seeing your password: the **OAuth device flow**, the same one a
+television runs.
+
+1. `POST /api/x-yt/login/start` → `{url, code}` — the core shows the code.
+2. You open that URL (youtube.com/activate works too) on any other screen and
+   type it.
+3. `GET /api/x-yt/login/status` (or `POST /login/finish` to poll now) flips to
+   `authorized` when Google confirms; the plugin then trades the token for
+   the account's **web cookies** and stores them as a `cookiefile` for
+   yt-dlp — extraction behaves exactly like a signed-in browser tab.
+
+`POST /api/x-yt/logout` clears the session. `GET /api/x-yt/status` carries
+`logged`/`user`/`login_error` for the core's source card. Without a session
+each section grid shows one honest row pointing at the login button instead
+of pretending to be empty. The OAuth client is the public one from YouTube's
+own TV app (nothing to register); if Google ever kills the cookie exchange
+the token is kept and the feeds ride the Authorization header instead.
 
 ## Configuration
 
@@ -78,17 +104,20 @@ form on the plugin card):
   progressive formats for some videos, the resolver retries with the
   `android_vr` client. Live is the exception: its HLS master goes up to
   1080p with audio.
-* Personal/domestic use: no accounts, no downloads, no DRM, no uploads.
-* Age-restricted videos may fail without a logged-in account; that is
-  YouTube's, not the plugin's.
+* Personal/domestic use: the optional login is read-only on your own feeds
+  (subscriptions, uploads, watch-later, history, recommended) — no downloads,
+  no DRM, no uploads, nothing is ever written to your account.
+* Age-restricted videos may fail without a logged-in account; with the TV-code
+  login they start working — that is YouTube's, not the plugin's.
 
 ## Own endpoints (`/api/x-yt`)
 
 | Route | What it returns |
 |---|---|
-| `GET /status` | plugin + yt-dlp versions, config summary, lives right now |
+| `GET /status` | plugin + yt-dlp versions, config summary, lives right now, `logged`/`user`/`login_error` |
+| `POST /login/start` · `GET /login/status` · `POST /login/finish` · `POST /logout` | the TV-code login flow (see above); `POST /login` is the core's generic convention and answers 425 with the code in the message |
 | `GET /channels` | the live items the TV grid gets (5-min cache) |
-| `GET /hls/{vid}/{tok}/master.m3u8` + `/seg` | the live relay (only Google's video hosts; the token is minted by `resolve`) |
+| `GET /hls/{vid}/{tok}/master.m3u8` + `/seg` | the live relay (only Google's video hosts; the token is minted by `resolve`). `?q=<height>` on a VOD master lifts the entry point of the ladder: the first variant becomes the lowest one at or above that height — the core's oven maps the master's first variant, so `q` is how a device with decoding headroom (Show 8) asks for more than the Show-5-safe 240p floor |
 | `GET /vod/{vid}/{tok}/media.{ext}` | the VOD relay: re-proxies the googlevideo file with the Range normalized (open-ended → bounded) and the UA/Referer applied; `?start=N` answers the cut version (TS, copy) for devices that can't jump |
 | `GET /vod/{vid}/{tok}/subs/N.vtt` | one subtitle track as WebVTT, re-proxied (the timedtext origin needs the same headers as the media) |
 

@@ -210,3 +210,69 @@ YouTube se ve en el Despacho. RTVE nunca tuvo el problema porque su horno
 - El `rwnd_limited 99.5%` que marcaba `ss -ti` con el Show helado NO era falta
   de ancho: era el player atascado sin leer el socket (el relay fluía a
   velocidad real). No fiarse de esa métrica como síntoma de cubo.
+
+## 0.5.x (2026-12-16 tarde): login por código de TV, secciones, calidad y búsqueda
+
+Lote pedido por el orquestador. pytest 76/76, todo offline (yt-dlp mockeado
+en la única costura). **Nada verificado en aparatos** (el owner los tiene
+ocupados) y **el login real lo cierra el owner una vez**: el flujo hasta el
+código está verificado vivo contra Google, el último tramo (alguien teclea →
+cookies) necesita la mano del dueño.
+
+### Login (0.5.0) — OAuth device flow → cookiefile
+- La cadena «El plugin no implementa el inicio de sesión» **no está en el
+  repo del core** (buscada en árbol, bundle y git log): lo que hay es la
+  convención genérica `POST <router>/login` + `GET <router>/status`
+  (`SourcesHubView.vue`). va-yt 0.5.0 habla esa convención Y la específica
+  de dispositivo: `POST /api/x-yt/login/start` → `{url, code, interval,
+  expires_in}` (el core pinta el código), `GET /login/status` sondea
+  respetando el intervalo de Google, `POST /login/finish` fuerza un sondeo.
+  El `POST /login` genérico responde **425 con el código en el mensaje** (no
+  se puede esperar a un humano en una llamada) y `/status` ya lleva
+  `logged/user/login_error/login`.
+- Verificado vivo 16-dic: `POST youtube.com/o/oauth2/device/code` con el
+  cliente público de la app TV de YouTube (id `861556708454-d6dlm…`, el
+  mismo que yt-dlp llevó hasta quitar OAuth en 2025) responde código de
+  11 chars (`FFS-PKB-ZQDC`, formato XXX-XXX-XXXX — **no 8 dígitos**: el core
+  debe pintar la cadena tal cual) y `verification_url`
+  `https://www.google.com/device` (youtube.com/activate también vale); el
+  endpoint del token dice `authorization_pending` mientras nadie teclea.
+- El token se cambia por **cookies web** (`youtube.com/oauth?action=get_cookies`)
+  → Netscape cookiefile en la config del plugin → viaja en cada extracción
+  (las secciones ven lo que ve una pestaña logada). **El extremo
+  get_cookies no se ha podido verificar sin un login completado** (404 sin
+  token, y nadie puede teclear el código por mí): si al owner le falla, el
+  plugin guarda el token igualmente (modo Authorization degradado) y lo dice
+  en el log — primera prueba real lo aclarará. `refresh_token` remintea las
+  cookies cada 6 días.
+- Cookies en la KV de config del plugin: solo legible por admin (igual que
+  las credenciales de va-tve). `POST /logout` las borra.
+
+### Secciones (proveedores nuevos, login mediante)
+- `youtube_subs` (vídeos recientes de los canales suscritos — no la lista de
+  canales; `feed/channels` existe si el core prefiere filas de canal),
+  `youtube_mine` (subidas propias; el canal UC se descubre desde la página
+  de cuenta y se cachea), `youtube_wlater`, `youtube_history` (lo más
+  «a-medias» que YouTube tiene), `youtube_recs`. Todos flat + caché 5 min
+  con el cookiefile; sin sesión el browse devuelve **una fila `yt:login`**
+  con la pista (resolverla dice dónde está el botón) y el search calla; un
+  feed roto aporta `[]`, nunca excepción (circuit breaker del core).
+- Contrato de secciones propuesto al INBOX del core (en `docs/plugins.md` no
+  había nada de secciones al mirar).
+
+### Calidad
+- El master HLS del relay acepta `?q=<alto>`: el primer variant pasa a ser
+  el más bajo que cumple el suelo (el horno mapea `0:v:0` y no mira atrás).
+  Sin `q`, orden ascendente intacto (240p Show 5; los ABR suben solos). El
+  relay NO puede distinguir Show 5 de Show 8 (ambos son el ffmpeg del horno
+  por UA) → **propuesta al core: que añada `q` a la URL del master según el
+  destino** (Show 5 sin q, Show 8 q=480, y el selector de resolución de la
+  ficha viaja en la misma q). Tope ≤720p intacto (cubo por IP).
+
+### Búsqueda
+- «Solo 6 resultados» **no es del extractor**: ytsearch30 da 30 en 1,5 s
+  verificado vivo con «Miguel Charisteas». El corte es del backend web:
+  `SearchView.vue` pide `limit=8` (línea del runPlugins) y la paleta 6.
+  Plugin: la clave de caché del search lleva ahora el tamaño de fetch (una
+  búsqueda corta no topea a la rejilla profunda) y browse pagina con tope
+  100. Subir el limit de la SPA es del core (en su INBOX).
