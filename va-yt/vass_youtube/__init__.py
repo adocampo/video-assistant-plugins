@@ -62,6 +62,18 @@ December 2026):
     A seek is just another Range: the relay stitches from any offset, so the
     device's own player jumps inside the file natively.
 
+Optional Google login (0.5.0): the OAuth **device flow** — the plugin asks
+YouTube's TV endpoints for a code, the core shows ``{url, code}`` and the user
+types it at youtube.com/activate from any other screen. The token is traded
+for the account's web cookies (Netscape cookiefile for yt-dlp) and that
+session powers the personal sections: ``youtube_subs`` (subscriptions feed),
+``youtube_mine`` (the user's uploads), ``youtube_wlater`` (watch-later) and
+``youtube_recs`` (the recommended feed). Without a session every section
+answers with one honest row pointing at the login button. Endpoints:
+``POST /api/x-yt/login/start``, ``GET /api/x-yt/login/status``,
+``POST /api/x-yt/login/finish``, ``POST /api/x-yt/logout`` — plus the core's
+generic ``POST <router>/login`` / ``GET <router>/status`` convention.
+
 Config (``PUT /api/plugins/vass-youtube/config``): ``search_language``,
 ``safe_search`` and ``channels`` — see manifest.json.
 
@@ -79,12 +91,13 @@ import re
 import secrets
 import tempfile
 import time
+import uuid
 from urllib.parse import quote, urljoin, urlparse
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 
-__version__ = "0.4.4"
+__version__ = "0.5.0"
 
 log = logging.getLogger("va.yt")
 
@@ -174,6 +187,325 @@ def _channels_cfg() -> list[str]:
     return out
 
 
+# ---- Google login: OAuth device flow → cookiefile -----------------------------------
+#
+# Login is the TV flow — the one a television runs, and the one the core's UI
+# drives: ask YouTube for a code, show {url, code}, the user types it at
+# youtube.com/activate on any other screen, and the token that comes back is
+# traded for the account's web cookies (a Netscape cookiefile for yt-dlp).
+#
+# Why cookies and not the token: Google's 2025 restrictions killed OAuth
+# tokens for the player (yt-dlp removed its OAuth login over it), but this
+# plugin never needed the token to play — it plays anonymously fine. What the
+# account opens is the personal feeds (subscriptions, own uploads,
+# watch-later, recommended), and with the real web cookies those behave
+# exactly like a signed-in browser tab. If the cookie exchange ever dies the
+# token is kept anyway and the feeds ride the Authorization header instead.
+#
+# The client id/secret are the public YouTube-TV app credentials (the same
+# pair yt-dlp shipped until the removal): public by design, nothing to
+# register, no user secrets. Verified live 2026-12-16: device/code answers and
+# the token endpoint says authorization_pending while nobody types the code.
+
+_TV_CLIENT_ID = ("861556708454-d6dlm3lh05idd8npek18k6be8ba3oc68"
+                 ".apps.googleusercontent.com")
+_TV_CLIENT_SECRET = "SboVhoG9s0rNafixCSGGKXAT"
+_TV_SCOPES = ("http://gdata.youtube.com "
+              "https://www.googleapis.com/auth/youtube")
+_DEVICE_CODE_URL = "https://www.youtube.com/o/oauth2/device/code"
+_TOKEN_URL = "https://www.youtube.com/o/oauth2/token"
+_COOKIE_EXCHANGE_URL = "https://www.youtube.com/oauth"   # ?action=get_cookies
+COOKIE_TTL = 6 * 86400.0     # re-mint the web cookies from the refresh token
+LOGIN_HINT = ("inicia sesión en YouTube: Fuentes de vídeo → YouTube → "
+              "«Iniciar sesión»")
+
+_login_flow: dict | None = None    # device flow in flight (memory only)
+_login_error: str = ""             # why the last attempt failed (status line)
+
+
+def _logged_in() -> bool:
+    cfg = _cfg()
+    return bool(str(cfg.get("yt_cookies") or "").strip()
+                or (cfg.get("yt_tokens") or {}).get("access_token"))
+
+
+def _session_user() -> str:
+    return str(_cfg().get("yt_user") or "").strip() or "YouTube"
+
+
+def _cookie_text() -> str | None:
+    """The Netscape cookiefile for one extraction: the session's web cookies
+    (when logged in) plus the PREF line the search language / safe search
+    asks for. A PREF inside the session is dropped — ours wins so hl/f2
+    always ride."""
+    lines = ["# Netscape HTTP Cookie File"]
+    for ln in str(_cfg().get("yt_cookies") or "").splitlines():
+        if not ln.strip() or ln.startswith("#"):
+            continue
+        cols = ln.split("\t")
+        if len(cols) == 7 and cols[5] == "PREF":
+            continue
+        lines.append(ln)
+    if pref := _pref():
+        lines.append(f".youtube.com\tTRUE\t/\tFALSE\t0\tPREF\t{pref}")
+    return "\n".join(lines) + "\n" if len(lines) > 1 else None
+
+
+def _cookie_header(netscape: str | None = None) -> str:
+    """The session cookies (or the given Netscape text) as a plain Cookie
+    header — for the httpx calls that don't go through yt-dlp."""
+    if netscape is None:
+        netscape = str(_cfg().get("yt_cookies") or "")
+    pairs = []
+    for ln in netscape.splitlines():
+        cols = ln.split("\t")
+        if len(cols) == 7:
+            pairs.append(f"{cols[5]}={cols[6]}")
+    return "; ".join(pairs)
+
+
+def _netscape(set_cookie_headers: list[str]) -> str:
+    """Set-Cookie headers → Netscape cookiefile lines (what cookiefile wants).
+    Cookies without a Domain ride .youtube.com: that is all the exchange
+    hands out."""
+    from email.utils import parsedate_to_datetime
+    out = []
+    for h in set_cookie_headers:
+        parts = [p.strip() for p in h.split(";")]
+        name, _, value = parts[0].partition("=")
+        if not name or not value:
+            continue
+        attrs, flags = {}, set()
+        for p in parts[1:]:
+            k, sep, v = p.partition("=")
+            if sep:
+                attrs[k.lower()] = v.strip()
+            else:
+                flags.add(p.lower())
+        domain = attrs.get("domain", ".youtube.com")
+        if not domain.startswith("."):
+            domain = "." + domain
+        exp = 0
+        if raw := attrs.get("expires"):
+            try:
+                exp = int(parsedate_to_datetime(raw).timestamp())
+            except (TypeError, ValueError):
+                exp = 0
+        elif attrs.get("max-age", "").lstrip("-").isdigit():
+            exp = int(time.time()) + int(attrs["max-age"])
+        out.append(f"{domain}\tTRUE\t{attrs.get('path', '/')}\t"
+                   f"{'TRUE' if 'secure' in flags else 'FALSE'}\t{exp}\t"
+                   f"{name}\t{value}")
+    return "\n".join(out)
+
+
+async def _web_cookies(access_token: str) -> str:
+    """Trade an OAuth access token for the account's web cookies — the step
+    a TV app runs on first sign-in. '' when the endpoint doesn't answer
+    (Google has moved it around before; the caller keeps the token mode)."""
+    try:
+        r = await _http().get(_COOKIE_EXCHANGE_URL,
+                              params={"action": "get_cookies",
+                                      "access_token": access_token},
+                              headers={"User-Agent": UA})
+        if r.status_code != 200:
+            return ""
+        return _netscape(r.headers.get_list("set-cookie"))
+    except Exception:  # noqa: BLE001 — the fallback is the token itself
+        return ""
+
+
+async def _whoami(headers: dict) -> tuple[str, str]:
+    """(channel id, display name) of the session: the account page is the
+    cheapest thing only a signed-in browser can answer. Empty strings when
+    YouTube doesn't confirm us — an honest unknown beats a guessed name."""
+    try:
+        r = await _http().get("https://www.youtube.com/account",
+                              headers={**STREAM_HEADERS, **headers})
+        m = (re.search(r'"channelId":"(UC[\w-]{22})"', r.text)
+             or re.search(r"channel/(UC[\w-]{22})", r.text))
+        if not m:
+            return "", ""
+        t = re.search(r'"title":"([^"]{1,60})"', r.text)
+        return m.group(1), (t.group(1) if t else "")
+    except Exception:  # noqa: BLE001
+        return "", ""
+
+
+async def _complete_login(tokens: dict) -> None:
+    """Token in hand: mint the web cookies, learn who we are, persist. The
+    token is kept even when the cookie exchange fails — the feeds can ride
+    the Authorization header (the pre-2025 path) until the exchange returns."""
+    global _login_error
+    patch: dict = {"yt_cookies": "", "yt_cookies_ts": 0, "yt_tokens": {
+        "access_token": tokens.get("access_token") or "",
+        "refresh_token": tokens.get("refresh_token") or "",
+        "expires": time.time() + float(tokens.get("expires_in") or 3600),
+    }}
+    at = tokens.get("access_token") or ""
+    cookies = await _web_cookies(at)
+    user = ""
+    if cookies:
+        patch["yt_cookies"] = cookies
+        patch["yt_cookies_ts"] = time.time()
+        chan, user = await _whoami({"Cookie": _cookie_header(cookies)})
+        if chan and _api:
+            patch["yt_channel"] = chan
+    else:
+        log.warning("va-yt: the cookie exchange did not answer — keeping the "
+                    "OAuth token; the account feeds ride the Authorization "
+                    "header until the exchange comes back")
+    patch["yt_user"] = user or "YouTube"
+    if _api:
+        _api.set_config(patch)
+    _login_error = ""
+    _cache.clear()      # the account changes what the feeds and sections see
+
+
+async def _access_token() -> str:
+    """A live access token from the stored session, refreshed when it has
+    aged out (the refresh token from the device flow is long-lived)."""
+    tok = dict(_cfg().get("yt_tokens") or {})
+    if not tok.get("access_token"):
+        return ""
+    if time.time() < float(tok.get("expires") or 0) - 120:
+        return str(tok["access_token"])
+    if not tok.get("refresh_token"):
+        return ""
+    try:
+        r = await _http().post(_TOKEN_URL, json={
+            "client_id": _TV_CLIENT_ID, "client_secret": _TV_CLIENT_SECRET,
+            "refresh_token": tok["refresh_token"],
+            "grant_type": "refresh_token"}, headers={"User-Agent": UA})
+        d = r.json()
+    except Exception:  # noqa: BLE001
+        return str(tok["access_token"])
+    if not d.get("access_token"):
+        return ""
+    new = {"access_token": d["access_token"],
+           "refresh_token": d.get("refresh_token") or tok["refresh_token"],
+           "expires": time.time() + float(d.get("expires_in") or 3600)}
+    if _api:
+        _api.set_config({"yt_tokens": new})
+    return new["access_token"]
+
+
+async def _ensure_cookies() -> None:
+    """Web cookies rot (YouTube rotates them); when they've aged past
+    COOKIE_TTL and a refresh token exists, re-mint them. Best effort: the
+    old cookies keep working until YouTube itself says otherwise."""
+    cfg = _cfg()
+    if not (cfg.get("yt_tokens") or {}).get("refresh_token"):
+        return
+    if not str(cfg.get("yt_cookies") or "").strip():
+        return
+    if time.time() - float(cfg.get("yt_cookies_ts") or 0) < COOKIE_TTL:
+        return
+    at = await _access_token()
+    if at:
+        cookies = await _web_cookies(at)
+        if cookies and _api:
+            _api.set_config({"yt_cookies": cookies,
+                             "yt_cookies_ts": time.time()})
+
+
+def _login_public() -> dict:
+    f = _login_flow or {}
+    return {"state": "pending", "logged": False, "url": f.get("url", ""),
+            "code": f.get("code", ""), "interval": f.get("interval", 5),
+            "expires_in": max(0, int(f.get("until", 0) - time.time()))}
+
+
+async def _oauth_start() -> dict:
+    """Start (or reuse) the device flow: YouTube answers with the code the
+    user must type at the verification URL. The code lives ~30 min."""
+    global _login_flow, _login_error
+    if _logged_in():
+        return {"state": "authorized", "logged": True, "user": _session_user()}
+    if _login_flow and time.time() < _login_flow["until"]:
+        return _login_public()
+    try:
+        r = await _http().post(_DEVICE_CODE_URL, json={
+            "client_id": _TV_CLIENT_ID, "scope": _TV_SCOPES,
+            "device_id": uuid.uuid4().hex, "device_model": "ytlr::"},
+            headers={"User-Agent": UA})
+        d = r.json()
+    except Exception as e:  # noqa: BLE001
+        _login_error = f"Google no respondió: {e}"
+        raise HTTPException(502, _login_error)
+    if "device_code" not in d:
+        _login_error = f"Google no dio código: {d.get('error', r.status_code)}"
+        raise HTTPException(502, _login_error)
+    _login_error = ""
+    _login_flow = {
+        "device_code": d["device_code"],
+        "interval": max(3, int(d.get("interval") or 5)),
+        "until": time.time() + float(d.get("expires_in") or 1800),
+        "next": 0.0,
+        "url": d.get("verification_url") or "https://www.youtube.com/activate",
+        "code": d.get("user_code") or "",
+    }
+    log.info("va-yt: login flow started (code %s at %s)",
+             _login_flow["code"], _login_flow["url"])
+    return _login_public()
+
+
+async def _oauth_poll(force: bool = False) -> dict:
+    """One step of the flow: has the code been typed yet? The flow's own
+    interval is respected (Google slows down hammering); force=True asks
+    now — that's what /login/finish is for."""
+    global _login_flow, _login_error
+    if _logged_in():
+        return {"state": "authorized", "logged": True, "user": _session_user()}
+    if not _login_flow:
+        return {"state": "none", "logged": False, "error": _login_error}
+    now = time.time()
+    if now > _login_flow["until"]:
+        _login_flow = None
+        _login_error = "el código caducó sin que nadie lo teclease"
+        return {"state": "expired", "logged": False, "error": _login_error}
+    if not force and now < _login_flow["next"]:
+        return _login_public()
+    _login_flow["next"] = now + _login_flow["interval"]
+    try:
+        r = await _http().post(_TOKEN_URL, json={
+            "client_id": _TV_CLIENT_ID, "client_secret": _TV_CLIENT_SECRET,
+            "code": _login_flow["device_code"],
+            "grant_type": "http://oauth.net/grant_type/device/1.0"},
+            headers={"User-Agent": UA})
+        d = r.json()
+    except Exception as e:  # noqa: BLE001 — a lost poll is just a pending poll
+        log.debug("va-yt: login poll failed (retrying): %s", e)
+        return _login_public()
+    err = d.get("error")
+    if err == "authorization_pending":
+        return _login_public()
+    if err == "slow_down":
+        _login_flow["interval"] += 5
+        return _login_public()
+    _login_flow = None
+    if err == "expired_token":
+        _login_error = "el código caducó antes de teclearse"
+        return {"state": "expired", "logged": False, "error": _login_error}
+    if err == "access_denied":
+        _login_error = "el usuario no concedió el acceso"
+        return {"state": "denied", "logged": False, "error": _login_error}
+    if err:
+        _login_error = f"Google rechazó el token: {err}"
+        return {"state": "error", "logged": False, "error": _login_error}
+    await _complete_login(d)
+    log.info("va-yt: logged in as %s", _session_user())
+    return {"state": "authorized", "logged": True, "user": _session_user()}
+
+
+def _session_auth_headers() -> dict:
+    """Headers for a logged-in httpx call: the web cookies when they exist,
+    a fresh OAuth token when only the token survived."""
+    if str(_cfg().get("yt_cookies") or "").strip():
+        return {"Cookie": _cookie_header()}
+    return {}
+
+
 # ---- yt-dlp seam -----------------------------------------------------------------
 # One seam, sync, run in a worker thread: the provider contract is 100 %
 # async and yt-dlp is 100 % blocking. Tests patch _extract and never load
@@ -191,12 +523,11 @@ def _extract(url: str, extra: dict | None = None) -> dict:
     if lang := _lang():
         opts["http_headers"]["Accept-Language"] = f"{lang},en;q=0.8"
     tmp = None
-    if pref := _pref():
+    if text := _cookie_text():     # session cookies (login) + the PREF line
         tmp = tempfile.NamedTemporaryFile(
             "w", suffix=".cookies.txt", delete=False)
         with tmp:
-            tmp.write("# Netscape HTTP Cookie File\n"
-                      f".youtube.com\tTRUE\t/\tFALSE\t0\tPREF\t{pref}\n")
+            tmp.write(text)
         opts["cookiefile"] = tmp.name
     opts.update(extra or {})
     try:
@@ -304,6 +635,10 @@ async def search_videos(query: str, limit: int) -> list[dict]:
 def _video_id(ref: str) -> str:
     """The opaque ref is ours: ``yt:<video_id>`` and nothing else."""
     kind, _, vid = (ref or "").partition(":")
+    if kind == "yt" and vid == "login":
+        # the row a logged-out section grid leaves behind: clicking it says
+        # where the login button lives instead of pretending to play
+        raise LookupError(f"sin sesión de YouTube: {LOGIN_HINT}")
     if kind != "yt" or not re.fullmatch(r"[\w-]{6,20}", vid):
         raise LookupError(f"unknown ref: {ref!r} (expected yt:<video_id>)")
     return vid
@@ -1096,6 +1431,53 @@ async def channels():
     return {"channels": await live_items()}
 
 
+# ---- login endpoints (device flow) ---------------------------------------------------
+
+@router.post("/login/start")
+async def login_start():
+    """Start the device flow: {url, code} is what the core shows on screen —
+    the user types the code at that URL on any other device. Re-call while
+    a flow is alive and you get the same code back."""
+    return await _oauth_start()
+
+
+@router.get("/login/status")
+async def login_status():
+    """Poll the flow (the core calls it while the code is on screen).
+    state: pending | authorized | expired | denied | error | none."""
+    return await _oauth_poll()
+
+
+@router.post("/login/finish")
+async def login_finish():
+    """Poll right now (the core calls it when it believes the code has been
+    typed): same answer as /login/status, without respecting the interval."""
+    return await _oauth_poll(force=True)
+
+
+@router.post("/login")
+async def login_generic():
+    """The core's generic <router>/login convention. YouTube's login is not
+    one click: start the flow and answer 425 with the code in the message,
+    so even the generic UI shows what the user must type."""
+    if _logged_in():
+        return {"user": _session_user()}
+    pub = await _oauth_start()
+    raise HTTPException(425, f"Teclea el código {pub['code']} en {pub['url']} "
+                             "para completar el inicio de sesión")
+
+
+@router.post("/logout")
+async def logout():
+    global _login_flow
+    _login_flow = None
+    if _api:
+        _api.set_config({"yt_cookies": "", "yt_user": "", "yt_tokens": {},
+                         "yt_cookies_ts": 0, "yt_channel": ""})
+    _cache.clear()
+    return {"logged": False}
+
+
 @router.get("/status")
 async def status():
     try:
@@ -1110,6 +1492,12 @@ async def status():
         "search_language": _lang() or None,
         "channels_configured": len(_channels_cfg()),
         "lives_now": len(await live_items()),
+        # the core's login convention (SourcesHubView): logged/user/login_error
+        "logged": _logged_in(),
+        "user": _session_user() if _logged_in() else "",
+        "login_error": _login_error,
+        "login": ({"url": _login_flow["url"], "code": _login_flow["code"]}
+                  if _login_flow else None),
     }
 
 

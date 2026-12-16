@@ -46,6 +46,8 @@ def clean_state(monkeypatch):
     va._hls_sessions.clear()
     va._vod_sessions.clear()
     va._api = None
+    va._login_flow = None
+    va._login_error = ""
     monkeypatch.delenv("VASS_PUBLIC_URL", raising=False)
 
 
@@ -1012,3 +1014,197 @@ async def test_hls_seg_rides_through_403(monkeypatch):
     u = va._b64u("https://rr5.googlevideo.com/seg-1.ts")
     r = await va.hls_seg("v1", tok, u, _req({}))
     assert r.status_code == 200
+
+
+# ---- login: OAuth device flow → cookiefile ---------------------------------------
+
+CHAN = "UC" + "x" * 22
+
+
+class OAuthResp:
+    def __init__(self, status=200, json_data=None, set_cookies=None, text=""):
+        self.status_code = status
+        self._json = json_data if json_data is not None else {}
+        self.text = text
+        sc = list(set_cookies or [])
+        self.headers = types.SimpleNamespace(
+            get_list=lambda k: sc if k == "set-cookie" else [])
+
+    def json(self):
+        return self._json
+
+
+class OAuthClient:
+    """Scripts the TV device flow: device/code, token polls, the cookie
+    exchange and the account page."""
+
+    def __init__(self, token_script=(), cookies=("SID=s3cr3t; Domain=.youtube.com; "
+                                                 "Secure; Path=/",), account=""):
+        self.token_script = list(token_script)
+        self.cookies = list(cookies) if cookies is not None else None
+        self.account = account
+        self.calls = []
+
+    async def post(self, url, json=None, headers=None):
+        self.calls.append(("POST", url, json))
+        if url == va._DEVICE_CODE_URL:
+            return OAuthResp(json_data={
+                "device_code": "DEV", "user_code": "ABCD-1234",
+                "verification_url": "https://www.youtube.com/activate",
+                "expires_in": 1800, "interval": 5})
+        if url == va._TOKEN_URL:
+            if (json or {}).get("grant_type") == "refresh_token":
+                return OAuthResp(json_data={"access_token": "AT2",
+                                            "expires_in": 3600})
+            return OAuthResp(json_data=self.token_script.pop(0)
+                             if self.token_script
+                             else {"error": "authorization_pending"})
+        raise AssertionError(url)
+
+    async def get(self, url, params=None, headers=None):
+        self.calls.append(("GET", url, params))
+        if url == va._COOKIE_EXCHANGE_URL:
+            if self.cookies is None:
+                return OAuthResp(status=404)
+            return OAuthResp(set_cookies=self.cookies)
+        if url.startswith("https://www.youtube.com/account"):
+            assert (headers or {}).get("Cookie"), "the account page needs the session"
+            return OAuthResp(text=self.account)
+        raise AssertionError(url)
+
+
+async def test_login_start_shows_url_and_code(monkeypatch):
+    """The core shows {url, code}; re-calling while the flow lives reuses it
+    (Google's codes are single-use and rate-limited)."""
+    va._api = FakeApi()
+    fake = OAuthClient()
+    monkeypatch.setattr(va, "_http", lambda: fake)
+    r = await va.login_start()
+    assert r["state"] == "pending" and r["logged"] is False
+    assert r["code"] == "ABCD-1234"
+    assert r["url"] == "https://www.youtube.com/activate"
+    await va.login_start()
+    codes = [c for c in fake.calls if c[1] == va._DEVICE_CODE_URL]
+    assert len(codes) == 1
+
+
+async def test_login_poll_pending_then_authorized(monkeypatch):
+    """The poll says pending until the code is typed; then the token is
+    traded for web cookies and the session persists in the plugin config."""
+    va._api = FakeApi()
+    fake = OAuthClient(
+        token_script=[{"error": "authorization_pending"},
+                      {"access_token": "AT", "expires_in": 3600,
+                       "refresh_token": "RT"}],
+        account=f'"channelId":"{CHAN}","title":"Mi Canal"')
+    monkeypatch.setattr(va, "_http", lambda: fake)
+    await va.login_start()
+    assert (await va._oauth_poll(force=True))["state"] == "pending"
+    r = await va._oauth_poll(force=True)
+    assert r["state"] == "authorized" and r["logged"] and r["user"] == "Mi Canal"
+    cfg = va._api.cfg
+    assert ".youtube.com\tTRUE\t/\tTRUE\t0\tSID\ts3cr3t" in cfg["yt_cookies"]
+    assert cfg["yt_user"] == "Mi Canal" and cfg["yt_channel"] == CHAN
+    assert cfg["yt_tokens"]["refresh_token"] == "RT"
+    assert va._logged_in()
+
+
+async def test_login_falls_back_to_token_when_exchange_dies(monkeypatch):
+    """If the cookie exchange is dead the token is kept: logged in, feeds in
+    Authorization mode — an honest degraded session, not a failed login."""
+    va._api = FakeApi()
+    fake = OAuthClient(token_script=[{"access_token": "AT", "expires_in": 3600,
+                                      "refresh_token": "RT"}], cookies=None)
+    monkeypatch.setattr(va, "_http", lambda: fake)
+    await va.login_start()
+    r = await va._oauth_poll(force=True)
+    assert r["state"] == "authorized"
+    cfg = va._api.cfg
+    assert cfg["yt_cookies"] == ""
+    assert cfg["yt_tokens"]["access_token"] == "AT"
+    assert va._logged_in()
+
+
+async def test_login_poll_expired_and_denied(monkeypatch):
+    va._api = FakeApi()
+    monkeypatch.setattr(va, "_http",
+                        lambda: OAuthClient([{"error": "expired_token"}]))
+    await va.login_start()
+    assert (await va._oauth_poll(force=True))["state"] == "expired"
+    assert va._login_flow is None and va._login_error
+    monkeypatch.setattr(va, "_http",
+                        lambda: OAuthClient([{"error": "access_denied"}]))
+    await va.login_start()
+    assert (await va._oauth_poll(force=True))["state"] == "denied"
+
+
+async def test_generic_login_answers_425_with_the_code(monkeypatch):
+    """The core's generic POST <router>/login can't wait for a human: it
+    starts the flow and answers with the code in the message."""
+    va._api = FakeApi()
+    monkeypatch.setattr(va, "_http", lambda: OAuthClient())
+    with pytest.raises(HTTPException) as ei:
+        await va.login_generic()
+    assert ei.value.status_code == 425
+    assert "ABCD-1234" in ei.value.detail
+    # already logged in: the plain answer the generic UI expects
+    va._api.cfg.update({"yt_cookies": "x", "yt_user": "Mi Canal"})
+    assert (await va.login_generic()) == {"user": "Mi Canal"}
+
+
+async def test_logout_clears_the_session():
+    va._api = FakeApi({"yt_cookies": "x", "yt_user": "U",
+                       "yt_tokens": {"access_token": "A"}})
+    assert (await va.logout()) == {"logged": False}
+    assert not va._logged_in()
+
+
+async def test_status_reports_login():
+    va._api = FakeApi({"yt_cookies": "x", "yt_user": "Mi Canal"})
+    st = await va.status()
+    assert st["logged"] is True and st["user"] == "Mi Canal"
+    assert st["login"] is None
+
+
+def test_netscape_parses_set_cookie():
+    out = va._netscape([
+        "SID=abc; expires=Wed, 01 Jan 2026 00:00:00 GMT; path=/; "
+        "domain=.youtube.com; secure; HttpOnly",
+        "SAPISID=def; Domain=youtube.com; Path=/",
+        "junk",
+    ])
+    lines = out.splitlines()
+    assert len(lines) == 2
+    assert lines[0].startswith(".youtube.com\tTRUE\t/\tTRUE\t1767225600\tSID\tabc")
+    assert lines[1].startswith(".youtube.com\tTRUE\t/\tFALSE\t0\tSAPISID\tdef")
+
+
+def test_cookie_text_merges_session_and_pref():
+    """Session cookies ride every extraction; our PREF (hl/f2) wins over a
+    PREF that came with the session."""
+    va._api = FakeApi({"yt_cookies": ".youtube.com\tTRUE\t/\tTRUE\t0\tSID\tabc\n"
+                                      ".youtube.com\tTRUE\t/\tFALSE\t0\tPREF\thl=en",
+                       "search_language": "es"})
+    text = va._cookie_text()
+    assert "SID\tabc" in text and "PREF\thl=es" in text and "hl=en" not in text
+
+
+def test_cookie_text_none_when_nothing():
+    va._api = FakeApi()
+    assert va._cookie_text() is None
+
+
+async def test_resolve_login_ref_points_at_the_button():
+    """The row a logged-out section leaves behind resolves to an honest
+    instruction, not a fake video."""
+    with pytest.raises(LookupError) as ei:
+        await va.resolve_ref("yt:login")
+    assert "Iniciar sesión" in str(ei.value)
+
+
+async def test_access_token_refreshes_when_aged(monkeypatch):
+    va._api = FakeApi({"yt_tokens": {"access_token": "old", "refresh_token": "RT",
+                                     "expires": time.time() - 10}})
+    monkeypatch.setattr(va, "_http", lambda: OAuthClient())
+    assert await va._access_token() == "AT2"
+    assert va._api.cfg["yt_tokens"]["access_token"] == "AT2"

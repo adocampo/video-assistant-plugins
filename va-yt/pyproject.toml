@@ -1,7 +1,7 @@
 [project]
 name = "va-yt"
-version = "0.4.4"
-description = "Video Assistant plugin: YouTube — video search and live channels via yt-dlp (no Google API key)"
+version = "0.5.0"
+description = "Video Assistant plugin: YouTube — video search, live channels and personal sections via yt-dlp + TV-code login (no Google API key)"
 requires-python = ">=3.12"
 dependencies = ["yt-dlp>=2025.6.30"]
 
