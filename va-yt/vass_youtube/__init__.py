@@ -92,12 +92,12 @@ import secrets
 import tempfile
 import time
 import uuid
-from urllib.parse import quote, urljoin, urlparse
+from urllib.parse import quote, unquote, urljoin, urlparse
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 
-__version__ = "0.6.1"
+__version__ = "0.7.0"
 
 log = logging.getLogger("va.yt")
 
@@ -223,14 +223,75 @@ _login_flow: dict | None = None    # device flow in flight (memory only)
 _login_error: str = ""             # why the last attempt failed (status line)
 
 
-def _logged_in() -> bool:
+# ---- accounts (multi-account session state) -------------------------------------------
+# One entry per Google account, the active one authenticates every read. The
+# pre-0.7 single-session keys (yt_tokens/yt_cookies/…) migrate on first read —
+# a live session rides the migration untouched (the owner's does right now).
+
+
+def _accounts() -> list[dict]:
     cfg = _cfg()
-    return bool(str(cfg.get("yt_cookies") or "").strip()
-                or (cfg.get("yt_tokens") or {}).get("access_token"))
+    if isinstance(cfg.get("yt_accounts"), list):
+        return [a for a in cfg["yt_accounts"] if isinstance(a, dict) and a.get("id")]
+    # the single session of va-yt ≤ 0.6: it becomes account one, active
+    if cfg.get("yt_tokens") or str(cfg.get("yt_cookies") or "").strip():
+        acct = {"id": "acct-legacy",
+                "name": str(cfg.get("yt_user") or "YouTube"),
+                "user": str(cfg.get("yt_user") or ""),
+                "tokens": dict(cfg.get("yt_tokens") or {}),
+                "cookies": str(cfg.get("yt_cookies") or ""),
+                "cookies_ts": float(cfg.get("yt_cookies_ts") or 0),
+                "channel": str(cfg.get("yt_channel") or "")}
+        if _api:
+            _api.set_config({"yt_accounts": [acct], "yt_active": acct["id"],
+                             "yt_tokens": {}, "yt_cookies": "",
+                             "yt_cookies_ts": 0, "yt_channel": "",
+                             "yt_user": ""})
+        return [acct]
+    return []
+
+
+def _active_account() -> dict | None:
+    accts = _accounts()
+    if not accts:
+        return None
+    want = str(_cfg().get("yt_active") or "")
+    return next((a for a in accts if a.get("id") == want), accts[0])
+
+
+def _save_accounts(accts: list[dict], active: str | None = None) -> None:
+    if _api:
+        patch: dict = {"yt_accounts": accts}
+        if active is not None:
+            patch["yt_active"] = active
+        _api.set_config(patch)
+
+
+def _update_account(acct: dict) -> None:
+    """Persist one account in place (token refresh, cookie re-mint, name)."""
+    accts = _accounts()
+    for i, a in enumerate(accts):
+        if a.get("id") == acct.get("id"):
+            accts[i] = acct
+            break
+    else:
+        accts.append(acct)
+    _save_accounts(accts)
+
+
+def _acct_has_session(a: dict) -> bool:
+    return bool((a.get("tokens") or {}).get("access_token")
+                or str(a.get("cookies") or "").strip())
+
+
+def _logged_in() -> bool:
+    a = _active_account()
+    return bool(a and _acct_has_session(a))
 
 
 def _session_user() -> str:
-    return str(_cfg().get("yt_user") or "").strip() or "YouTube"
+    a = _active_account() or {}
+    return str(a.get("user") or a.get("name") or "").strip() or "YouTube"
 
 
 def _cookie_text() -> str | None:
@@ -239,7 +300,8 @@ def _cookie_text() -> str | None:
     asks for. A PREF inside the session is dropped — ours wins so hl/f2
     always ride."""
     lines = ["# Netscape HTTP Cookie File"]
-    for ln in str(_cfg().get("yt_cookies") or "").splitlines():
+    a = _active_account() or {}
+    for ln in str(a.get("cookies") or "").splitlines():
         if not ln.strip() or ln.startswith("#"):
             continue
         cols = ln.split("\t")
@@ -255,7 +317,7 @@ def _cookie_header(netscape: str | None = None) -> str:
     """The session cookies (or the given Netscape text) as a plain Cookie
     header — for the httpx calls that don't go through yt-dlp."""
     if netscape is None:
-        netscape = str(_cfg().get("yt_cookies") or "")
+        netscape = str((_active_account() or {}).get("cookies") or "")
     pairs = []
     for ln in netscape.splitlines():
         cols = ln.split("\t")
@@ -341,39 +403,43 @@ async def _whoami(headers: dict) -> tuple[str, str]:
 
 
 async def _complete_login(tokens: dict) -> None:
-    """Token in hand: mint the web cookies, learn who we are, persist. The
-    token is kept even when the cookie exchange fails — the feeds can ride
-    the Authorization header (the pre-2025 path) until the exchange returns."""
+    """Token in hand: mint the web cookies, learn who we are, and ADD the
+    account — an approved code always means a new account (or a re-login of
+    one already removed): the accounts already stored never ride on it.
+    The token is kept even when the cookie exchange fails: the feeds ride
+    the token through innertube (the TV path) until the exchange returns."""
     global _login_error
-    patch: dict = {"yt_cookies": "", "yt_cookies_ts": 0, "yt_tokens": {
-        "access_token": tokens.get("access_token") or "",
-        "refresh_token": tokens.get("refresh_token") or "",
-        "expires": time.time() + float(tokens.get("expires_in") or 3600),
-    }}
+    acct: dict = {"id": "acct-" + uuid.uuid4().hex[:8], "name": "", "user": "",
+                  "tokens": {"access_token": tokens.get("access_token") or "",
+                             "refresh_token": tokens.get("refresh_token") or "",
+                             "expires": time.time()
+                                       + float(tokens.get("expires_in") or 3600)},
+                  "cookies": "", "cookies_ts": 0.0, "channel": ""}
     at = tokens.get("access_token") or ""
     cookies = await _web_cookies(at)
-    user = ""
     if cookies:
-        patch["yt_cookies"] = cookies
-        patch["yt_cookies_ts"] = time.time()
+        acct["cookies"] = cookies
+        acct["cookies_ts"] = time.time()
         chan, user = await _whoami({"Cookie": _cookie_header(cookies)})
-        if chan and _api:
-            patch["yt_channel"] = chan
+        acct["channel"] = chan
+        acct["user"] = user
     else:
         log.warning("va-yt: the cookie exchange did not answer — keeping the "
-                    "OAuth token; the account feeds ride the Authorization "
-                    "header until the exchange comes back")
-    patch["yt_user"] = user or "YouTube"
-    if _api:
-        _api.set_config(patch)
+                    "OAuth token; the account feeds ride innertube (the TV "
+                    "path) until the exchange comes back")
+    accts = _accounts()
+    acct["name"] = acct["user"] or f"Cuenta {len(accts) + 1}"
+    accts.append(acct)
+    _save_accounts(accts, acct["id"])
     _login_error = ""
     _cache.clear()      # the account changes what the feeds and sections see
 
 
 async def _access_token() -> str:
-    """A live access token from the stored session, refreshed when it has
+    """A live access token from the active account, refreshed when it has
     aged out (the refresh token from the device flow is long-lived)."""
-    tok = dict(_cfg().get("yt_tokens") or {})
+    acct = _active_account() or {}
+    tok = dict(acct.get("tokens") or {})
     if not tok.get("access_token"):
         return ""
     if time.time() < float(tok.get("expires") or 0) - 120:
@@ -390,31 +456,31 @@ async def _access_token() -> str:
         return str(tok["access_token"])
     if not d.get("access_token"):
         return ""
-    new = {"access_token": d["access_token"],
-           "refresh_token": d.get("refresh_token") or tok["refresh_token"],
-           "expires": time.time() + float(d.get("expires_in") or 3600)}
-    if _api:
-        _api.set_config({"yt_tokens": new})
-    return new["access_token"]
+    acct["tokens"] = {"access_token": d["access_token"],
+                      "refresh_token": d.get("refresh_token") or tok["refresh_token"],
+                      "expires": time.time() + float(d.get("expires_in") or 3600)}
+    _update_account(acct)
+    return str(acct["tokens"]["access_token"])
 
 
 async def _ensure_cookies() -> None:
     """Web cookies rot (YouTube rotates them); when they've aged past
     COOKIE_TTL and a refresh token exists, re-mint them. Best effort: the
     old cookies keep working until YouTube itself says otherwise."""
-    cfg = _cfg()
-    if not (cfg.get("yt_tokens") or {}).get("refresh_token"):
+    acct = _active_account() or {}
+    if not (acct.get("tokens") or {}).get("refresh_token"):
         return
-    if not str(cfg.get("yt_cookies") or "").strip():
+    if not str(acct.get("cookies") or "").strip():
         return
-    if time.time() - float(cfg.get("yt_cookies_ts") or 0) < COOKIE_TTL:
+    if time.time() - float(acct.get("cookies_ts") or 0) < COOKIE_TTL:
         return
     at = await _access_token()
     if at:
         cookies = await _web_cookies(at)
-        if cookies and _api:
-            _api.set_config({"yt_cookies": cookies,
-                             "yt_cookies_ts": time.time()})
+        if cookies:
+            acct["cookies"] = cookies
+            acct["cookies_ts"] = time.time()
+            _update_account(acct)
 
 
 def _login_public() -> dict:
@@ -427,12 +493,12 @@ def _login_public() -> dict:
 async def _oauth_start(fresh: bool = False) -> dict:
     """Start (or reuse) the device flow: YouTube answers with the code the
     user must type at the verification URL. The code lives ~30 min.
+    Being logged in never blocks a start: a flow always ADDS an account
+    (the owner's multi-account rule: adding one must never lose another).
     fresh=True is an explicit human click: the old code may already be typed
     (approved and burned on Google's side) or abandoned, so re-offering it
     only meets «code used» — start a new flow instead."""
     global _login_flow, _login_error
-    if _logged_in():
-        return {"state": "authorized", "logged": True, "user": _session_user()}
     if fresh:
         _login_flow = None
     if _login_flow and time.time() < _login_flow["until"]:
@@ -468,10 +534,8 @@ async def _oauth_poll(force: bool = False) -> dict:
     interval is respected (Google slows down hammering); force=True asks
     now — that's what /login/finish is for."""
     global _login_flow, _login_error
-    if _logged_in():
-        return {"state": "authorized", "logged": True, "user": _session_user()}
     if not _login_flow:
-        return {"state": "none", "logged": False, "error": _login_error}
+        return {"state": "none", "logged": _logged_in(), "error": _login_error}
     now = time.time()
     if now > _login_flow["until"]:
         _login_flow = None
@@ -512,9 +576,9 @@ async def _oauth_poll(force: bool = False) -> dict:
 
 
 async def _session_auth_headers() -> dict:
-    """Headers for a logged-in httpx call: the web cookies when they exist,
-    a fresh OAuth token when only the token survived."""
-    if str(_cfg().get("yt_cookies") or "").strip():
+    """Headers for a logged-in httpx call: the active account's web cookies
+    when they exist, a fresh OAuth token when only the token survived."""
+    if str((_active_account() or {}).get("cookies") or "").strip():
         return {"Cookie": _cookie_header()}
     at = await _access_token()
     return {"Authorization": f"Bearer {at}"} if at else {}
@@ -654,15 +718,48 @@ async def search_videos(query: str, limit: int) -> list[dict]:
 # ---- resolve ---------------------------------------------------------------------------
 
 def _video_id(ref: str) -> str:
-    """The opaque ref is ours: ``yt:<video_id>`` and nothing else."""
+    """The opaque ref is ours: ``yt:<video_id>`` (and ``ch:<channel_id>``
+    for the channel cards, which are opened, never played)."""
     kind, _, vid = (ref or "").partition(":")
     if kind == "yt" and vid == "login":
         # the row a logged-out section grid leaves behind: clicking it says
         # where the login button lives instead of pretending to play
         raise LookupError(f"sin sesión de YouTube: {LOGIN_HINT}")
+    if kind == "ch":
+        raise LookupError("un canal no se reproduce: ábrelo y elige un vídeo")
     if kind != "yt" or not re.fullmatch(r"[\w-]{6,20}", vid):
         raise LookupError(f"unknown ref: {ref!r} (expected yt:<video_id>)")
     return vid
+
+
+TTL_DET = 1800.0
+
+
+async def _video_detail(ref: str) -> dict:
+    """Card of a plain video — what the core's ficha paints (title, poster,
+    synopsis). The watch extraction is the same resolve does, its own cache;
+    no stream guard here: reading a card is not starting a stream."""
+    vid = _video_id(ref)
+
+    async def fetch():
+        info = await _extract_async(f"https://www.youtube.com/watch?v={vid}")
+        dur = int(info.get("duration") or 0)
+        return {"ref": f"yt:{vid}",
+                "title": info.get("title") or "(untitled)",
+                "poster": _best_thumb(info)
+                          or f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg",
+                "description": (info.get("description") or "")[:4000] or None,
+                "duration_ms": dur * 1000 or None,
+                "channel": info.get("channel") or info.get("uploader"),
+                "live": _is_live(info),
+                "html_url": f"https://www.youtube.com/watch?v={vid}"}
+
+    try:
+        return await _cached(f"det:{vid}", TTL_DET, fetch)
+    except LookupError:
+        raise
+    except Exception as e:  # noqa: BLE001
+        raise LookupError(f"no se pudo leer el vídeo {vid}: {type(e).__name__}")
 
 
 def _live_master(info: dict) -> str | None:
@@ -711,6 +808,27 @@ def _vod_master(info: dict) -> str | None:
         if (f.get("protocol") or "").startswith("m3u8") and f.get("manifest_url"):
             return f["manifest_url"]
     return None
+
+
+async def _master_qualities(master: str) -> list[dict]:
+    """The heights the relay's master actually offers (avc1 variants ≤720).
+    The core hangs its resolution selector on this announcement and rides
+    the choice back as ?q= on the master URL — the relay picks the lowest
+    variant that clears it. Honest absence when the master won't answer:
+    no selector beats a lying one."""
+    try:
+        r = await _http().get(master, headers=STREAM_HEADERS)
+        r.raise_for_status()
+    except Exception:  # noqa: BLE001
+        return []
+    heights = set()
+    for ln in r.text.splitlines():
+        s = ln.strip()
+        if s.startswith("#EXT-X-STREAM-INF:") and "avc1" in s:
+            m = re.search(r"RESOLUTION=(\d+)x(\d+)", s)
+            if m and int(m.group(2)) <= 720:
+                heights.add(int(m.group(2)))
+    return [{"q": h, "label": f"{h}p"} for h in sorted(heights)]
 
 
 def _filter_master_avc1(text: str, floor: int = 0) -> str:
@@ -963,7 +1081,11 @@ async def resolve_ref(ref: str) -> dict:
         meta = {"title": info.get("title") or "",
                 "thumb": _best_thumb(info)
                          or f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg",
-                "duration": int(info.get("duration") or 0)}
+                "duration": int(info.get("duration") or 0),
+                # the core paints it in the ficha (owner's lot-2 ask): the
+                # watch page's own description, capped so a mega-essay
+                # doesn't bloat the play answer.
+                "description": (info.get("description") or "")[:4000] or None}
         if _is_live(info) or info.get("is_live"):
             master = _live_master(info)
             if master:
@@ -980,8 +1102,10 @@ async def resolve_ref(ref: str) -> dict:
             if master:
                 res = _own_master_url(vid, master, vod=True,
                                       subs=_subs_of(info))
+                quals = await _master_qualities(master)
                 return {"url": res["url"], "headers": {},
-                        "subs": res["subs"], **meta}
+                        "subs": res["subs"], **meta,
+                        **({"qualities": quals} if quals else {})}
         f = _pick_muxed(info)
         if f is None:
             # the default clients stopped giving progressive formats for
@@ -1111,16 +1235,18 @@ async def _feed_items(url: str) -> list[dict]:
 
 
 async def _my_channel() -> str:
-    """The signed-in account's channel id (cached in config): the uploads
+    """The active account's channel id (cached in the account): the uploads
     tab needs it and only the account page gives it away."""
-    if uc := str(_cfg().get("yt_channel") or ""):
+    acct = _active_account() or {}
+    if uc := str(acct.get("channel") or ""):
         return uc
     headers = await _session_auth_headers()
     if not headers:
         return ""
     chan, _ = await _whoami(headers)
-    if chan and _api:
-        _api.set_config({"yt_channel": chan})
+    if chan:
+        acct["channel"] = chan
+        _update_account(acct)
     return chan
 
 
@@ -1203,13 +1329,13 @@ def _innertube_tiles(payload) -> list[dict]:
     return out
 
 
-async def _innertube_browse(browse_id: str) -> list[dict]:
-    """One TV-client browse as flat items (5-min cache), authenticated with
-    the device-flow token. Quiet empty when there's no session or Google
-    says no — a dead feed contributes nothing, never an exception."""
+async def _innertube_payload(browse_id: str) -> dict | None:
+    """One TV-client browse, raw (5-min cache), authenticated with the
+    device-flow token. None when there's no session or Google says no —
+    a dead feed contributes nothing, never an exception."""
     at = await _access_token()
     if not at:
-        return []
+        return None
 
     async def fetch():
         r = await _http().post(
@@ -1221,14 +1347,137 @@ async def _innertube_browse(browse_id: str) -> list[dict]:
                      "User-Agent": UA})
         if r.status_code != 200:
             log.warning("va-yt: innertube %s → HTTP %d", browse_id, r.status_code)
-            return []
-        return _innertube_tiles(r.json())
+            return None
+        return r.json()
 
     try:
         return await _cached(f"itube:{browse_id}", TTL_FEED, fetch)
     except Exception as e:  # noqa: BLE001
         log.warning("va-yt: innertube %s failed: %s", browse_id, e)
-        return []
+        return None
+
+
+async def _innertube_browse(browse_id: str) -> list[dict]:
+    """One TV-client browse as flat video items (the tiles)."""
+    payload = await _innertube_payload(browse_id)
+    return _innertube_tiles(payload) if payload else []
+
+
+def _uc_from_params(params: str) -> str:
+    """The channel id hides (as always with innertube) inside a URL-encoded
+    base64 protobuf: fish the UC out of the decoded bytes."""
+    try:
+        raw = base64.b64decode(unquote(params) + "==")
+    except Exception:  # noqa: BLE001
+        return ""
+    m = re.search(rb"UC[\w-]{22}", raw)
+    return m.group(0).decode() if m else ""
+
+
+def _innertube_channels(payload: dict) -> list[dict]:
+    """The subscribed channels as entities, from the TV subscriptions nav:
+    every channel tab carries its name, its avatar and the params that hide
+    the channel id — the real «Canales», not a video smoothie."""
+    out: list[dict] = []
+    seen: set[str] = set()
+
+    def walk(o):
+        if isinstance(o, dict):
+            t = o.get("tabRenderer") or {}
+            ep = ((t.get("endpoint") or {}).get("browseEndpoint") or {})
+            thumbs = ((t.get("thumbnail") or {}).get("thumbnails") or [])
+            title = str(t.get("title") or "").strip()
+            params = str(ep.get("params") or "")
+            if title and params and thumbs:
+                uc = _uc_from_params(params)
+                if uc and uc not in seen:
+                    seen.add(uc)
+                    poster = str(thumbs[0].get("url") or "")
+                    if poster.startswith("//"):
+                        poster = "https:" + poster
+                    out.append({"ref": f"ch:{uc}", "title": title,
+                                "poster": poster, "channel": title,
+                                "live": False})
+            for v in o.values():
+                walk(v)
+        elif isinstance(o, list):
+            for v in o:
+                walk(v)
+
+    walk(payload)
+    return out
+
+
+async def _channel_list() -> list[dict]:
+    """The subscribed channels as entities (name + avatar + id). Two roads:
+    the token rides the innertube TV nav; a real cookiefile rides yt-dlp's
+    subscription extractor (the /feed/channels tab). Neither: empty — the
+    caller's honest login row covers it. A road that fails says WHY: the
+    owner asked for the reason, never filler videos."""
+    if await _access_token():
+        payload = await _innertube_payload("FEsubscriptions")
+        if payload is None:
+            raise LookupError("YouTube no responde al listado de canales "
+                              "(la sesión está viva; probad más tarde)")
+        chans = _innertube_channels(payload)
+        if not chans:
+            raise LookupError("YouTube no ha devuelto ningún canal suscrito "
+                              "para esta cuenta")
+        return chans
+    if str((_active_account() or {}).get("cookies") or "").strip():
+        async def fetch():
+            await _ensure_cookies()
+            info = await _extract_async("https://www.youtube.com/feed/channels",
+                                        {"extract_flat": "in_playlist",
+                                         "playlistend": 200})
+            out = []
+            for e in (info.get("entries") or []):
+                if not e or not e.get("id"):
+                    continue
+                out.append({"ref": f"ch:{e['id']}",
+                            "title": e.get("title") or e["id"],
+                            "poster": _best_thumb(e) or "",
+                            "channel": e.get("title") or "", "live": False})
+            return out
+        try:
+            return await _cached("feed:channels", TTL_FEED, fetch)
+        except Exception as e:  # noqa: BLE001
+            raise LookupError(f"no se pudo leer la lista de canales: {e}")
+    return []
+
+
+async def _channel_detail(ref: str) -> dict:
+    """Card of a subscribed channel: its latest videos, from the channel's
+    public videos tab (public: no session needed to read it). An
+    inaccessible channel answers with the reason — never a padded grid."""
+    uc = (ref or "").partition(":")[2]
+    if not re.fullmatch(r"UC[\w-]{22}", uc):
+        raise LookupError(f"unknown channel ref: {ref!r}")
+    name = poster = ""
+    try:    # the name is decoration: the videos below are public anyway
+        for c in (await _channel_list() if _logged_in() else []):
+            if c["ref"] == ref:
+                name, poster = c["title"], c.get("poster") or ""
+                break
+    except LookupError:
+        pass
+
+    async def fetch():
+        info = await _extract_async(f"https://www.youtube.com/channel/{uc}/videos",
+                                    {"extract_flat": "in_playlist",
+                                     "playlistend": 60})
+        return [_video_item(e) for e in (info.get("entries") or [])
+                if e and e.get("id")]
+
+    try:
+        vids = await _cached(f"chan:{uc}", TTL_FEED, fetch)
+    except Exception as e:  # noqa: BLE001
+        raise LookupError(f"no se pudo leer el canal "
+                          f"{name or uc}: {type(e).__name__}")
+    if not vids:
+        raise LookupError(f"el canal {name or uc} no tiene vídeos accesibles")
+    return {"ref": ref, "title": name or uc, "poster": poster or None,
+            "channel": name or None, "episodes": vids}
 
 
 class _AccountFeedProvider:
@@ -1269,12 +1518,19 @@ class _AccountFeedProvider:
 
 
 class YoutubeSubsProvider(_AccountFeedProvider):
-    """Recent videos from the channels the account follows (the subscriptions
-    feed — playable rows; the channel list itself is feed/channels)."""
+    """The channels the account follows, as entities (name + avatar + id) —
+    the owner's rule: «Canales» means channels, not a video smoothie. Each
+    ref opens the channel's card, and the card carries its latest videos."""
     id = "youtube_subs"
     title = "YouTube · Suscritos"
-    browse_id = "FEsubscriptions"
-    feed_url = "https://www.youtube.com/feed/subscriptions"
+
+    async def _items(self):
+        return await _channel_list()
+
+    async def detail(self, ref: str) -> dict:
+        if (ref or "").startswith("ch:"):
+            return await _channel_detail(ref)
+        return await _video_detail(ref)
 
 
 class YoutubeMineProvider(_AccountFeedProvider):
@@ -1367,8 +1623,10 @@ class YoutubeProvider:
     async def section(self, section_id: str, limit: int,
                       offset: int = 0) -> list[dict]:
         """One apartado, filled by its account feed with the usual item shape
-        (opaque yt: refs). Without a session, the same honest single row the
-        feed's own grid shows; unknown apartado: nothing, never an error."""
+        (opaque refs). Without a session, the same honest single row the
+        feed's own grid shows; unknown apartado: nothing, never an error.
+        A feed that can't be read raises with the reason — the core turns it
+        into a clear 404, and half-truths never reach the grid."""
         for sid, title, feed_id in _HUB_SECTIONS:
             if sid == section_id:
                 if not _logged_in():
@@ -1376,6 +1634,14 @@ class YoutubeProvider:
                 items = await _FEED_PROVIDERS[feed_id]._items()
                 return items[offset:offset + limit]
         return []
+
+    async def detail(self, ref: str) -> dict:
+        # the hub hands every item to its own provider: ch: rows are channel
+        # cards, yt: rows (search, trailers, sections) get the video card —
+        # the ficha paints the description the core re-forwards from here.
+        if (ref or "").startswith("ch:"):
+            return await _channel_detail(ref)
+        return await _video_detail(ref)
 
     async def resolve(self, ref: str) -> dict:
         return await resolve_ref(ref)
@@ -1486,14 +1752,16 @@ def _session(vid: str, tok: str) -> dict:
 
 
 @router.get("/hls/{vid}/{tok}/master.m3u8")
-async def hls_master(vid: str, tok: str, q: int = 0):
+async def hls_master(vid: str, tok: str, q: int = 360):
     """``?q=<height>`` lifts the entry point of the ladder for devices with
     decoding headroom: the core's oven maps the master's FIRST variant, so
     with q the first variant is the lowest one at or above that height (see
-    _filter_master_avc1). No q keeps the Show-5-safe order — lowest first —
-    which is also what ABR players (web, Panel) get: they ignore the order.
-    The core knows which device it is serving; the plugin can't tell the
-    Show 5 from the Show 8 (both arrive as the oven's ffmpeg)."""
+    _filter_master_avc1). The default is 360 — the owner's Show-5 floor
+    trial (December 2026): 240 was the safe guess, 360 is what the little
+    Show digests without blinking (verified with captures; if a video ever
+    freezes, ?q=240 is the honest retreat). ABR players (web, Panel) ride
+    the ladder themselves and ignore the entry point; the core can pin any
+    height per destination with ?q= (and the ficha's selector rides it)."""
     ent = _session(vid, tok)
     ent["last"] = time.monotonic()
     try:
@@ -1793,21 +2061,77 @@ async def login_generic():
     message, so even the generic UI shows what the user must type. Fresh,
     always: whoever clicks «Iniciar sesión» again after a dead attempt faces
     a code Google has already burned (typed and approved, or abandoned) —
-    re-offering it is the «código usado» dead end the owner walked into."""
-    if _logged_in():
-        return {"user": _session_user()}
+    re-offering it is the «código usado» dead end the owner walked into.
+    And when a session already exists, this is how you ADD another account:
+    the flow completes into a new entry, the stored ones ride untouched."""
     pub = await _oauth_start(fresh=True)
     raise HTTPException(425, f"Teclea el código {pub['code']} en {pub['url']} "
                              "para completar el inicio de sesión")
 
 
+@router.get("/accounts")
+async def accounts_list():
+    """The Google accounts on this plugin (multi-account): each carries a
+    name, whether it has real cookies, and which one is active — the active
+    one is what every feed, section and play rides."""
+    act = str(_cfg().get("yt_active") or "")
+    accts = _accounts()
+    act = next((a["id"] for a in accts if a["id"] == act),
+               accts[0]["id"] if accts else "")
+    return {"active": act, "accounts": [
+        {"id": a["id"], "name": a.get("name") or "YouTube",
+         "user": a.get("user") or "", "active": a["id"] == act,
+         "cookies": bool(str(a.get("cookies") or "").strip())}
+        for a in accts]}
+
+
+async def _account_target(request: Request) -> str:
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001 — no body at all: nothing to act on
+        body = {}
+    aid = str((body or {}).get("id") or "")
+    if not any(a.get("id") == aid for a in _accounts()):
+        raise HTTPException(404, "no such account")
+    return aid
+
+
+@router.post("/accounts/active")
+async def accounts_active(request: Request):
+    """Switch the active account (feeds, sections and plays move to it)."""
+    aid = await _account_target(request)
+    if _api:
+        _api.set_config({"yt_active": aid})
+    _cache.clear()       # every personal feed changes with the account
+    return await accounts_list()
+
+
+@router.post("/accounts/remove")
+async def accounts_remove(request: Request):
+    """Forget one account (its tokens and cookies die with it). Removing the
+    active one hands the house to the next survivor; removing the last one
+    is a plain sign-out."""
+    aid = await _account_target(request)
+    accts = [a for a in _accounts() if a.get("id") != aid]
+    active = str(_cfg().get("yt_active") or "")
+    if active == aid:
+        active = accts[0]["id"] if accts else ""
+    _save_accounts(accts, active)
+    _cache.clear()
+    return await accounts_list()
+
+
 @router.post("/logout")
 async def logout():
+    """Sign out of everything: every account's tokens, cookies and cached
+    identity are gone, the settings honestly fall back to «Iniciar sesión».
+    (The state is config, read live — there is no cache to lie about.)"""
     global _login_flow
     _login_flow = None
     if _api:
-        _api.set_config({"yt_cookies": "", "yt_user": "", "yt_tokens": {},
-                         "yt_cookies_ts": 0, "yt_channel": ""})
+        _api.set_config({"yt_accounts": [], "yt_active": "", "yt_cookies": "",
+                         "yt_user": "", "yt_tokens": {}, "yt_cookies_ts": 0,
+                         "yt_channel": ""})
     _cache.clear()
     return {"logged": False}
 
@@ -1841,6 +2165,10 @@ async def status():
         "login_error": _login_error,
         "login": ({"url": _login_flow["url"], "code": _login_flow["code"]}
                   if _login_flow else None),
+        # multi-account view (the core's settings can list, switch and delete
+        # without knowing anything about YouTube): same live state as logged,
+        # read from the stored accounts on every call.
+        **(await accounts_list()),
     }
 
 

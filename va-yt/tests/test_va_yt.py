@@ -1105,16 +1105,17 @@ async def test_login_poll_pending_then_authorized(monkeypatch):
     assert (await va._oauth_poll(force=True))["state"] == "pending"
     r = await va._oauth_poll(force=True)
     assert r["state"] == "authorized" and r["logged"] and r["user"] == "Mi Canal"
-    cfg = va._api.cfg
-    assert ".youtube.com\tTRUE\t/\tTRUE\t0\tSID\ts3cr3t" in cfg["yt_cookies"]
-    assert cfg["yt_user"] == "Mi Canal" and cfg["yt_channel"] == CHAN
-    assert cfg["yt_tokens"]["refresh_token"] == "RT"
+    acct = va._api.cfg["yt_accounts"][0]
+    assert ".youtube.com\tTRUE\t/\tTRUE\t0\tSID\ts3cr3t" in acct["cookies"]
+    assert acct["user"] == "Mi Canal" and acct["channel"] == CHAN
+    assert acct["tokens"]["refresh_token"] == "RT"
+    assert acct["name"] == "Mi Canal"
     assert va._logged_in()
 
 
 async def test_login_falls_back_to_token_when_exchange_dies(monkeypatch):
     """If the cookie exchange is dead the token is kept: logged in, feeds in
-    Authorization mode — an honest degraded session, not a failed login."""
+    innertube mode — an honest degraded session, not a failed login."""
     va._api = FakeApi()
     fake = OAuthClient(token_script=[{"access_token": "AT", "expires_in": 3600,
                                       "refresh_token": "RT"}], cookies=None)
@@ -1122,9 +1123,10 @@ async def test_login_falls_back_to_token_when_exchange_dies(monkeypatch):
     await va.login_start()
     r = await va._oauth_poll(force=True)
     assert r["state"] == "authorized"
-    cfg = va._api.cfg
-    assert cfg["yt_cookies"] == ""
-    assert cfg["yt_tokens"]["access_token"] == "AT"
+    acct = va._api.cfg["yt_accounts"][0]
+    assert acct["cookies"] == ""
+    assert acct["tokens"]["access_token"] == "AT"
+    assert acct["name"] == "Cuenta 1"     # no cookies: an honest placeholder
     assert va._logged_in()
 
 
@@ -1143,16 +1145,22 @@ async def test_login_poll_expired_and_denied(monkeypatch):
 
 async def test_generic_login_answers_425_with_the_code(monkeypatch):
     """The core's generic POST <router>/login can't wait for a human: it
-    starts the flow and answers with the code in the message."""
+    starts the flow and answers with the code in the message. And when a
+    session already exists the click is how you ADD an account: still a
+    flow, still a code — never a silent «ya estás dentro»."""
     va._api = FakeApi()
     monkeypatch.setattr(va, "_http", lambda: OAuthClient())
     with pytest.raises(HTTPException) as ei:
         await va.login_generic()
     assert ei.value.status_code == 425
     assert "ABCD-1234" in ei.value.detail
-    # already logged in: the plain answer the generic UI expects
-    va._api.cfg.update({"yt_cookies": "x", "yt_user": "Mi Canal"})
-    assert (await va.login_generic()) == {"user": "Mi Canal"}
+    # already logged in: the click starts a fresh flow to add another
+    va._api.cfg.update({"yt_accounts": [{"id": "a1", "name": "Mi Canal",
+                                         "tokens": {"access_token": "AT"}}],
+                        "yt_active": "a1"})
+    with pytest.raises(HTTPException) as ei2:
+        await va.login_generic()
+    assert ei2.value.status_code == 425
 
 
 async def test_logout_clears_the_session():
@@ -1210,7 +1218,8 @@ async def test_access_token_refreshes_when_aged(monkeypatch):
                                      "expires": time.time() - 10}})
     monkeypatch.setattr(va, "_http", lambda: OAuthClient())
     assert await va._access_token() == "AT2"
-    assert va._api.cfg["yt_tokens"]["access_token"] == "AT2"
+    # the refresh rides into the account (the legacy keys migrated on read)
+    assert va._api.cfg["yt_accounts"][0]["tokens"]["access_token"] == "AT2"
 
 
 # ---- login: the generic convention must drive the flow to completion ------------------
@@ -1230,7 +1239,8 @@ async def test_status_poll_completes_the_flow(monkeypatch):
     st = await va.status()                      # the poll every screen does
     assert st["logged"] is True
     assert st["login"] is None                  # the flow is over
-    assert va._api.cfg["yt_tokens"]["access_token"] == "AT"
+    assert st["accounts"] and st["accounts"][0]["active"] is True
+    assert va._api.cfg["yt_accounts"][0]["tokens"]["access_token"] == "AT"
 
 
 async def test_status_without_flow_never_touches_google(monkeypatch):
@@ -1344,8 +1354,8 @@ async def test_innertube_without_token_is_quiet():
 
 
 async def test_feeds_prefer_the_token_path(monkeypatch):
-    """With a device-flow session the feed rides innertube; yt-dlp must not
-    even be reached (its cookiefile path is the fallback now)."""
+    """With a device-flow session the video feeds ride innertube; yt-dlp
+    must not even be reached (its cookiefile path is the fallback now)."""
     va._api = FakeApi({"yt_tokens": {"access_token": "AT",
                                      "expires": time.time() + 3600}})
 
@@ -1357,7 +1367,7 @@ async def test_feeds_prefer_the_token_path(monkeypatch):
             raise AssertionError(url)
     monkeypatch.setattr(va, "_http", lambda: ItubeClient())
     ex = patch_extract(monkeypatch)
-    items = await va.YoutubeSubsProvider().browse(None, 20)
+    items = await va.YoutubeHistoryProvider().browse(None, 20)
     assert [it["ref"] for it in items] == ["yt:aaa111aaa111"]
     assert ex.calls == []
 
@@ -1376,8 +1386,220 @@ async def test_feeds_fall_back_to_the_cookie_path(monkeypatch):
             raise AssertionError(url)
     monkeypatch.setattr(va, "_http", lambda: DryClient())
     patch_extract(monkeypatch, lambda url, extra: FEED_ITEMS)
-    items = await va.YoutubeSubsProvider().browse(None, 20)
+    items = await va.YoutubeHistoryProvider().browse(None, 20)
     assert [it["ref"] for it in items] == ["yt:aaa111aaa111", "yt:bbb222bbb222"]
+
+
+# ---- multi-account -----------------------------------------------------------------------
+
+class FakeRequest:
+    """Just enough Request for the account endpoints: a JSON body."""
+
+    def __init__(self, body):
+        self._body = body
+
+    async def json(self):
+        return self._body
+
+
+async def test_legacy_session_migrates_to_accounts(monkeypatch):
+    """The owner's live session (single-session keys) rides the migration
+    untouched: first read turns it into account one, active, cookies and
+    tokens intact — no re-login, no lost session."""
+    va._api = FakeApi({"yt_cookies": "SID-jar", "yt_user": "Mi Canal",
+                       "yt_tokens": {"access_token": "AT", "expires": 9e12},
+                       "yt_channel": CHAN})
+    assert va._logged_in()
+    st = await va.accounts_list()
+    assert st["active"] == "acct-legacy"
+    assert st["accounts"][0]["name"] == "Mi Canal"
+    assert st["accounts"][0]["cookies"] is True
+    assert await va._access_token() == "AT"
+
+
+async def test_login_adds_account_without_losing_the_first(monkeypatch):
+    """The owner's multi-account rule: a new code completes into a NEW
+    account; the stored one rides untouched and the new one takes the wheel."""
+    va._api = FakeApi({"yt_accounts": [{"id": "a1", "name": "Una", "user": "Una",
+                                        "tokens": {"access_token": "AT1",
+                                                   "expires": 9e12}}],
+                       "yt_active": "a1"})
+    monkeypatch.setattr(va, "_http", lambda: OAuthClient(
+        token_script=[{"access_token": "AT2", "refresh_token": "RT2",
+                       "expires_in": 3600}], cookies=None))
+    await va.login_start()
+    r = await va._oauth_poll(force=True)
+    assert r["state"] == "authorized"
+    accts = va._api.cfg["yt_accounts"]
+    assert [a["id"] for a in accts] == ["a1", accts[1]["id"]]
+    assert accts[0]["tokens"]["access_token"] == "AT1"    # untouched
+    assert va._api.cfg["yt_active"] == accts[1]["id"]     # new one drives
+    assert va._session_user() == "Cuenta 2"
+
+
+async def test_accounts_switch_and_remove():
+    two = {"yt_accounts": [{"id": "a1", "name": "Una",
+                            "tokens": {"access_token": "AT1"}},
+                           {"id": "a2", "name": "Dos",
+                            "tokens": {"access_token": "AT2"}}],
+           "yt_active": "a1"}
+    va._api = FakeApi(two)
+    st = await va.accounts_active(FakeRequest({"id": "a2"}))
+    assert st["active"] == "a2" and va._session_user() == "Dos"
+    st = await va.accounts_remove(FakeRequest({"id": "a2"}))
+    assert st["active"] == "a1" and va._session_user() == "Una"
+    st = await va.accounts_remove(FakeRequest({"id": "a1"}))
+    assert st["accounts"] == [] and not va._logged_in()
+    with pytest.raises(HTTPException):
+        await va.accounts_active(FakeRequest({"id": "ghost"}))
+
+
+async def test_logout_clears_every_account():
+    va._api = FakeApi({"yt_accounts": [{"id": "a1", "name": "Una",
+                                        "tokens": {"access_token": "AT1"}}],
+                       "yt_active": "a1"})
+    assert (await va.logout()) == {"logged": False}
+    assert not va._logged_in()
+    assert (await va.accounts_list())["accounts"] == []
+
+
+# ---- channels as entities -----------------------------------------------------------------
+
+# the shape the TV subscriptions nav really answers with (owner's account,
+# 2026-12-16): name + avatar + the params that hide the UC
+CHAN_TAB = {"tabRenderer": {
+    "endpoint": {"browseEndpoint": {
+        "browseId": "FEsubscriptions",
+        "params": "igMaChhVQy1zenJXV0lVaG04SW15OXM4ZldIbmc%3D"}},
+    "title": "Alán Barroso",
+    "thumbnail": {"thumbnails": [
+        {"url": "//yt3.googleusercontent.com/avatar.jpg"}]}}}
+
+
+def test_uc_from_params_fishes_the_channel_id():
+    assert va._uc_from_params(
+        "igMaChhVQy1zenJXV0lVaG04SW15OXM4ZldIbmc%3D") == "UC-szrWWIUhm8Imy9s8fWHng"
+    assert va._uc_from_params("not-base64-!!") == ""
+
+
+def test_innertube_channels_parses_the_tv_nav():
+    payload = {"contents": {"nav": [{"tabRenderer": {"title": "All"}},
+                                    CHAN_TAB,
+                                    {"tabRenderer": {"title": "A-Z"}}]}}
+    chans = va._innertube_channels(payload)
+    assert len(chans) == 1
+    assert chans[0]["ref"] == "ch:UC-szrWWIUhm8Imy9s8fWHng"
+    assert chans[0]["title"] == "Alán Barroso"
+    assert chans[0]["poster"] == "https://yt3.googleusercontent.com/avatar.jpg"
+
+
+async def test_canales_are_channels_over_the_token(monkeypatch):
+    """The owner's complaint made contract: «Canales» lists channels, and
+    an innertube that answers nothing says why instead of padding videos."""
+    va._api = FakeApi({"yt_tokens": {"access_token": "AT",
+                                     "expires": time.time() + 3600}})
+
+    class NavClient:
+        async def post(self, url, json=None, headers=None):
+            return OAuthResp(json_data={"contents": {"nav": [CHAN_TAB]}})
+
+        async def get(self, url, params=None, headers=None):
+            raise AssertionError(url)
+    monkeypatch.setattr(va, "_http", lambda: NavClient())
+    items = await va.YoutubeSubsProvider().browse(None, 20)
+    assert [it["ref"] for it in items] == ["ch:UC-szrWWIUhm8Imy9s8fWHng"]
+
+
+async def test_canales_say_why_when_youtube_is_dry(monkeypatch):
+    va._api = FakeApi({"yt_tokens": {"access_token": "AT",
+                                     "expires": time.time() + 3600}})
+
+    class DryClient:
+        async def post(self, url, json=None, headers=None):
+            return OAuthResp(status=503, json_data={})
+
+        async def get(self, url, params=None, headers=None):
+            raise AssertionError(url)
+    monkeypatch.setattr(va, "_http", lambda: DryClient())
+    with pytest.raises(LookupError) as ei:
+        await va.YoutubeSubsProvider().browse(None, 20)
+    assert "no responde" in str(ei.value)
+
+
+async def test_channel_detail_lists_its_videos(monkeypatch):
+    """Entering a channel opens its card: the latest videos of the public
+    videos tab (public: no session needed to read them)."""
+    va._api = FakeApi()
+    patch_extract(monkeypatch, lambda url, extra: FEED_ITEMS)
+    d = await va._channel_detail("ch:UC-szrWWIUhm8Imy9s8fWHng")
+    assert d["ref"] == "ch:UC-szrWWIUhm8Imy9s8fWHng"
+    assert [e["ref"] for e in d["episodes"]] == ["yt:aaa111aaa111",
+                                                 "yt:bbb222bbb222"]
+
+
+async def test_channel_detail_dead_channel_says_why(monkeypatch):
+    va._api = FakeApi()
+
+    def boom(url, extra=None):
+        raise RuntimeError("404 private")
+    monkeypatch.setattr(va, "_extract", boom)
+    with pytest.raises(LookupError) as ei:
+        await va._channel_detail("ch:UC-szrWWIUhm8Imy9s8fWHng")
+    assert "no se pudo leer el canal" in str(ei.value)
+    with pytest.raises(LookupError):
+        await va._channel_detail("ch:not-a-channel")
+
+
+async def test_channel_ref_is_opened_not_played():
+    with pytest.raises(LookupError) as ei:
+        await va.resolve_ref("ch:UC-szrWWIUhm8Imy9s8fWHng")
+    assert "ábrelo y elige" in str(ei.value)
+
+
+# ---- ficha announcements: description, qualities, video card ------------------------------
+
+async def test_resolve_announces_description_and_qualities(monkeypatch):
+    """The core paints in the ficha what the resolve announces: the watch
+    page's own description (capped) and the heights the relay's master
+    really offers — a selector must never offer a rung that isn't there."""
+    monkeypatch.setenv("VASS_PUBLIC_URL", "http://va.test:8099")
+    patch_extract(monkeypatch, lambda url, extra: {
+        "id": "qdfXYN5kMBY", "live_status": "not_live",
+        "title": "Un vídeo", "description": "sinopsis " + "x" * 5000,
+        "duration": 60,
+        "formats": [{"format_id": "137", "protocol": "m3u8_native",
+                     "manifest_url": "https://m/master.m3u8"}]})
+
+    class MasterGet:
+        async def get(self, url, headers=None):
+            up = FakeUp(200, {"content-type": "application/vnd.apple.mpegurl"},
+                        text=LADDER)
+            up.url = url
+            return up
+
+        async def post(self, url, **kw):
+            raise AssertionError(url)
+    monkeypatch.setattr(va, "_http", lambda: MasterGet())
+    r = await va.resolve_ref("yt:qdfXYN5kMBY")
+    assert r["description"].startswith("sinopsis")
+    assert len(r["description"]) == 4000
+    assert r["qualities"] == [{"q": 240, "label": "240p"},
+                              {"q": 480, "label": "480p"},
+                              {"q": 720, "label": "720p"}]
+
+
+async def test_video_detail_card(monkeypatch):
+    """The ficha of a plain video: title, poster, synopsis — read, not
+    played: no stream guard, no session."""
+    patch_extract(monkeypatch, lambda url, extra: {
+        "id": "qdfXYN5kMBY", "title": "Un vídeo", "description": "la sinopsis",
+        "duration": 60, "channel": "Canal", "live_status": "not_live",
+        "thumbnails": [thumb("https://i.ytimg.com/big.jpg", 720)]})
+    d = await va._video_detail("yt:qdfXYN5kMBY")
+    assert d["title"] == "Un vídeo" and d["description"] == "la sinopsis"
+    assert d["duration_ms"] == 60000
+    assert d["poster"] == "https://i.ytimg.com/big.jpg"
+    assert d["channel"] == "Canal"
 
 
 # ---- account sections ---------------------------------------------------------------
@@ -1410,12 +1632,14 @@ async def test_sections_without_login_answer_with_the_hint(monkeypatch):
 
 
 async def test_sections_list_the_feed(monkeypatch):
+    """With a cookiefile the channel list rides yt-dlp's subscription
+    extractor — channels as entities (ch: refs), not a video smoothie."""
     va._api = _logged_api()
     ex = patch_extract(monkeypatch, lambda url, extra: FEED_ITEMS)
     p = va.YoutubeSubsProvider()
     items = await p.browse(None, 20)
-    assert [it["ref"] for it in items] == ["yt:aaa111aaa111", "yt:bbb222bbb222"]
-    assert ex.calls[0][0] == "https://www.youtube.com/feed/subscriptions"
+    assert [it["ref"] for it in items] == ["ch:aaa111aaa111", "ch:bbb222bbb222"]
+    assert ex.calls[0][0] == "https://www.youtube.com/feed/channels"
     assert ex.calls[0][1]["extract_flat"] == "in_playlist"
 
 
@@ -1443,19 +1667,24 @@ async def test_mine_uses_the_account_channel(monkeypatch):
     monkeypatch.setattr(va, "_whoami", whoami)
     items = await va.YoutubeMineProvider().browse(None, 20)
     assert seen[0] == f"https://www.youtube.com/channel/{CHAN}/videos"
-    assert va._api.cfg["yt_channel"] == CHAN
+    assert va._api.cfg["yt_accounts"][0]["channel"] == CHAN
     assert len(items) == 2
 
 
-async def test_feed_failure_contributes_nothing(monkeypatch):
-    """A dead feed is an empty grid, never an exception: the core counts
-    exceptions against the plugin's circuit breaker."""
+async def test_feed_failure_says_why(monkeypatch):
+    """The owner's rule: an inaccessible subscription list answers with the
+    reason (the core turns it into a clear message), it never fills with
+    loose videos. A dead video feed stays a quiet empty grid: the circuit
+    breaker counts exceptions, and a missing history row is no news."""
     va._api = _logged_api()
 
     def boom(url, extra=None):
         raise RuntimeError("google says no")
     monkeypatch.setattr(va, "_extract", boom)
-    assert await va.YoutubeSubsProvider().browse(None, 20) == []
+    with pytest.raises(LookupError) as ei:
+        await va.YoutubeSubsProvider().browse(None, 20)
+    assert "no se pudo leer la lista de canales" in str(ei.value)
+    assert await va.YoutubeHistoryProvider().browse(None, 20) == []
 
 
 # ---- hub sections (the core's Plugins tab) -----------------------------------------------
@@ -1510,20 +1739,20 @@ async def test_hub_section_fills_and_pages_from_its_feed(monkeypatch):
     ex = patch_extract(monkeypatch, lambda url, extra: FEED_ITEMS)
     p = va.YoutubeProvider()
     items = await p.section("canales", 20)
-    assert [it["ref"] for it in items] == ["yt:aaa111aaa111", "yt:bbb222bbb222"]
-    assert ex.calls[0][0] == "https://www.youtube.com/feed/subscriptions"
+    assert [it["ref"] for it in items] == ["ch:aaa111aaa111", "ch:bbb222bbb222"]
+    assert ex.calls[0][0] == "https://www.youtube.com/feed/channels"
     # offset rides the same positional contract as browse (the core pages it)
-    assert [it["ref"] for it in await p.section("canales", 1, 1)] == ["yt:bbb222bbb222"]
+    assert [it["ref"] for it in await p.section("canales", 1, 1)] == ["ch:bbb222bbb222"]
     assert await p.section("canales", 1, 2) == []
 
 
 async def test_hub_apartados_ride_their_own_feeds(monkeypatch):
-    """Each apartado opens its own yt-dlp feed: Canales→subscriptions,
-    A media→history, Ver más tarde→watch_later, Sugeridos→recommended."""
+    """Each apartado opens its own feed: Canales→the subscription channel
+    list, A media→history, Ver más tarde→watch_later, Sugeridos→recommended."""
     va._api = _logged_api()
     ex = patch_extract(monkeypatch, lambda url, extra: FEED_ITEMS)
     p = va.YoutubeProvider()
-    for sec, url in [("canales", "https://www.youtube.com/feed/subscriptions"),
+    for sec, url in [("canales", "https://www.youtube.com/feed/channels"),
                      ("a-medias", "https://www.youtube.com/feed/history"),
                      ("ver-mas-tarde", "https://www.youtube.com/feed/watch_later"),
                      ("sugeridos", "https://www.youtube.com/feed/recommended")]:
@@ -1588,8 +1817,13 @@ async def test_hls_master_q_lifts_the_first_variant(monkeypatch):
     out = (await va.hls_master("v1", tok, q=480)).body.decode()
     assert out.index("BANDWIDTH=900000") < out.index("BANDWIDTH=3000000") \
         < out.index("BANDWIDTH=350000")
+    # the default floor is 360 (the Show-5 trial): the entry point is the
+    # lowest variant that clears it — 480 here, no 360 in this ladder
     out0 = (await va.hls_master("v1", tok)).body.decode()
-    assert out0.index("BANDWIDTH=350000") < out0.index("BANDWIDTH=900000")
+    assert out0.index("BANDWIDTH=900000") < out0.index("BANDWIDTH=350000")
+    # and q=240 stays the honest retreat
+    out240 = (await va.hls_master("v1", tok, q=240)).body.decode()
+    assert out240.index("BANDWIDTH=350000") < out240.index("BANDWIDTH=900000")
 
 
 # ---- search depth -----------------------------------------------------------------------

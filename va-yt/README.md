@@ -9,7 +9,7 @@ which is the package's only extraction dependency.
 |---|---|
 | `youtube` | any video: search (`ytsearch`), refs `yt:<video_id>` |
 | `youtube_live` | the **currently live** streams of the channels you add (24/7 radios, event channels) — they show up in the TV view as «YouTube · Live» |
-| `youtube_subs` | recent videos from the channels your account follows (login required) |
+| `youtube_subs` | the channels your account follows, as entities — each row opens the channel's card with its latest videos (login required) |
 | `youtube_mine` | your own uploads (login required) |
 | `youtube_wlater` | your watch-later (login required) |
 | `youtube_history` | your history — what YouTube gets closest to «in progress» (login required) |
@@ -24,10 +24,13 @@ resolve/relay as anything else the plugin publishes.
 
 The `youtube` provider declares the core's hub contract (`sections()` +
 `section(id, limit, offset=0)`), so the Plugins tab shows a YouTube card
-with five apartados: **Canales** (subscriptions), **Tus vídeos** (uploads),
+with five apartados: **Canales** (the subscribed channels, as entities:
+avatar + name, each opening the channel's card), **Tus vídeos** (uploads),
 **A media** (history), **Ver más tarde** and **Sugeridos** (recommended).
 Each rides the same account feed as its provider twin — one cache, one
 session — and without a login each shows the same honest `yt:login` row.
+An apartado that can't be read answers with the reason (the core turns it
+into a clear 404) — never a grid padded with loose videos.
 
 The manifest declares `capabilities: {"browse": false}`: YouTube is searched
 and played, not navigated, so it stays out of Navegar, the «add source»
@@ -69,6 +72,19 @@ stay on the yt-dlp tab pages, which need a real cookiefile — until Google
 returns the exchange, or a manual cookie import ships. The plugin never
 stores the visitor crumbs as if they were a session.
 
+## Multiple accounts
+
+The plugin keeps a **list** of Google accounts (`yt_accounts` + `yt_active`
+in its config); the active one authenticates every feed, section and play.
+A `POST /login` while already signed in is how you **add** one: the flow
+completes into a new entry, the stored ones ride untouched, and the new one
+takes the wheel. `GET /accounts` lists them (name, active, whether real
+cookies came with the session), `POST /accounts/active {"id":…}` switches,
+`POST /accounts/remove {"id":…}` forgets one (removing the active hands the
+house to the next survivor). `POST /logout` clears every account at once.
+A pre-0.7 single session migrates on first read into account one — tokens
+and cookies intact, no re-login.
+
 ## Configuration
 
 All three keys are optional (`PUT /api/plugins/vass-youtube/config`, or the
@@ -109,12 +125,17 @@ form on the plugin card):
   tab is a single-video redirect: flat mode returns no playlist there).
   Cached 5 min. No EPG: the «now» is the live's own title.
 * **What the device sees**: `resolve` announces `title`/`thumb`/`duration`
-  (VOD and live alike), so Echo/Panel show what is actually playing, and
+  and the watch page's own `description` (capped at 4000 chars — the core
+  paints it in the ficha), so Echo/Panel show what is actually playing, and
   VOD announces honest tracks: one muxed audio (a progressive file carries
   exactly one) plus the real subtitle list — manual tracks first, automatic
   ones filtered to the eligible languages — served as sidecar WebVTT
   (`/vod/…/subs/N.vtt`) that the web mounts as a `<track>`; dumb players
-  can't display sidecar subs, so they simply play without them.
+  can't display sidecar subs, so they simply play without them. When the
+  extraction carries an HLS master, resolve also announces `qualities`
+  (`[{"q": 240, "label": "240p"}, …]` — only the heights the relay really
+  offers): the core hangs its resolution selector on that list and rides
+  the choice back as `?q=` on the master URL.
 * **Seek**: the relay stitches from any Range offset, so a player that
   seeks natively (ExoPlayer, ffmpeg, the browser) just re-opens with
   `Range: bytes=N-` and lands where it asked. A dumb device without a seek
@@ -143,10 +164,11 @@ form on the plugin card):
 
 | Route | What it returns |
 |---|---|
-| `GET /status` | plugin + yt-dlp versions, config summary, lives right now, `logged`/`user`/`login_error` |
-| `POST /login/start` · `GET /login/status` · `POST /login/finish` · `POST /logout` | the TV-code login flow (see above); `POST /login` is the core's generic convention and answers 425 with the code in the message |
+| `GET /status` | plugin + yt-dlp versions, config summary, lives right now, `logged`/`user`/`login_error`, and the account list (`accounts`/`active`) |
+| `POST /login/start` · `GET /login/status` · `POST /login/finish` · `POST /logout` | the TV-code login flow (see above); `POST /login` is the core's generic convention and answers 425 with the code in the message — and when a session exists, it starts the flow that ADDS another account |
+| `GET /accounts` · `POST /accounts/active` · `POST /accounts/remove` | the multi-account list, switch and forget (see above) |
 | `GET /channels` | the live items the TV grid gets (5-min cache) |
-| `GET /hls/{vid}/{tok}/master.m3u8` + `/seg` | the live relay (only Google's video hosts; the token is minted by `resolve`). `?q=<height>` on a VOD master lifts the entry point of the ladder: the first variant becomes the lowest one at or above that height — the core's oven maps the master's first variant, so `q` is how a device with decoding headroom (Show 8) asks for more than the Show-5-safe 240p floor |
+| `GET /hls/{vid}/{tok}/master.m3u8` + `/seg` | the live relay (only Google's video hosts; the token is minted by `resolve`). `?q=<height>` on a VOD master lifts the entry point of the ladder: the first variant becomes the lowest one at or above that height — the core's oven maps the master's first variant. The default floor is **360** (the Show-5 trial, December 2026: the little Show digests 360 without blinking; `?q=240` stays the honest retreat) |
 | `GET /vod/{vid}/{tok}/media.{ext}` | the VOD relay: re-proxies the googlevideo file with the Range normalized (open-ended → bounded) and the UA/Referer applied; `?start=N` answers the cut version (TS, copy) for devices that can't jump |
 | `GET /vod/{vid}/{tok}/subs/N.vtt` | one subtitle track as WebVTT, re-proxied (the timedtext origin needs the same headers as the media) |
 
