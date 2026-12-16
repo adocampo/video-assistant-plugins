@@ -610,18 +610,25 @@ async def search_videos(query: str, limit: int) -> list[dict]:
     if not query:
         return []
     safe = _safe_on()
+    want = max(limit, 5)
 
     async def fetch():
         extra = {"extract_flat": "in_playlist"}
         if safe:
-            extra["playlistend"] = limit   # the results page would keep paging
-        info = await _extract_async(_search_url(query, limit, safe), extra)
+            extra["playlistend"] = want   # the results page would keep paging
+        info = await _extract_async(_search_url(query, want, safe), extra)
         entries = info.get("entries")
         if entries is None:
             entries = [info] if info.get("id") else []
         return [_video_item(e) for e in entries if e.get("id")]
 
-    key = f"search:{_lang()}:{int(safe)}:{query.lower()}"
+    # The fetch size is part of the key: a shallow page cached under the bare
+    # query would silently cap the deeper browse page that follows it (the
+    # «only a handful of results» ghost in another form). yt-dlp's ytsearchN
+    # paginates the real searcher — ytsearch30 answers 30 in ~1.5 s (verified
+    # 2026-12-16 against a niche query), so depth is a request away; the
+    # caller's limit is what decides how deep we go.
+    key = f"search:{_lang()}:{int(safe)}:{query.lower()}:{want}"
     try:
         items = await _cached(key, TTL_SEARCH, fetch)
     except Exception as e:  # noqa: BLE001 — an empty search beats an explosion
@@ -1185,10 +1192,13 @@ class YoutubeProvider:
     async def browse(self, query: str | None, limit: int,
                      offset: int = 0) -> list[dict]:
         # YouTube has no meaningful showcase without a query (the trending
-        # page is gone): the grid is a search box.
+        # page is gone): the grid is a search box. With one, the grid pages
+        # the real searcher deep — capped at ~100 because that is where
+        # YouTube's own search runs out and further continuations would only
+        # eat the provider timeout.
         if not (query or "").strip():
             return []
-        items = await search_videos(query, limit + offset)
+        items = await search_videos(query, min(limit + offset, 100))
         return items[offset:]
 
     async def resolve(self, ref: str) -> dict:

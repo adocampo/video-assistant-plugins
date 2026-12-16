@@ -1341,3 +1341,31 @@ async def test_hls_master_q_lifts_the_first_variant(monkeypatch):
         < out.index("BANDWIDTH=350000")
     out0 = (await va.hls_master("v1", tok)).body.decode()
     assert out0.index("BANDWIDTH=350000") < out0.index("BANDWIDTH=900000")
+
+
+# ---- search depth -----------------------------------------------------------------------
+
+async def test_search_cache_key_carries_the_size(monkeypatch):
+    """A shallow page cached under the bare query must not silently cap the
+    deeper page that follows: the fetch size rides in the cache key."""
+    va._api = FakeApi()
+    many = {"entries": [{"id": f"vid{i}", "title": f"t{i}", "duration": 10}
+                        for i in range(60)]}
+    ex = patch_extract(monkeypatch, lambda url, extra: many)
+    assert len(await va.search_videos("x", 8)) == 8
+    grid = await va.YoutubeProvider().browse("x", 60)
+    assert len(grid) == 60
+    assert [c[0] for c in ex.calls] == ["ytsearch8:x", "ytsearch60:x"]
+
+
+async def test_browse_pages_deep_capped_at_100(monkeypatch):
+    """ytsearchN paginates the real searcher (30 in ~1.5 s verified live);
+    YouTube's own search runs out around 100, so that is where we stop too
+    — no point eating the 20 s provider timeout on empty continuations."""
+    va._api = FakeApi()
+    many = {"entries": [{"id": f"vid{i}", "title": f"t{i}", "duration": 10}
+                        for i in range(100)]}
+    ex = patch_extract(monkeypatch, lambda url, extra: many)
+    page2 = await va.YoutubeProvider().browse("x", 60, 60)
+    assert len(page2) == 40
+    assert ex.calls[-1][0] == "ytsearch100:x"
