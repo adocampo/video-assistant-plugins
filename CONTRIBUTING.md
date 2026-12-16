@@ -156,3 +156,21 @@ policy — the same rules the installer applies. Run it before the PR.
 
 The `description` you write is what every user sees in the VA UI, in the
 language of the catalog.
+
+## Deploying: push before anyone can click «update»
+
+**Rule: every commit that gets deployed to a live server must be pushed to
+`origin/main` immediately after the deploy** — same session, no exceptions.
+
+The human update path (HA add-on → catalog → `git+GitHub`) installs whatever
+`origin/main` says. If the server was hand-deployed from a local checkout
+that is ahead of origin, the next «update» click silently reinstalls the old
+version under everyone's feet — the owner ate exactly that on 2026-12-16:
+three commits ahead locally, one click, and the live box fell from 0.7.0
+back to 0.6.0 (the session model had already migrated, so the owner briefly
+looked logged out on top of the downgrade). Deployed-but-unpushed is a
+downgrade waiting to happen.
+
+The version trio must also agree before the push: `manifest.json`,
+`pyproject.toml` and the plugin's entry in `catalog.json` all carry the
+version, and the catalog is what HA offers to the world.
