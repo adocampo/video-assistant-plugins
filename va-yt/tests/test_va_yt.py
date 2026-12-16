@@ -940,3 +940,73 @@ async def test_hls_subs_sidecar(monkeypatch):
     monkeypatch.setattr(va, "_http", lambda: VttClient())
     r = await va.hls_subs("v1", tok, "0")
     assert "WEBVTT" in r.body.decode()
+
+
+# ---- one YouTube at a time (owner's durable rule, 2026-12-16) ---------------------
+
+
+async def test_guard_rejects_second_stream(monkeypatch):
+    """Two Google streams from one IP cannibalize the bucket and die (field
+    data): while a session shows traffic, a new play gets the honest no."""
+    va._api = FakeApi()
+    monkeypatch.setenv("VASS_PUBLIC_URL", "http://srv:8099")
+    patch_extract(monkeypatch, lambda url, extra: dict(
+        HLS_INFO, subtitles=SUBS_MANUAL))
+    r = await va.resolve_ref("yt:vidhls")       # first play: through
+    assert r["url"].endswith("/master.m3u8")
+    with pytest.raises(LookupError, match="un YouTube a la vez"):
+        await va.resolve_ref("yt:otrovideo1")         # second device: honest no
+
+
+async def test_guard_lets_autoheal_relaunch_through(monkeypatch):
+    """Same video whose traffic just died (core's autoheal, hot swap): the
+    old stream is already gone — let the relaunch in."""
+    va._api = FakeApi()
+    monkeypatch.setenv("VASS_PUBLIC_URL", "http://srv:8099")
+    patch_extract(monkeypatch, lambda url, extra: dict(
+        HLS_INFO, subtitles=SUBS_MANUAL))
+    await va.resolve_ref("yt:vidhls")
+    for ent in va._hls_sessions.values():
+        ent["last"] = time.monotonic() - (va.STALE_RELAUNCH + 1)
+    r = await va.resolve_ref("yt:vidhls")
+    assert r["url"].endswith("/master.m3u8")
+
+
+async def test_guard_releases_after_silence(monkeypatch):
+    """A stream nobody pulled for ACTIVE_WINDOW is over: the next play wins."""
+    va._api = FakeApi()
+    monkeypatch.setenv("VASS_PUBLIC_URL", "http://srv:8099")
+    patch_extract(monkeypatch, lambda url, extra: dict(
+        HLS_INFO, subtitles=SUBS_MANUAL))
+    await va.resolve_ref("yt:vidhls")
+    for ent in va._hls_sessions.values():
+        ent["last"] = time.monotonic() - (va.ACTIVE_WINDOW + 1)
+    r = await va.resolve_ref("yt:otrovideo1")
+    assert r["url"].endswith("/master.m3u8")
+
+
+async def test_hls_seg_rides_through_403(monkeypatch):
+    """A 403 mid-stream is the bucket running dry, not the video ending:
+    the relay holds the device's request and retries — resurrection, never
+    an ExoPlayer (1,-1) in the user's face."""
+    monkeypatch.setenv("VASS_PUBLIC_URL", "http://srv:8099")
+    res = va._own_master_url("v1", "https://m/master.m3u8", vod=True)
+    tok = res["url"].split("/hls/v1/")[1].split("/")[0]
+
+    class Throttled(FakeClient):
+        n = 0
+
+        async def get(self, url, headers=None):
+            self.requests.append((url, dict(headers or {})))
+            Throttled.n += 1
+            if Throttled.n == 1:
+                return FakeUp(403, {})
+            return FakeUp(200, {"content-type": "video/mp4"}, chunks=(b"seg",))
+    monkeypatch.setattr(va, "_http", lambda: Throttled())
+
+    async def no_sleep(_):
+        return None
+    monkeypatch.setattr(va.asyncio, "sleep", no_sleep)
+    u = va._b64u("https://rr5.googlevideo.com/seg-1.ts")
+    r = await va.hls_seg("v1", tok, u, _req({}))
+    assert r.status_code == 200

@@ -84,7 +84,7 @@ from urllib.parse import quote, urljoin, urlparse
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 
-__version__ = "0.4.2"
+__version__ = "0.4.3"
 
 log = logging.getLogger("va.yt")
 
@@ -104,6 +104,13 @@ TTL_SEARCH = 60.0        # search results: 1 min
 TTL_RESOLVE = 3600.0     # resolved URLs: 1 h (Google's URLs expire in ~6 h)
 TTL_LIVE = 300.0         # live-channel listing: 5 min
 TTL_HLS = 6 * 3600.0     # a live relay session lives as long as its URLs
+
+# One YouTube at a time (owner's durable rule, 2026-12-16): Google's bucket
+# is per-IP and two simultaneous streams cannibalize each other, dying at
+# ~4 min (field data). While a session shows segment traffic, a new play is
+# rejected with an honest message — never two Google streams at once.
+ACTIVE_WINDOW = 15.0     # no traffic for this long → the stream is over
+STALE_RELAUNCH = 5.0     # same video quiet this long → autoheal relaunch, let it in
 
 # The android_vr client still hands out progressive (muxed) mp4 when the
 # default clients stopped doing so (yt-dlp 2026.12.12, December 2026).
@@ -539,6 +546,36 @@ async def _probe_size(url: str) -> int | None:
         return None
 
 
+def _busy_vid() -> str | None:
+    """The vid of the session currently streaming to somebody (segment
+    traffic inside ACTIVE_WINDOW), or None when nobody is playing."""
+    now = time.monotonic()
+    for ent in list(_hls_sessions.values()) + list(_vod_sessions.values()):
+        if now - ent.get("last", ent["ts"]) < ACTIVE_WINDOW:
+            return ent["vid"]
+    return None
+
+
+def _guard_one_stream(vid: str) -> None:
+    """Owner's rule (2026-12-16): never serve a second YouTube while one is
+    playing — the bucket is per-IP and two streams kill each other (the
+    frozen Echo and the dead Panel of the gauntlet). Relaunching the SAME
+    video is let through once its traffic has been quiet for STALE_RELAUNCH
+    seconds: that's the core's autoheal or a hot swap, the old stream is
+    already dying."""
+    if _busy_vid() is None:
+        return
+    now = time.monotonic()
+    same = [now - ent.get("last", ent["ts"])
+            for ent in list(_hls_sessions.values()) + list(_vod_sessions.values())
+            if ent["vid"] == vid]
+    if same and min(same) >= STALE_RELAUNCH:
+        return
+    raise LookupError("ya hay otro vídeo de YouTube sonando en otra pantalla: "
+                      "esta casa solo puede ver un YouTube a la vez "
+                      "(Google limita el vídeo directo por IP)")
+
+
 async def resolve_ref(ref: str) -> dict:
     """``yt:<video_id>`` → {"url", "headers"} plus what the core shows on the
     device (``title``, ``thumb``, ``duration``) and, for VOD, the honest
@@ -547,6 +584,7 @@ async def resolve_ref(ref: str) -> dict:
     vid = _video_id(ref)
 
     async def fetch():
+        _guard_one_stream(vid)   # one YouTube at a time (owner's rule)
         watch = f"https://www.youtube.com/watch?v={vid}"
         info = await _extract_async(watch)
         meta = {"title": info.get("title") or "",
@@ -784,6 +822,7 @@ def _session(vid: str, tok: str) -> dict:
 @router.get("/hls/{vid}/{tok}/master.m3u8")
 async def hls_master(vid: str, tok: str):
     ent = _session(vid, tok)
+    ent["last"] = time.monotonic()
     try:
         r = await _http().get(ent["master"], headers=STREAM_HEADERS)
         r.raise_for_status()
@@ -824,7 +863,8 @@ async def hls_seg(vid: str, tok: str, u: str, request: Request,
     segment (piped). Only Google's video hosts: this is not an open proxy.
     A Range from the player (BYTERANGE segments, or a byte seek inside a
     chunk) rides through to the origin — the relay is a pipe, not a cache."""
-    _session(vid, tok)
+    ent = _session(vid, tok)
+    ent["last"] = time.monotonic()
     try:
         url = _unb64u(u)
     except Exception:  # noqa: BLE001
@@ -834,8 +874,22 @@ async def hls_seg(vid: str, tok: str, u: str, request: Request,
     headers = dict(STREAM_HEADERS)
     if rng := request.headers.get("range"):
         headers["Range"] = rng
+    # A 403 mid-stream is the bucket running dry, not the video ending: hold
+    # the device's request open and retry (~30 s) so the player rides through
+    # on its buffer — a clean cut with resurrection, never an ExoPlayer
+    # (1,-1) in the user's face. Only after that does the relay admit defeat.
+    r = None
+    for attempt in range(4):
+        try:
+            r = await _http().get(url, headers=headers)
+            if r.status_code != 403:
+                break
+        except Exception:  # noqa: BLE001
+            r = None
+        await asyncio.sleep(2.0 * (2 ** attempt))
+    if r is None:
+        raise HTTPException(502, "the live origin did not answer")
     try:
-        r = await _http().get(url, headers=headers)
         r.raise_for_status()
     except Exception:  # noqa: BLE001
         raise HTTPException(502, "the live origin did not answer")
@@ -910,6 +964,7 @@ async def vod_media(vid: str, tok: str, ext: str, request: Request,
     ent = _vod_sessions.get(tok)
     if not ent or ent["vid"] != vid or time.monotonic() - ent["ts"] > TTL_HLS:
         raise HTTPException(404, "vod session expired: play again")
+    ent["last"] = time.monotonic()
     if not _seg_ok_host(ent["url"]):
         raise HTTPException(403, "host not allowed")
     ctype = {"mp4": "video/mp4", "webm": "video/webm", "mkv": "video/x-matroska"} \
@@ -1023,6 +1078,7 @@ async def vod_subs(vid: str, tok: str, idx: str):
     ent = _vod_sessions.get(tok)
     if not ent or ent["vid"] != vid or time.monotonic() - ent["ts"] > TTL_HLS:
         raise HTTPException(404, "vod session expired: play again")
+    ent["last"] = time.monotonic()
     return await _serve_sub(ent, idx)
 
 
