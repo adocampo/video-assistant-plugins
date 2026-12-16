@@ -2,7 +2,7 @@
   "domain": "vass-youtube",
   "name": "YouTube",
   "description": "YouTube without a Google API key: video search, the live streams of the channels you add (24/7 radios, events), and — with an optional Google login by TV code — your subscriptions, watch-later and history as sections (uploads and recommended need browser cookies). Personal/domestic use — no downloads. If YouTube tightens extraction, the answer is updating yt-dlp.",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "icon": "icon.png",
   "provides": [
     "search"
@@ -17,7 +17,7 @@
       "type": "text",
       "label": "Search language (e.g. es, en)",
       "required": false,
-      "help": "Locale hint sent to YouTube (PREF hl / Accept-Language). Empty = YouTube default."
+      "help": "Locale YouTube is asked with (titles, sections, counts). Empty = es."
     },
     {
       "key": "safe_search",

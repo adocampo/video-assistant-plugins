@@ -74,6 +74,19 @@ answers with one honest row pointing at the login button. Endpoints:
 ``POST /api/x-yt/login/finish``, ``POST /api/x-yt/logout`` — plus the core's
 generic ``POST <router>/login`` / ``GET <router>/status`` convention.
 
+Language and tracks (0.8.0): every extraction asks YouTube in the house
+language (the ``lang`` extractor arg — yt-dlp forces hl=en otherwise, which
+is why Spanish videos came back titled in English), and the TV innertube
+path sends the same ``hl``. A channel card (``ch:``) announces
+``channel_meta`` (avatar, @handle, subscribers, videos, description — the
+core's «ficha de canal»), pages 60 real videos at a time
+(``detail(ref, page=0)`` + ``episodes_more`` drive the core's «cargar
+más»), and rows carry upload_date/view_count where the surface knows them.
+A multi-language video's master marks the uploader's own audio DEFAULT in
+every group (YouTube marks none and lists the original last — the owner's
+Arabic surprise); the core's track popup switches by forcing DEFAULT on its
+pick, which verifiably serves different segments.
+
 Config (``PUT /api/plugins/vass-youtube/config``): ``search_language``,
 ``safe_search`` and ``channels`` — see manifest.json.
 
@@ -97,7 +110,7 @@ from urllib.parse import quote, unquote, urljoin, urlparse
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 
-__version__ = "0.7.0"
+__version__ = "0.8.0"
 
 log = logging.getLogger("va.yt")
 
@@ -144,6 +157,31 @@ def _cfg() -> dict:
 
 def _lang() -> str:
     return str(_cfg().get("search_language") or "").strip()[:8]
+
+
+# The language codes yt-dlp's YouTube extractor accepts as its `lang`
+# argument (the innertube `hl` it then forces). Anything else makes yt-dlp
+# raise on every extraction, so an unsupported hint rides the headers only.
+_YT_LANGS = frozenset((
+    "af az id ms bs ca cs da de et en-IN en-GB en es es-419 es-US eu fil fr "
+    "fr-CA gl hr zu is it sw lv lt hu nl no uz pt-PT pt ro sq sk sl sr-Latn "
+    "fi pl sv vi tr be bg ky kk mk mn ru sr uk el hy iw ur ar fa ne mr hi as "
+    "bn pa gu or ta te kn ml si th lo my ka am km zh-CN zh-TW zh-HK ja ko"
+).split())
+
+
+def _yt_lang() -> str:
+    """The `hl` YouTube must be asked with. yt-dlp forces hl=en unless the
+    lang extractor arg says otherwise — and it overwrites any PREF hl we
+    send — which is why the owner watched Spanish videos titled in English
+    (verified 2026-12-16: ytsearch answers «The PROBLEM with SPAIN'S
+    ELECTIONS» bare, «El PROBLEMA con las ELECCIONES de ESPAÑA» with
+    lang=es). Default es: this house is Spanish."""
+    lang = _lang() or "es"
+    if lang in _YT_LANGS:
+        return lang
+    base = lang.split("-")[0]
+    return base if base in _YT_LANGS else ""
 
 
 def _safe_on() -> bool:
@@ -590,15 +628,28 @@ async def _session_auth_headers() -> dict:
 # yt_dlp at all.
 
 def _extract(url: str, extra: dict | None = None) -> dict:
-    """Run one yt-dlp extraction (blocking). ``extra`` merges into the opts."""
+    """Run one yt-dlp extraction (blocking). ``extra`` merges into the opts.
+
+    The session always asks YouTube in the house language: yt-dlp forces
+    hl=en in every innertube context (and rewrites our PREF hl to match)
+    unless the `lang` extractor arg says otherwise — so without it the
+    owner meets English titles on videos that were made in Spanish. The
+    arg is the only honest lever; Accept-Language alone changes nothing."""
     import yt_dlp  # lazy: import of the plugin must not require the network
 
     opts = {
         "quiet": True, "no_warnings": True, "skip_download": True,
         "noplaylist": True, "socket_timeout": 15,
         "http_headers": {"User-Agent": UA},
+        "extractor_args": {"youtube": {
+            # approximate dates on flat entries: where YouTube only says
+            # «hace 3 días», yt-dlp still hands us a timestamp to date by
+            "approximate_date": ["true"],
+        }},
     }
-    if lang := _lang():
+    if lang := _yt_lang():
+        opts["extractor_args"]["youtube"]["lang"] = [lang]
+        opts["accept_language"] = f"{lang},en;q=0.8"
         opts["http_headers"]["Accept-Language"] = f"{lang},en;q=0.8"
     tmp = None
     if text := _cookie_text():     # session cookies (login) + the PREF line
@@ -607,7 +658,12 @@ def _extract(url: str, extra: dict | None = None) -> dict:
         with tmp:
             tmp.write(text)
         opts["cookiefile"] = tmp.name
-    opts.update(extra or {})
+    extra = dict(extra or {})
+    # extractor_args must merge per-client, not whole: the android_vr retry
+    # brings its player_client and must not silently drop the lang above
+    extra_yt = (extra.pop("extractor_args", None) or {}).get("youtube") or {}
+    opts["extractor_args"]["youtube"].update(extra_yt)
+    opts.update(extra)
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
             return ydl.extract_info(url, download=False)
@@ -661,7 +717,7 @@ def _video_item(e: dict) -> dict:
         dur_ms = int(float(dur) * 1000) if dur else None
     except (TypeError, ValueError):
         dur_ms = None
-    return {
+    item = {
         "ref": f"yt:{vid}",
         "title": e.get("title") or "(untitled)",
         "poster": _best_thumb(e) or f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg",
@@ -670,6 +726,21 @@ def _video_item(e: dict) -> dict:
         "live": _is_live(e),
         "html_url": f"https://www.youtube.com/watch?v={vid}",
     }
+    # when the row was born with a date or a view count, it travels: the
+    # core paints «hace X» without paying an extraction per row. Flat tabs
+    # rarely carry either — the channel card merges what its header browse
+    # knows (see _channel_detail), the TV tiles parse their own text.
+    up = e.get("upload_date")
+    if not up and e.get("timestamp"):
+        try:
+            up = time.strftime("%Y%m%d", time.gmtime(float(e["timestamp"])))
+        except (TypeError, ValueError):
+            up = None
+    if up:
+        item["upload_date"] = up
+    if e.get("view_count") is not None:
+        item["view_count"] = e["view_count"]
+    return item
 
 
 # ---- search ---------------------------------------------------------------------------
@@ -773,12 +844,14 @@ def _live_master(info: dict) -> str | None:
 
 
 def _own_master_url(vid: str, master: str, vod: bool = False,
-                    subs: list | None = None) -> dict:
+                    subs: list | None = None, orig: str = "") -> dict:
     """A stream is served through the plugin's own HLS relay: the core's
     relay only follows the host of the resolved URL and Google's segments
     live on other *.googlevideo.com hosts. Needs VASS_PUBLIC_URL.
     ``vod`` masters get filtered to h264 variants (see _filter_master_avc1);
-    ``subs`` ride the session so the relay can sidecar them as WebVTT."""
+    ``subs`` ride the session so the relay can sidecar them as WebVTT;
+    ``orig`` is the uploader's audio language, so the relay can mark that
+    rendition DEFAULT (see _master_prefer_original)."""
     base = os.environ.get("VASS_PUBLIC_URL", "").rstrip("/")
     if not base:
         raise LookupError("YouTube HLS needs VASS_PUBLIC_URL to serve its relay")
@@ -786,6 +859,7 @@ def _own_master_url(vid: str, master: str, vod: bool = False,
     subs = subs or []
     _hls_sessions[tok] = {"vid": vid, "master": master,
                           "ts": time.monotonic(), "vod": vod,
+                          "orig": orig,
                           "subs": [s["url"] for s in subs]}
     for stale in [k for k, v in _hls_sessions.items()
                   if time.monotonic() - v["ts"] > TTL_HLS]:
@@ -884,6 +958,93 @@ def _filter_master_avc1(text: str, floor: int = 0) -> str:
     # still sees the whole ladder; a floor nothing clears changes nothing.
     keep.sort(key=lambda p: (0 if height(p) >= floor else 1, bw(p)))
     return "\n".join(head + [ln for p in keep for ln in p]) + "\n"
+
+
+def _original_lang(info: dict) -> str:
+    """The uploader's own audio language. YouTube marks it in the formats
+    (note «original (default)», language_preference 10; the AI dubs sit at
+    -1) and repeats it top-level (``language``). '' when the video doesn't
+    say — then the master is served as it comes."""
+    best: tuple[int, str] | None = None
+    for f in info.get("formats") or []:
+        lang = str(f.get("language") or "")
+        if not lang:
+            continue
+        if "original" in str(f.get("format_note") or "").lower():
+            return lang
+        lp = f.get("language_preference")
+        if isinstance(lp, (int, float)) and lp > 0 and (best is None or lp > best[0]):
+            best = (int(lp), lang)
+    if best:
+        return best[1]
+    return str(info.get("language") or "").strip()
+
+
+def _master_prefer_original(text: str, orig: str) -> str:
+    """Mark the original-language audio rendition DEFAULT=YES and move it to
+    the head of its group. A multi-language video's master marks NONE of
+    its renditions default and lists the original last (verified
+    2026-12-16 with c3p-DSKf3yo: 42 renditions across two groups, all
+    DEFAULT=NO, Arabic first) — so a player that takes what it sees first
+    (the oven's ffmpeg, dumb devices) plays the Arabic AI dub: the owner's
+    «se oyó en árabe». With a real DEFAULT in every group the oven, hls.js
+    and the portal all start on the uploader's voice, and the core's track
+    popup still switches by forcing DEFAULT on its own pick (that machinery
+    was verified to change the stream — different segment bytes per
+    language — once a DEFAULT exists). No original found, or no renditions:
+    the master rides untouched."""
+    if not orig:
+        return text
+    lines = text.splitlines()
+    want = orig.lower()
+    want_base = want.split("-")[0]
+
+    def is_audio(ln: str) -> bool:
+        return ln.startswith("#EXT-X-MEDIA:") and "TYPE=AUDIO" in ln
+
+    def group_of(ln: str) -> str:
+        m = re.search(r'GROUP-ID="([^"]*)"', ln)
+        return m.group(1) if m else ""
+
+    def is_orig(ln: str) -> bool:
+        m = re.search(r'LANGUAGE="([^"]*)"', ln)
+        lang = (m.group(1) if m else "").lower()
+        if lang and (lang == want or lang.split("-")[0] == want_base):
+            return True
+        n = re.search(r'NAME="([^"]*)"', ln)
+        return bool(n and "original" in n.group(1).lower())
+
+    def promote(run: list[str]) -> list[str]:
+        """One group's renditions with the original first and DEFAULT."""
+        idx = next((k for k, m in enumerate(run) if is_orig(m)), None)
+        if idx is None:
+            return run              # this group keeps what Google said
+        line = run.pop(idx)
+        line = (re.sub(r"\bDEFAULT=(YES|NO)", "DEFAULT=YES", line)
+                if "DEFAULT=" in line else line + ",DEFAULT=YES")
+        run.insert(0, line)
+        return [re.sub(r"\bDEFAULT=YES", "DEFAULT=NO", m) if m is not line
+                else m for m in run]
+
+    # groups are contiguous runs of EXT-X-MEDIA lines (Google's own shape);
+    # each run is rebuilt whole at the spot where it started
+    out: list[str] = []
+    promoted = False
+    i = 0
+    while i < len(lines):
+        if not is_audio(lines[i]):
+            out.append(lines[i])
+            i += 1
+            continue
+        g = group_of(lines[i])
+        run = []
+        while i < len(lines) and is_audio(lines[i]) and group_of(lines[i]) == g:
+            run.append(lines[i])
+            i += 1
+        new = promote(run)
+        promoted = promoted or new is not run
+        out.extend(new)
+    return ("\n".join(out) + "\n") if promoted else text
 
 
 def _pick_muxed(info: dict) -> dict | None:
@@ -1101,7 +1262,8 @@ async def resolve_ref(ref: str) -> dict:
             master = _vod_master(info)
             if master:
                 res = _own_master_url(vid, master, vod=True,
-                                      subs=_subs_of(info))
+                                      subs=_subs_of(info),
+                                      orig=_original_lang(info))
                 quals = await _master_qualities(master)
                 return {"url": res["url"], "headers": {},
                         "subs": res["subs"], **meta,
@@ -1294,14 +1456,21 @@ def _tile_item(t: dict) -> dict | None:
                 except ValueError:
                     pass
     lines = meta.get("lines") or []
-    if lines:
-        items = ((lines[0].get("lineRenderer") or {}).get("items") or [])
-        text = ((items[0].get("lineItemRenderer") or {}).get("text")
-                if items else {}) or {}
-        chan = "".join(r.get("text", "") for r in text.get("runs") or []) \
-            or text.get("simpleText") or ""
+    texts: list[str] = []
+    for ln in lines:
+        items = ((ln.get("lineRenderer") or {}).get("items") or [])
+        for it in items:
+            t = ((it.get("lineItemRenderer") or {}).get("text") or {})
+            texts.append("".join(r.get("text", "") for r in t.get("runs") or [])
+                         or t.get("simpleText") or "")
+    if texts:
+        chan = texts[0]
         if chan:
             item["channel"] = chan
+    # the second line is «X vistas · hace 3 días» (or the English twin):
+    # the tile's own words date it — cheap, no extra request
+    if d := _rel_time_date(" · ".join(texts)):
+        item["upload_date"] = d
     return item
 
 
@@ -1338,9 +1507,12 @@ async def _innertube_payload(browse_id: str) -> dict | None:
         return None
 
     async def fetch():
+        client = dict(_TV_CLIENT)
+        if hl := _yt_lang():       # the TV browse answers in the house
+            client["hl"] = hl      # language too (Sugeridos in English was hl=en)
         r = await _http().post(
             _INNERTUBE_BROWSE,
-            json={"context": {"client": _TV_CLIENT}, "browseId": browse_id},
+            json={"context": {"client": client}, "browseId": browse_id},
             headers={"Authorization": f"Bearer {at}",
                      "X-Youtube-Client-Name": "7",
                      "X-Youtube-Client-Version": _TV_CLIENT["clientVersion"],
@@ -1446,38 +1618,243 @@ async def _channel_list() -> list[dict]:
     return []
 
 
-async def _channel_detail(ref: str) -> dict:
-    """Card of a subscribed channel: its latest videos, from the channel's
-    public videos tab (public: no session needed to read it). An
-    inaccessible channel answers with the reason — never a padded grid."""
-    uc = (ref or "").partition(":")[2]
+# ---- channel card: metadata, dates, real pages ---------------------------------------
+# The lot-3 contract with the core (docs/plugins.md, «La ficha de canal»):
+# a channel card announces channel_meta {avatar, handle, subscribers,
+# videos, description} beside its episodes, and pages are real: the core
+# detects detail(ref, page=0) by signature and «cargar más» accumulates
+# pages while episodes_more holds. The numbers live in
+# the channel's innertube header («624 K suscriptores», «3,5 K vídeos» —
+# localized, so parsed, not trusted to a language); the first page's tiles
+# carry their relative dates there too, which yt-dlp's flat tab doesn't.
+
+_WEB_CLIENT = {"clientName": "WEB", "clientVersion": "2.20251201.00.00"}
+
+_CHANNEL_PAGE = 60   # videos per channel page (the tab's own page size)
+
+
+def _walk_key(o, key: str, out: list) -> None:
+    """Every value stored under `key` anywhere in a payload, in order."""
+    if isinstance(o, dict):
+        if key in o:
+            out.append(o[key])
+        for v in o.values():
+            _walk_key(v, key, out)
+    elif isinstance(o, list):
+        for v in o:
+            _walk_key(v, key, out)
+
+
+def _parse_count(text: str) -> int | None:
+    """'624 K suscriptores' / '3,5 K vídeos' / '1.2M subscribers' → int.
+    YouTube localizes the separator, the spacing and the suffix; anything
+    that doesn't look like a count answers None (honest absence)."""
+    t = str(text or "").replace("\xa0", " ").strip().lower()
+    m = re.search(r"(\d[\d.,]*)\s*(k|m|b)?", t)
+    if not m or not m.group(1).strip(".,"):
+        return None
+    num, suf = m.group(1), m.group(2)
+    # a short tail after a separator is a decimal («3,5 K», «1.2M»); the
+    # rest of the separators are thousands marks («1.234», «1,234,567»)
+    tail = re.search(r"([.,])(\d{1,2})$", num)
+    if tail:
+        num = (num[:tail.start()].replace(",", "").replace(".", "")
+               + "." + tail.group(2))
+    else:
+        num = num.replace(",", "").replace(".", "")
+    try:
+        v = float(num)
+    except ValueError:
+        return None
+    if suf:
+        v *= {"k": 1e3, "m": 1e6, "b": 1e9}[suf]
+    return int(v)
+
+
+_REL_TIME_RE = re.compile(
+    r"hace\s+(\d+)\s*(minutos?|horas?|d[ií]as?|semanas?|meses?|a[nñ]os?)"
+    r"|(\d+)\s*(minutes?|hours?|days?|weeks?|months?|years?)\s*ago", re.I)
+_REL_UNIT = {"minuto": 60, "hora": 3600, "dia": 86400, "semana": 604800,
+             "mes": 2592000, "ano": 31536000, "minute": 60, "hour": 3600,
+             "day": 86400, "week": 604800, "month": 2592000, "year": 31536000}
+
+
+def _rel_time_date(text: str) -> str | None:
+    """'hace 3 meses' / '3 days ago' → an approximate YYYYMMDD — the same
+    approximation YouTube itself shows the viewer. None when the text says
+    nothing."""
+    m = _REL_TIME_RE.search(str(text or ""))
+    if not m:
+        return None
+    n = int(m.group(1) or m.group(3))
+    unit = ((m.group(2) or m.group(4) or "").lower()
+            .replace("í", "i").replace("ñ", "n").rstrip("s"))
+    secs = _REL_UNIT.get(unit)
+    if not secs:
+        return None
+    return time.strftime("%Y%m%d", time.gmtime(time.time() - n * secs))
+
+
+async def _channel_browse(uc: str) -> dict:
+    """One public WEB browse of a channel (no session needed), cached. {}
+    when YouTube doesn't answer — the card then carries what it has."""
+    async def fetch():
+        client = dict(_WEB_CLIENT)
+        if hl := _yt_lang():
+            client["hl"] = hl
+        r = await _http().post(
+            _INNERTUBE_BROWSE,
+            json={"context": {"client": client}, "browseId": uc},
+            headers={"Content-Type": "application/json", "User-Agent": UA})
+        if r.status_code != 200:
+            log.debug("va-yt: channel browse %s → HTTP %d", uc, r.status_code)
+            return {}
+        return r.json()
+
+    try:
+        return await _cached(f"chanbrowse:{uc}", TTL_DET, fetch)
+    except Exception as e:  # noqa: BLE001 — the card degrades, never dies
+        log.debug("va-yt: channel browse %s failed: %s", uc, e)
+        return {}
+
+
+def _channel_meta_of(payload: dict) -> dict:
+    """The channel header as card fields: title, avatar, handle,
+    subscriber_count, video_count, description. Only what the header
+    actually says is announced."""
+    out: dict = {}
+    hdrs: list = []
+    _walk_key(payload, "pageHeaderViewModel", hdrs)
+    if not hdrs:
+        return out
+    h = hdrs[0]
+    title = (((h.get("title") or {}).get("dynamicTextViewModel") or {})
+             .get("text") or {}).get("content")
+    if title:
+        out["title"] = str(title).strip()
+    desc = ((h.get("description") or {}).get("descriptionPreviewViewModel")
+            or {}).get("description") or {}
+    if desc.get("content"):
+        out["description"] = str(desc["content"]).strip()[:4000] or None
+    urls: list = []
+    _walk_key(h.get("image") or {}, "url", urls)
+    if urls:
+        out["avatar"] = str(urls[0])
+    rows = (((h.get("metadata") or {}).get("contentMetadataViewModel")
+             or {}).get("metadataRows") or [])
+    for row in rows:
+        for part in row.get("metadataParts") or []:
+            txt = str(((part.get("text") or {}).get("content")) or "").strip()
+            low = txt.lower()
+            if txt.startswith("@") and len(txt) <= 34:
+                out.setdefault("handle", txt)
+            elif "suscri" in low or "subscri" in low:
+                n = _parse_count(txt)
+                if n is not None:
+                    out.setdefault("subscriber_count", n)
+            elif "víde" in low or "vide" in low:
+                n = _parse_count(txt)
+                if n is not None:
+                    out.setdefault("video_count", n)
+    return {k: v for k, v in out.items() if v}
+
+
+def _channel_tile_dates(payload: dict) -> dict[str, dict]:
+    """video id → {upload_date, view_count} from the header browse's tiles
+    (the first page's worth: deeper pages keep the honest absence)."""
+    out: dict[str, dict] = {}
+    locks: list = []
+    _walk_key(payload, "lockupViewModel", locks)
+    for l in locks:
+        vid = str(l.get("contentId") or "")
+        if not vid:
+            continue
+        rows = (((((l.get("metadata") or {}).get("lockupMetadataViewModel")
+                   or {}).get("metadata") or {})
+                 .get("contentMetadataViewModel") or {}).get("metadataRows")
+                or [])
+        parts = [str(((mp.get("text") or {}).get("content")) or "")
+                 for row in rows for mp in row.get("metadataParts") or []]
+        entry = {"upload_date": _rel_time_date(" · ".join(parts))}
+        for p in parts:
+            low = p.lower()
+            if "visualiza" in low or "view" in low or "vista" in low:
+                entry["view_count"] = _parse_count(p)
+                break
+        out[vid] = {k: v for k, v in entry.items() if v is not None}
+    return out
+
+
+async def _channel_detail(ref: str, page: int = 0) -> dict:
+    """Card of a channel: its metadata (channel_meta: avatar, @handle,
+    subscribers, videos, description — the core's «ficha de canal»
+    contract) and one real page of its videos — 60 per page, newest first,
+    yt-dlp's tab pagination walking the continuations. page is the core's
+    0-based «cargar más» counter (detail(ref, page=0), detected by
+    signature); a legacy ?page=N baked into the ref still pins the base.
+    An inaccessible channel answers with the reason — never a padded grid."""
+    uc, _, q = (ref or "").partition(":")[2].partition("?")
     if not re.fullmatch(r"UC[\w-]{22}", uc):
         raise LookupError(f"unknown channel ref: {ref!r}")
+    legacy = 0
+    for part in q.split("&"):
+        k, _, v = part.partition("=")
+        if k == "page" and v.isdigit():
+            legacy = max(1, int(v))
+    page = (legacy or 1) + max(0, int(page))
+    base_ref = f"ch:{uc}"
+
     name = poster = ""
     try:    # the name is decoration: the videos below are public anyway
         for c in (await _channel_list() if _logged_in() else []):
-            if c["ref"] == ref:
+            if c["ref"] == base_ref:
                 name, poster = c["title"], c.get("poster") or ""
                 break
     except LookupError:
         pass
+    meta = _channel_meta_of(await _channel_browse(uc))
+    name = name or meta.get("title") or uc
+    poster = poster or meta.get("avatar") or ""
 
     async def fetch():
-        info = await _extract_async(f"https://www.youtube.com/channel/{uc}/videos",
-                                    {"extract_flat": "in_playlist",
-                                     "playlistend": 60})
+        info = await _extract_async(
+            f"https://www.youtube.com/channel/{uc}/videos",
+            {"extract_flat": "in_playlist",
+             "playliststart": (page - 1) * _CHANNEL_PAGE + 1,
+             "playlistend": page * _CHANNEL_PAGE})
         return [_video_item(e) for e in (info.get("entries") or [])
                 if e and e.get("id")]
 
     try:
-        vids = await _cached(f"chan:{uc}", TTL_FEED, fetch)
+        vids = await _cached(f"chan:{uc}:{page}", TTL_FEED, fetch)
     except Exception as e:  # noqa: BLE001
         raise LookupError(f"no se pudo leer el canal "
                           f"{name or uc}: {type(e).__name__}")
     if not vids:
         raise LookupError(f"el canal {name or uc} no tiene vídeos accesibles")
-    return {"ref": ref, "title": name or uc, "poster": poster or None,
-            "channel": name or None, "episodes": vids}
+    if page == 1:
+        # the header browse already carried these tiles: their relative
+        # dates and view counts merge in (yt-dlp's flat tab doesn't offer
+        # them, and one request must pay for the whole card)
+        dates = _channel_tile_dates(await _channel_browse(uc))
+        for v in vids:
+            for k, x in dates.get(v["ref"][3:], {}).items():
+                v.setdefault(k, x)
+    card: dict = {"ref": base_ref, "title": name, "poster": poster or None,
+                  "channel": name or None, "episodes": vids,
+                  "episodes_more": len(vids) >= _CHANNEL_PAGE}
+    # the core's channel contract (docs/plugins.md, «La ficha de canal»):
+    # channel_meta decorates the hero; every field optional, absent = unpainted
+    cm: dict = {}
+    for src, dst in (("avatar", "avatar"), ("handle", "handle"),
+                     ("subscriber_count", "subscribers"),
+                     ("video_count", "videos"),
+                     ("description", "description")):
+        if meta.get(src):
+            cm[dst] = meta[src]
+    if cm:
+        card["channel_meta"] = cm
+    return card
 
 
 class _AccountFeedProvider:
@@ -1527,9 +1904,9 @@ class YoutubeSubsProvider(_AccountFeedProvider):
     async def _items(self):
         return await _channel_list()
 
-    async def detail(self, ref: str) -> dict:
+    async def detail(self, ref: str, page: int = 0) -> dict:
         if (ref or "").startswith("ch:"):
-            return await _channel_detail(ref)
+            return await _channel_detail(ref, page)
         return await _video_detail(ref)
 
 
@@ -1635,12 +2012,12 @@ class YoutubeProvider:
                 return items[offset:offset + limit]
         return []
 
-    async def detail(self, ref: str) -> dict:
+    async def detail(self, ref: str, page: int = 0) -> dict:
         # the hub hands every item to its own provider: ch: rows are channel
         # cards, yt: rows (search, trailers, sections) get the video card —
         # the ficha paints the description the core re-forwards from here.
         if (ref or "").startswith("ch:"):
-            return await _channel_detail(ref)
+            return await _channel_detail(ref, page)
         return await _video_detail(ref)
 
     async def resolve(self, ref: str) -> dict:
@@ -1771,6 +2148,10 @@ async def hls_master(vid: str, tok: str, q: int = 360):
         raise HTTPException(502, "the live master did not answer")
     text = (_filter_master_avc1(r.text, floor=max(0, min(q, 720)))
             if ent.get("vod") else r.text)
+    # the uploader's language gets the DEFAULT slot (and the head of its
+    # group): without it a dubbed video starts on whatever rendition Google
+    # listed first — the owner heard an Arabic AI dub on an English video
+    text = _master_prefer_original(text, str(ent.get("orig") or ""))
     return Response(_rewrite_hls(text, vid, tok, str(r.url)),
                     media_type="application/vnd.apple.mpegurl",
                     headers={"Cache-Control": "no-cache"})

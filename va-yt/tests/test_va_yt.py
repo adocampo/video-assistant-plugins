@@ -4,6 +4,7 @@ that travel, the caches, the live flat listing, the HLS rewrite relay and
 the VOD relay that normalizes ranges for the dumb players."""
 import json
 import re
+import sys
 import time
 import types
 from pathlib import Path
@@ -51,6 +52,12 @@ def clean_state(monkeypatch):
     va._login_flow = None
     va._login_error = ""
     monkeypatch.delenv("VASS_PUBLIC_URL", raising=False)
+
+    # offline by default: any HTTP that a test forgot to stub is a bug, not
+    # a silent call to Google. Tests that want a client patch _http themselves.
+    def _no_net():
+        raise RuntimeError("offline test: no real HTTP allowed")
+    monkeypatch.setattr(va, "_http", _no_net)
 
 
 def thumb(url, w):
@@ -1852,3 +1859,307 @@ async def test_browse_pages_deep_capped_at_100(monkeypatch):
     page2 = await va.YoutubeProvider().browse("x", 60, 60)
     assert len(page2) == 40
     assert ex.calls[-1][0] == "ytsearch100:x"
+
+
+# ---- lote 3: idioma de la casa, ficha de canal, fechas, audio original ----------------
+
+def test_yt_lang_defaults_to_the_house_and_maps_hints(monkeypatch):
+    va._api = FakeApi()                       # no config → Spanish house
+    assert va._yt_lang() == "es"
+    va._api = FakeApi({"search_language": "en"})
+    assert va._yt_lang() == "en"
+    va._api = FakeApi({"search_language": "gl-ES"})   # base falls back
+    assert va._yt_lang() == "gl"
+    va._api = FakeApi({"search_language": "xx-YY"})   # unknown rides headers only
+    assert va._yt_lang() == ""
+
+
+def test_extract_pins_the_language_for_yt_dlp(monkeypatch):
+    """yt-dlp forces hl=en (and rewrites our PREF hl) unless the lang
+    extractor arg says otherwise — the owner's English-titled Spanish
+    videos. The seam: a fake yt_dlp records the opts it was built with."""
+    captured = {}
+
+    class FakeYDL:
+        def __init__(self, opts):
+            captured.update(opts)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def extract_info(self, url, download=False):
+            return {"id": "x"}
+
+    fake = types.ModuleType("yt_dlp")
+    fake.YoutubeDL = FakeYDL
+    monkeypatch.setitem(sys.modules, "yt_dlp", fake)
+    va._api = FakeApi({"search_language": "es"})
+    assert va._extract("https://youtu.be/x") == {"id": "x"}
+    assert captured["extractor_args"]["youtube"]["lang"] == ["es"]
+    assert captured["extractor_args"]["youtube"]["approximate_date"] == ["true"]
+    assert captured["accept_language"].startswith("es")
+    assert captured["http_headers"]["Accept-Language"].startswith("es")
+    # extras merge per-client: an android_vr retry must not drop the lang
+    captured.clear()
+    va._extract("https://youtu.be/x", {"extractor_args": {
+        "youtube": {"player_client": ["android_vr"]}}})
+    assert captured["extractor_args"]["youtube"]["player_client"] == ["android_vr"]
+    assert captured["extractor_args"]["youtube"]["lang"] == ["es"]
+
+
+def test_original_lang_finds_the_uploaders_voice():
+    info = {"formats": [
+        {"language": "ar", "format_note": "dubbed-auto"},
+        {"language": "en-US", "format_note": "original (default)",
+         "language_preference": 10}]}
+    assert va._original_lang(info) == "en-US"
+    # no note anywhere: the highest language_preference wins over the dubs
+    info = {"formats": [{"language": "ar", "language_preference": -1},
+                        {"language": "de", "language_preference": 5}]}
+    assert va._original_lang(info) == "de"
+    # nothing in the formats: the top-level language, or honest emptiness
+    assert va._original_lang({"language": "pt", "formats": []}) == "pt"
+    assert va._original_lang({"formats": []}) == ""
+
+
+DUB_MASTER = ('#EXTM3U\n'
+              '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud1",LANGUAGE="ar",'
+              'NAME="Arabic (auto dub)",DEFAULT=NO,AUTOSELECT=YES,'
+              'URI="a-ar.m3u8"\n'
+              '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud1",LANGUAGE="en-US",'
+              'NAME="American English - original",DEFAULT=NO,AUTOSELECT=YES,'
+              'URI="a-en.m3u8"\n'
+              '#EXT-X-STREAM-INF:BANDWIDTH=100,CODECS="avc1",AUDIO="aud1"\n'
+              'v.m3u8\n')
+
+
+def test_master_prefer_original_promotes_the_uploaders_voice():
+    """The Arabic surprise (owner, 2026-12-16): a dubbed video's master
+    marks NO rendition default and lists the original last, so the oven
+    plays the first it sees. The original must come first and be DEFAULT."""
+    out = va._master_prefer_original(DUB_MASTER, "en-US")
+    auds = [l for l in out.splitlines() if "TYPE=AUDIO" in l]
+    assert len(auds) == 2
+    assert 'LANGUAGE="en-US"' in auds[0] and "DEFAULT=YES" in auds[0]
+    assert "DEFAULT=NO" in auds[1]
+    assert "BANDWIDTH" in out                       # the variants stay put
+    # a language that isn't there but no original marker: as it came
+    plain = DUB_MASTER.replace(" - original", "")
+    assert va._master_prefer_original(plain, "fr") == plain
+    # no original known: the master rides untouched
+    assert va._master_prefer_original(DUB_MASTER, "") == DUB_MASTER
+
+
+def test_master_prefer_original_demotes_a_rival_default():
+    rival = DUB_MASTER.replace('LANGUAGE="ar",NAME="Arabic (auto dub)",'
+                               'DEFAULT=NO', 'LANGUAGE="ar",NAME="Arabic",'
+                               'DEFAULT=YES')
+    out = va._master_prefer_original(rival, "en-US")
+    auds = [l for l in out.splitlines() if "TYPE=AUDIO" in l]
+    assert "DEFAULT=YES" in auds[0] and "DEFAULT=NO" in auds[1]
+
+
+def test_master_prefer_original_promotes_in_every_group():
+    """Google's real shape (c3p-DSKf3yo): two audio groups, each with the
+    original last — every group needs its DEFAULT, not just the first."""
+    lines = DUB_MASTER.splitlines()
+    auds1 = [l for l in lines if "TYPE=AUDIO" in l]
+    rest = [l for l in lines if "TYPE=AUDIO" not in l]
+    auds2 = [l.replace("aud1", "aud2") for l in auds1]
+    two = "\n".join([rest[0]] + auds1 + auds2 + rest[1:]) + "\n"
+    out = va._master_prefer_original(two, "en-US")
+    got = [l for l in out.splitlines() if "TYPE=AUDIO" in l]
+    assert len(got) == 4
+    assert "aud1" in got[0] and "en-US" in got[0] and "DEFAULT=YES" in got[0]
+    assert "aud2" in got[2] and "en-US" in got[2] and "DEFAULT=YES" in got[2]
+    assert sum("DEFAULT=YES" in a for a in got) == 2   # one per group
+
+
+async def test_resolve_stores_the_original_language(monkeypatch):
+    va._api = FakeApi()
+    monkeypatch.setenv("VASS_PUBLIC_URL", "http://srv:8099")
+    dubbed = dict(HLS_INFO, language="en-US", formats=HLS_INFO["formats"] + [
+        {"format_id": "251", "vcodec": "none", "acodec": "opus",
+         "protocol": "m3u8_native",
+         "manifest_url": "https://manifest.googlevideo.com/m.m3u8",
+         "language": "en-US", "format_note": "original (default)"}])
+    patch_extract(monkeypatch, lambda url, extra: dubbed)
+    await va.resolve_ref("yt:vidhls")
+    assert va._hls_sessions[next(iter(va._hls_sessions))]["orig"] == "en-US"
+
+
+async def test_hls_master_serves_the_original_as_default(monkeypatch):
+    """End to end on our side: the master the players get must have the
+    uploader's rendition DEFAULT and first — that is what the oven maps."""
+    monkeypatch.setenv("VASS_PUBLIC_URL", "http://srv:8099")
+    res = va._own_master_url("v1", "https://m/master.m3u8", vod=True,
+                             orig="en-US")
+    tok = res["url"].split("/hls/v1/")[1].split("/")[0]
+
+    class DubMaster(FakeClient):
+        async def get(self, url, headers=None):
+            up = FakeUp(200, {"content-type": "application/vnd.apple.mpegurl"},
+                        text=DUB_MASTER)
+            up.url = url
+            return up
+    monkeypatch.setattr(va, "_http", lambda: DubMaster())
+    body = (await va.hls_master("v1", tok)).body.decode()
+    auds = [l for l in body.splitlines() if "TYPE=AUDIO" in l]
+    assert 'LANGUAGE="en-US"' in auds[0] and "DEFAULT=YES" in auds[0]
+
+
+def test_video_item_carries_dates_and_views():
+    ts = 1765000000
+    it = va._video_item({"id": "v1", "title": "t", "view_count": 11000,
+                         "timestamp": ts, "duration": 10})
+    assert it["view_count"] == 11000
+    assert it["upload_date"] == time.strftime("%Y%m%d", time.gmtime(ts))
+    bare = va._video_item({"id": "v2", "title": "t"})
+    assert "upload_date" not in bare and "view_count" not in bare
+
+
+def test_parse_count_reads_localized_counts():
+    assert va._parse_count("624 K suscriptores") == 624_000
+    assert va._parse_count("3,5 K vídeos") == 3_500
+    assert va._parse_count("1.2M subscribers") == 1_200_000
+    assert va._parse_count("123 vídeos") == 123
+    assert va._parse_count("sin número") is None
+    assert va._parse_count("") is None
+
+
+def test_rel_time_dates_from_the_tiles_own_words():
+    def days_ago(n):
+        return time.strftime("%Y%m%d", time.gmtime(time.time() - n))
+    assert va._rel_time_date("1,1 M de visualizaciones · hace 3 días") \
+        == days_ago(3 * 86400)
+    assert va._rel_time_date("2 days ago") == days_ago(2 * 86400)
+    assert va._rel_time_date("hace 1 hora") == days_ago(0)
+    assert va._rel_time_date("hace 2 semanas") == days_ago(14 * 86400)
+    assert va._rel_time_date("sin fecha") is None
+
+
+def test_tile_dates_itself_from_its_words():
+    t = json.loads(json.dumps(TILE))
+    t["metadata"]["tileMetadataRenderer"]["lines"].append(
+        {"lineRenderer": {"items": [{"lineItemRenderer": {"text": {"runs": [
+            {"text": "1,1 M de visualizaciones · hace 3 días"}]}}}]}})
+    it = va._tile_item(t)
+    assert it["channel"] == "Canal Uno"
+    assert it["upload_date"] == time.strftime(
+        "%Y%m%d", time.gmtime(time.time() - 3 * 86400))
+
+
+async def test_innertube_browse_asks_for_the_house_language(monkeypatch):
+    """Sugeridos came back titled in English: the TV browse never said hl."""
+    va._api = FakeApi({"yt_tokens": {"access_token": "AT",
+                                     "expires": time.time() + 3600}})
+    sent = {}
+
+    class CapClient:
+        async def post(self, url, json=None, headers=None):
+            sent.update(json)
+            return OAuthResp(json_data={})
+    monkeypatch.setattr(va, "_http", lambda: CapClient())
+    await va._innertube_payload("FEsubscriptions")
+    assert sent["context"]["client"]["hl"] == "es"
+
+
+# the shape captured live off youtube.com (2026-12-16, Alán Barroso):
+# the header carries the counts, the tiles their relative dates
+CHAN_BROWSE = {
+    "header": {"pageHeaderViewModel": {
+        "title": {"dynamicTextViewModel": {"text": {"content": "Alán Barroso"}}},
+        "image": {"decoratedAvatarViewModel": {"avatar": {"avatarViewModel": {
+            "image": {"sources": [{"url": "https://yt3.example/avatar.jpg"}]}}}}},
+        "description": {"descriptionPreviewViewModel": {"description": {
+            "content": "Vídeos diarios. Novedades."}}},
+        "metadata": {"contentMetadataViewModel": {"metadataRows": [
+            {"metadataParts": [{"text": {"content": "@AlanBarrosoClips"}}]},
+            {"metadataParts": [
+                {"text": {"content": "624 K suscriptores"}},
+                {"text": {"content": "3,5 K vídeos"}},
+            ]},
+        ]}},
+    }},
+    "contents": {"lockups": [{"lockupViewModel": {
+        "contentId": "aaa111aaa111",
+        "metadata": {"lockupMetadataViewModel": {
+            "title": {"content": "t"},
+            "metadata": {"contentMetadataViewModel": {"metadataRows": [
+                {"metadataParts": [
+                    {"text": {"content": "1,1 M de visualizaciones"}}]},
+                {"metadataParts": [{"text": {"content": "hace 3 días"}}]},
+            ]}},
+        }},
+    }}]},
+}
+
+
+def test_channel_meta_of_reads_the_header():
+    meta = va._channel_meta_of(CHAN_BROWSE)
+    assert meta["title"] == "Alán Barroso"
+    assert meta["handle"] == "@AlanBarrosoClips"
+    assert meta["subscriber_count"] == 624_000
+    assert meta["video_count"] == 3_500
+    assert meta["description"] == "Vídeos diarios. Novedades."
+    assert meta["avatar"] == "https://yt3.example/avatar.jpg"
+    assert va._channel_meta_of({}) == {}
+
+
+def test_channel_tile_dates_reads_the_tiles():
+    dates = va._channel_tile_dates(CHAN_BROWSE)
+    assert dates["aaa111aaa111"]["view_count"] == 1_100_000
+    assert dates["aaa111aaa111"]["upload_date"] == time.strftime(
+        "%Y%m%d", time.gmtime(time.time() - 3 * 86400))
+
+
+async def test_channel_detail_announces_metadata_and_dates(monkeypatch):
+    """Lote 3 contract with the core (the «ficha de canal»): the card
+    announces channel_meta — avatar, @handle, subscribers, videos,
+    description — and its rows carry the dates the header's own tiles
+    knew about."""
+    va._api = FakeApi()
+    patch_extract(monkeypatch, lambda url, extra: FEED_ITEMS)
+
+    async def fake_browse(uc):
+        return CHAN_BROWSE
+    monkeypatch.setattr(va, "_channel_browse", fake_browse)
+    d = await va._channel_detail("ch:UC-szrWWIUhm8Imy9s8fWHng")
+    cm = d["channel_meta"]
+    assert cm["avatar"] == "https://yt3.example/avatar.jpg"
+    assert cm["handle"] == "@AlanBarrosoClips"
+    assert cm["subscribers"] == 624_000
+    assert cm["videos"] == 3_500
+    assert cm["description"] == "Vídeos diarios. Novedades."
+    first = d["episodes"][0]
+    assert first["ref"] == "yt:aaa111aaa111"
+    assert first["view_count"] == 1_100_000
+    assert "upload_date" in first
+    assert d["episodes_more"] is False
+
+
+async def test_channel_pages_are_real(monkeypatch):
+    """The 60-row wall was a hard cut: pages are real now, 60 at a time.
+    The core's contract: detail(ref, page) with page 0-based, detected by
+    signature, and episodes_more while the page came back full."""
+    va._api = FakeApi()
+    sixty = {"entries": [{"id": f"v{i}", "title": f"t{i}", "duration": 10}
+                         for i in range(60)]}
+    ex = patch_extract(monkeypatch, lambda url, extra: sixty)
+
+    async def no_browse(uc):
+        return {}
+    monkeypatch.setattr(va, "_channel_browse", no_browse)
+    d = await va._channel_detail("ch:UC-szrWWIUhm8Imy9s8fWHng", 1)
+    url, extra = ex.calls[0]
+    assert extra["playliststart"] == 61 and extra["playlistend"] == 120
+    assert d["ref"] == "ch:UC-szrWWIUhm8Imy9s8fWHng"   # the page is not the ref
+    assert d["episodes_more"] is True
+    # the provider's detail accepts the second positional (the core's
+    # signature detection for «cargar más»)
+    import inspect
+    sig = inspect.signature(va.YoutubeSubsProvider().detail)
+    assert list(sig.parameters)[1] == "page"
