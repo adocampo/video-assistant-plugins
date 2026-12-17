@@ -2038,6 +2038,12 @@ def test_rel_time_dates_from_the_tiles_own_words():
     assert va._rel_time_date("2 days ago") == days_ago(2 * 86400)
     assert va._rel_time_date("hace 1 hora") == days_ago(0)
     assert va._rel_time_date("hace 2 semanas") == days_ago(14 * 86400)
+    # «mes» ends in s and IS the unit: the plural strip must not eat it
+    # (the 17-dic bug: every «hace 1 mes» row silently lost its date)
+    assert va._rel_time_date("hace 1 mes") == days_ago(30 * 86400)
+    assert va._rel_time_date("hace 3 meses") == days_ago(90 * 86400)
+    assert va._rel_time_date("1 month ago") == days_ago(30 * 86400)
+    assert va._rel_time_date("hace 1 año") == days_ago(365 * 86400)
     assert va._rel_time_date("sin fecha") is None
 
 
@@ -2119,8 +2125,8 @@ def test_channel_tile_dates_reads_the_tiles():
 async def test_channel_detail_announces_metadata_and_dates(monkeypatch):
     """Lote 3 contract with the core (the «ficha de canal»): the card
     announces channel_meta — avatar, @handle, subscribers, videos,
-    description — and its rows carry the dates the header's own tiles
-    knew about."""
+    description. When the Videos tab doesn't answer (here: offline _http),
+    the flat fallback merges the dates the header's own tiles knew."""
     va._api = FakeApi()
     patch_extract(monkeypatch, lambda url, extra: FEED_ITEMS)
 
@@ -2163,3 +2169,140 @@ async def test_channel_pages_are_real(monkeypatch):
     import inspect
     sig = inspect.signature(va.YoutubeSubsProvider().detail)
     assert list(sig.parameters)[1] == "page"
+
+
+# ---- channel Videos tab through innertube: every row dated (0.8.1) ----------------
+
+def _lockup_row(vid, title, views, when, dur="20:31"):
+    """One Videos-tab row as the WEB lockupViewModel answers it (shape
+    captured live 2026-12-17, Alán Barroso: «82 K visualizaciones» and
+    «hace 13 horas» in the metadata words, the duration as a badge)."""
+    return {"richItemRenderer": {"content": {"lockupViewModel": {
+        "contentId": vid,
+        "contentImage": {"thumbnailViewModel": {
+            "image": {"sources": [{"url": f"https://i.example/{vid}.jpg",
+                                   "width": 720}]},
+            "overlays": [{"thumbnailBottomOverlayViewModel": {"badges": [
+                {"thumbnailBadgeViewModel": {"text": dur}}]}}]},
+        },
+        "metadata": {"lockupMetadataViewModel": {
+            "title": {"content": title},
+            "metadata": {"contentMetadataViewModel": {"metadataRows": [
+                {"metadataParts": [
+                    {"text": {"content": views}},
+                    {"text": {"content": when}}]},
+            ]}},
+        }},
+    }}}}
+
+
+CHAN_TAB_PAGE = {"contents": {"twoColumnBrowseResultsRenderer": {"tabs": [
+    {"tabRenderer": {"content": {"richGridRenderer": {"contents": [
+        _lockup_row("aaa111aaa111", "POCAS HORAS...",
+                    "82 K visualizaciones", "hace 13 horas"),
+        _lockup_row("bbb222bbb222", "TRUMP ENLOQUECE",
+                    "128 K visualizaciones", "hace 15 horas", "1:02:03"),
+        {"continuationItemRenderer": {"continuationEndpoint": {
+            "continuationCommand": {"token": "TOK-P2"}}}},
+    ]}}}}]}}}
+
+CHAN_TAB_CONT = {"onResponseReceivedActions": [
+    {"appendContinuationItemsAction": {"continuationItems": [
+        _lockup_row("ccc333ccc333", "EL JUICIO",
+                    "191 K visualizaciones", "hace 2 semanas"),
+    ]}}]}
+
+
+class TabClient:
+    """Answers the innertube calls of the tab route in request order."""
+
+    def __init__(self, pages):
+        self.pages = pages
+        self.sent = []
+
+    async def post(self, url, json=None, headers=None):
+        self.sent.append(json)
+        return OAuthResp(json_data=self.pages[len(self.sent) - 1])
+
+
+def test_videos_tab_params_prefers_the_channels_own_endpoint():
+    payload = {"tabs": [{"tabRenderer": {
+        "endpoint": {
+            "commandMetadata": {"webCommandMetadata": {"url": "/@x/videos"}},
+            "browseEndpoint": {"browseId": "UCx", "params": "P1"}}}}]}
+    assert va._videos_tab_params(payload) == "P1"
+    # a dry header falls back to the known static params
+    assert va._videos_tab_params({}) == va._VIDEOS_TAB_PARAMS
+
+
+def test_tab_row_reads_the_video_renderer_shape():
+    row = {"videoRenderer": {
+        "videoId": "vid123",
+        "title": {"runs": [{"text": "título"}]},
+        "publishedTimeText": {"simpleText": "hace 3 días"},
+        "viewCountText": {"runs": [{"text": "1,1 M de visualizaciones"}]},
+        "lengthText": {"simpleText": "12:34"},
+        "thumbnails": [{"url": "https://i.example/t.jpg", "width": 480}]}}
+    it = va._tab_row_item({"richItemRenderer": {"content": row}})
+    assert it["ref"] == "yt:vid123" and it["title"] == "título"
+    assert it["upload_date"] == time.strftime(
+        "%Y%m%d", time.gmtime(time.time() - 3 * 86400))
+    assert it["view_count"] == 1_100_000
+    assert it["duration_ms"] == (12 * 60 + 34) * 1000
+    assert it["poster"] == "https://i.example/t.jpg"
+
+
+def test_tab_row_live_says_live_and_keeps_the_honest_absence():
+    it = va._tab_row_item(_lockup_row("live123", "DIRECTO",
+                                      "1,2 K viendo ahora", "",
+                                      dur="EN DIRECTO"))
+    assert it["live"] is True                      # no duration: live
+    assert it["view_count"] == 1_200
+    assert "upload_date" not in it                 # «EN DIRECTO» dates nothing
+
+
+async def test_channel_tab_pages_date_every_row(monkeypatch):
+    """The owner's complaint (17-dic): only the first rows carried dates.
+    The tab's own rows know theirs — page 1 AND page 2, one request each."""
+    va._api = FakeApi()
+
+    async def fake_browse(uc):
+        return CHAN_BROWSE
+    monkeypatch.setattr(va, "_channel_browse", fake_browse)
+    client = TabClient([CHAN_TAB_PAGE, CHAN_TAB_CONT])
+    monkeypatch.setattr(va, "_http", lambda: client)
+
+    d = await va._channel_detail("ch:UC-szrWWIUhm8Imy9s8fWHng")
+    eps = d["episodes"]
+    assert [e["ref"] for e in eps] == ["yt:aaa111aaa111", "yt:bbb222bbb222"]
+    assert all("upload_date" in e and "view_count" in e for e in eps)
+    assert eps[0]["upload_date"] == time.strftime(
+        "%Y%m%d", time.gmtime(time.time() - 13 * 3600))
+    assert eps[0]["view_count"] == 82_000
+    assert eps[1]["duration_ms"] == (3600 + 2 * 60 + 3) * 1000
+    assert eps[0]["channel"] == "Alán Barroso"     # from the header meta
+    assert d["episodes_more"] is True
+    # the tab was opened with the params the channel's own endpoint says
+    assert client.sent[0]["params"] == va._VIDEOS_TAB_PARAMS
+    # page 1 rides the continuation token page 0 left behind
+    d2 = await va._channel_detail("ch:UC-szrWWIUhm8Imy9s8fWHng", 1)
+    assert client.sent[1]["continuation"] == "TOK-P2"
+    e2 = d2["episodes"][0]
+    assert e2["ref"] == "yt:ccc333ccc333"
+    assert "upload_date" in e2 and e2["view_count"] == 191_000
+    assert d2["episodes_more"] is False
+
+
+async def test_channel_tab_dead_falls_back_to_the_flat_tab(monkeypatch):
+    """innertube silent (offline _http): the yt-dlp flat tab still lists
+    the videos and the header tiles date what they know — the 0.8.0 card."""
+    va._api = FakeApi()
+    patch_extract(monkeypatch, lambda url, extra: FEED_ITEMS)
+
+    async def fake_browse(uc):
+        return CHAN_BROWSE
+    monkeypatch.setattr(va, "_channel_browse", fake_browse)
+    d = await va._channel_detail("ch:UC-szrWWIUhm8Imy9s8fWHng")
+    assert [e["ref"] for e in d["episodes"]] == ["yt:aaa111aaa111",
+                                                 "yt:bbb222bbb222"]
+    assert d["episodes"][0]["view_count"] == 1_100_000   # merged from tiles

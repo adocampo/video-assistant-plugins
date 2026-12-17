@@ -276,3 +276,34 @@ cookies) necesita la mano del dueño.
   Plugin: la clave de caché del search lleva ahora el tamaño de fetch (una
   búsqueda corta no topea a la rejilla profunda) y browse pagina con tope
   100. Subir el limit de la SPA es del core (en su INBOX).
+
+## 0.8.1 (2026-12-17): fechas en TODAS las filas del grid de canal
+
+Queja del owner: casi ninguna fila del grid de canal traía fecha (solo las
+primeras losetas del header). Dos causas, ambas arregladas:
+
+1. **El grid ahora lee el tab de Vídeos por innertube directamente**
+   (`_channel_tab_page`): el browse del tab (`browseId` + `params` del
+   propio endpoint de pestaña, extraídos del header — fallback estático
+   `EgZ2aWRlb3PyBgQKAjoA`) trae en CADA fila sus palabras de metadata
+   («82 K visualizaciones», «hace 13 horas») y la duración como badge de la
+   miniatura. Paginación = cadena de continuaciones: página 0 es el browse
+   del tab, página N el token que dejó la N-1 (cacheada cada página 5 min);
+   «cargar más» cuesta 1 request por página y `episodes_more` es la
+   existencia del token, no un tamaño de página. El tamaño de página pasa de
+   60 (ventana de yt-dlp) al propio de YouTube (~30): al core le da igual,
+   solo acumula mientras `episodes_more`.
+   Fallback intacto: si innertube no responde, el tab plano de yt-dlp de
+   0.8.0 sigue listando (y las losetas del header siguen fechando lo que
+   cubren). Verificado vivo 17-dic: Alán Barroso y Miguel Charisteas,
+   páginas 1 y 2 → 30/30 filas con fecha y vistas, solape 0, 0,2–0,8 s/página.
+2. **Bug preexistente en `_rel_time_date`**: «hace 1 mes» nunca tuvo fecha.
+   La regex solo conocía `meses?` (que no casa el singular) y la normalización
+   hacía `"mes".rstrip("s")` → `"me"`. Consecuencia visible: en canales con
+   vídeos de más de un mes, las filas «hace 1 mes» perdían la fecha en
+   cualquier superficie (también en los tiles del header desde 0.8.0).
+   Arreglado con `mes(?:es)?` en la regex y `meses` en la tabla de unidades.
+
+Contrato con el core: sin cambios — `upload_date` `YYYYMMDD` cuando la fila
+la sabe (las filas en directo honestamente no la traen), `view_count`
+entero, `channel_meta` y `detail(ref, page=0)`+`episodes_more` igual.

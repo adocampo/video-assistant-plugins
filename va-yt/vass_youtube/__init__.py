@@ -79,9 +79,10 @@ language (the ``lang`` extractor arg — yt-dlp forces hl=en otherwise, which
 is why Spanish videos came back titled in English), and the TV innertube
 path sends the same ``hl``. A channel card (``ch:``) announces
 ``channel_meta`` (avatar, @handle, subscribers, videos, description — the
-core's «ficha de canal»), pages 60 real videos at a time
+core's «ficha de canal») and its Videos tab rides innertube directly
 (``detail(ref, page=0)`` + ``episodes_more`` drive the core's «cargar
-más»), and rows carry upload_date/view_count where the surface knows them.
+más»): every row of every page carries its ``upload_date``/``view_count``
+because the tab itself says them («hace 13 horas», «82 K visualizaciones»).
 A multi-language video's master marks the uploader's own audio DEFAULT in
 every group (YouTube marks none and lists the original last — the owner's
 Arabic surprise); the core's track popup switches by forcing DEFAULT on its
@@ -110,7 +111,7 @@ from urllib.parse import quote, unquote, urljoin, urlparse
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 
-__version__ = "0.8.0"
+__version__ = "0.8.1"
 
 log = logging.getLogger("va.yt")
 
@@ -728,8 +729,10 @@ def _video_item(e: dict) -> dict:
     }
     # when the row was born with a date or a view count, it travels: the
     # core paints «hace X» without paying an extraction per row. Flat tabs
-    # rarely carry either — the channel card merges what its header browse
-    # knows (see _channel_detail), the TV tiles parse their own text.
+    # rarely carry either — the channel card reads its tab through innertube,
+    # whose rows know their own dates (see _channel_tab_page), and merges
+    # the header tiles when the flat fallback answers; the TV tiles parse
+    # their own text.
     up = e.get("upload_date")
     if not up and e.get("timestamp"):
         try:
@@ -1625,8 +1628,10 @@ async def _channel_list() -> list[dict]:
 # detects detail(ref, page=0) by signature and «cargar más» accumulates
 # pages while episodes_more holds. The numbers live in
 # the channel's innertube header («624 K suscriptores», «3,5 K vídeos» —
-# localized, so parsed, not trusted to a language); the first page's tiles
-# carry their relative dates there too, which yt-dlp's flat tab doesn't.
+# localized, so parsed, not trusted to a language); the rows of the Videos
+# tab say their own dates and view counts («hace 13 horas», «82 K
+# visualizaciones»), so the grid reads the tab through innertube directly:
+# every row of every page is dated, and each page costs one request.
 
 _WEB_CLIENT = {"clientName": "WEB", "clientVersion": "2.20251201.00.00"}
 
@@ -1672,10 +1677,11 @@ def _parse_count(text: str) -> int | None:
 
 
 _REL_TIME_RE = re.compile(
-    r"hace\s+(\d+)\s*(minutos?|horas?|d[ií]as?|semanas?|meses?|a[nñ]os?)"
+    r"hace\s+(\d+)\s*(minutos?|horas?|d[ií]as?|semanas?|mes(?:es)?|a[nñ]os?)"
     r"|(\d+)\s*(minutes?|hours?|days?|weeks?|months?|years?)\s*ago", re.I)
 _REL_UNIT = {"minuto": 60, "hora": 3600, "dia": 86400, "semana": 604800,
-             "mes": 2592000, "ano": 31536000, "minute": 60, "hour": 3600,
+             "mes": 2592000, "meses": 2592000, "ano": 31536000,
+             "minute": 60, "hour": 3600,
              "day": 86400, "week": 604800, "month": 2592000, "year": 31536000}
 
 
@@ -1688,8 +1694,11 @@ def _rel_time_date(text: str) -> str | None:
         return None
     n = int(m.group(1) or m.group(3))
     unit = ((m.group(2) or m.group(4) or "").lower()
-            .replace("í", "i").replace("ñ", "n").rstrip("s"))
-    secs = _REL_UNIT.get(unit)
+            .replace("í", "i").replace("ñ", "n"))
+    # «mes» is a unit that already ends in s: the plural strip is a fallback
+    # for words the table only knows singular, never a rewrite of «mes»
+    # into «me» (which silently dated nothing «hace 1 mes» — 17-dic)
+    secs = _REL_UNIT.get(unit) or _REL_UNIT.get(unit.rstrip("s"))
     if not secs:
         return None
     return time.strftime("%Y%m%d", time.gmtime(time.time() - n * secs))
@@ -1761,7 +1770,8 @@ def _channel_meta_of(payload: dict) -> dict:
 
 def _channel_tile_dates(payload: dict) -> dict[str, dict]:
     """video id → {upload_date, view_count} from the header browse's tiles
-    (the first page's worth: deeper pages keep the honest absence)."""
+    — only what the first screen shows: this is the flat fallback's merge,
+    the tab route knows every row's date (see _channel_tab_page)."""
     out: dict[str, dict] = {}
     locks: list = []
     _walk_key(payload, "lockupViewModel", locks)
@@ -1785,14 +1795,171 @@ def _channel_tile_dates(payload: dict) -> dict[str, dict]:
     return out
 
 
+_VIDEOS_TAB_PARAMS = "EgZ2aWRlb3PyBgQKAjoA"   # the WEB /videos tab of a channel
+
+
+def _videos_tab_params(payload: dict) -> str:
+    """The params that open a channel's Videos tab, as the channel's own
+    tab endpoint carries them. The tab title is localized («Vídeos»,
+    «Videos», «Shorts» is not) so the endpoint URL is the honest key; the
+    known static answers when the header browse came back dry."""
+    tabs: list = []
+    _walk_key(payload, "tabRenderer", tabs)
+    for t in tabs:
+        ep = t.get("endpoint") or {}
+        url = (((ep.get("commandMetadata") or {}).get("webCommandMetadata")
+                or {}).get("url") or "")
+        if url.endswith("/videos"):
+            if p := str((ep.get("browseEndpoint") or {}).get("params") or ""):
+                return p
+    return _VIDEOS_TAB_PARAMS
+
+
+def _dur_badge(text: str) -> int | None:
+    """'20:31' / '1:02:03' → seconds; 'EN DIRECTO' and friends → None."""
+    t = str(text or "").strip()
+    if not re.fullmatch(r"\d{1,3}(:\d{2}){1,2}", t):
+        return None
+    secs = 0
+    for part in t.split(":"):
+        secs = secs * 60 + int(part)
+    return secs
+
+
+def _row_views_date(parts: list[str]) -> tuple[int | None, str | None]:
+    """The metadata words of a row → (view_count, upload_date). The words
+    are localized («82 K visualizaciones», «hace 13 horas»): the count is
+    only read where the words say views (a bare number would otherwise
+    turn «hace 13 horas» into 13 views), the date rides the relative-time
+    parser whatever the language."""
+    views = None
+    for p in parts:
+        low = p.lower()
+        if any(w in low for w in ("visualiza", "reproducci", "view",
+                                  "watch", "vista", "vien")):
+            views = _parse_count(p)
+            break
+    return views, _rel_time_date(" · ".join(parts))
+
+
+def _tab_row_item(it: dict) -> dict | None:
+    """One row of the Videos tab grid → a card item, its date and view
+    count included when the row says them. Two shapes ride the same tab:
+    the new WEB lockupViewModel (metadata words, duration as a thumbnail
+    badge) and the classic videoRenderer/playlistVideoRenderer
+    (publishedTimeText/viewCountText/lengthText)."""
+    c = (it.get("richItemRenderer") or {}).get("content") or {}
+    if l := c.get("lockupViewModel"):
+        vid = str(l.get("contentId") or "")
+        md = ((l.get("metadata") or {}).get("lockupMetadataViewModel") or {})
+        title = str(((md.get("title") or {}).get("content")) or "")
+        srcs = (((((l.get("contentImage") or {}).get("thumbnailViewModel")
+                   or {}).get("image") or {}).get("sources")) or [])
+        poster = (max(srcs, key=lambda s: s.get("width") or 0).get("url")
+                  if srcs else None)
+        badges: list = []
+        _walk_key(l.get("contentImage") or {}, "thumbnailBadgeViewModel",
+                  badges)
+        dur = next((d for b in badges
+                    if (d := _dur_badge(b.get("text"))) is not None), None)
+        rows = (((md.get("metadata") or {}).get("contentMetadataViewModel")
+                 or {}).get("metadataRows") or [])
+        parts = [str(((mp.get("text") or {}).get("content")) or "")
+                 for row in rows for mp in row.get("metadataParts") or []]
+    elif vr := (c.get("videoRenderer") or c.get("playlistVideoRenderer")):
+        vid = str(vr.get("videoId") or "")
+        title = "".join(str(r.get("text") or "")
+                        for r in ((vr.get("title") or {}).get("runs") or []))
+        poster = _best_thumb({"thumbnails": vr.get("thumbnails") or []})
+        dur = _dur_badge(((vr.get("lengthText") or {}).get("simpleText")) or "")
+        parts = []
+        for key in ("publishedTimeText", "viewCountText"):
+            t = vr.get(key) or {}
+            txt = str(t.get("simpleText") or "".join(
+                str(r.get("text") or "") for r in t.get("runs") or []))
+            if txt:
+                parts.append(txt)
+    else:
+        return None
+    if not vid:
+        return None
+    views, up = _row_views_date(parts)
+    entry: dict = {"id": vid, "title": title, "duration": dur}
+    if poster:
+        entry["thumbnail"] = poster
+    if views is not None:
+        entry["view_count"] = views
+    if up:
+        entry["upload_date"] = up
+    return _video_item(entry)
+
+
+def _grid_rows(payload: dict) -> tuple[list[dict], str | None]:
+    """The rows of a tab page — the richGrid's own contents on the first
+    page, the continuation's appended items on deeper ones — and the token
+    of the next page, when YouTube offers one."""
+    items: list = []
+    grids: list = []
+    _walk_key(payload, "richGridRenderer", grids)
+    for g in grids:
+        items.extend(g.get("contents") or [])
+    for act in payload.get("onResponseReceivedActions") or []:
+        if ac := act.get("appendContinuationItemsAction"):
+            items.extend(ac.get("continuationItems") or [])
+    conts: list = []
+    _walk_key(items, "continuationItemRenderer", conts)
+    token = None
+    for c in reversed(conts):
+        if tok := (((c.get("continuationEndpoint") or {})
+                    .get("continuationCommand") or {}).get("token")):
+            token = str(tok)
+            break
+    return items, token
+
+
+async def _channel_tab_page(uc: str, index: int) -> dict:
+    """One page of the channel's Videos tab: {"rows": items, "more": bool,
+    "token": next}. The tab is a continuation chain: page 0 is a browse of
+    the tab itself, page N the token page N-1 left behind — so «cargar más»
+    costs one request per page once the first is cached, and every row
+    arrives with the date and views the tab itself says. Raises when the
+    tab doesn't answer: the flat yt-dlp route still knows the videos."""
+    async def fetch():
+        if index == 0:
+            payload = await _channel_browse(uc)   # cached: the header too
+            body = {"browseId": uc, "params": _videos_tab_params(payload)}
+        else:
+            prev = await _channel_tab_page(uc, index - 1)
+            if not prev.get("token"):
+                raise LookupError("the channel tab has no deeper page")
+            body = {"continuation": prev["token"]}
+        client = dict(_WEB_CLIENT)
+        if hl := _yt_lang():
+            client["hl"] = hl
+        r = await _http().post(
+            _INNERTUBE_BROWSE,
+            json={"context": {"client": client}, **body},
+            headers={"Content-Type": "application/json", "User-Agent": UA})
+        if r.status_code != 200:
+            raise LookupError(f"videos tab → HTTP {r.status_code}")
+        items, token = _grid_rows(r.json())
+        rows = [row for it in items if (row := _tab_row_item(it))]
+        return {"rows": rows, "more": bool(token), "token": token}
+
+    return await _cached(f"chantab:{uc}:{index}", TTL_FEED, fetch)
+
+
 async def _channel_detail(ref: str, page: int = 0) -> dict:
     """Card of a channel: its metadata (channel_meta: avatar, @handle,
     subscribers, videos, description — the core's «ficha de canal»
-    contract) and one real page of its videos — 60 per page, newest first,
-    yt-dlp's tab pagination walking the continuations. page is the core's
+    contract) and one real page of its videos — newest first, riding the
+    Videos tab's own continuation chain through innertube, so every row
+    carries the date and views the tab says it knows. page is the core's
     0-based «cargar más» counter (detail(ref, page=0), detected by
     signature); a legacy ?page=N baked into the ref still pins the base.
-    An inaccessible channel answers with the reason — never a padded grid."""
+    When innertube doesn't answer, yt-dlp's flat tab is the fallback (no
+    dates beyond what the header tiles know). An inaccessible channel
+    answers with the reason — never a padded grid."""
     uc, _, q = (ref or "").partition(":")[2].partition("?")
     if not re.fullmatch(r"UC[\w-]{22}", uc):
         raise LookupError(f"unknown channel ref: {ref!r}")
@@ -1825,24 +1992,38 @@ async def _channel_detail(ref: str, page: int = 0) -> dict:
         return [_video_item(e) for e in (info.get("entries") or [])
                 if e and e.get("id")]
 
+    vids: list = []
+    more = False
     try:
-        vids = await _cached(f"chan:{uc}:{page}", TTL_FEED, fetch)
-    except Exception as e:  # noqa: BLE001
-        raise LookupError(f"no se pudo leer el canal "
-                          f"{name or uc}: {type(e).__name__}")
+        tab = await _channel_tab_page(uc, page - 1)
+        vids, more = tab["rows"], tab["more"]
+    except Exception as e:  # noqa: BLE001 — the flat tab may still know them
+        log.debug("va-yt: channel tab %s p%d failed: %s", uc, page, e)
+    if not vids:
+        # innertube didn't answer: yt-dlp's flat tab still lists the videos
+        # (without dates — the header's own tiles date the first page there)
+        try:
+            vids = await _cached(f"chan:{uc}:{page}", TTL_FEED, fetch)
+        except Exception as e:  # noqa: BLE001
+            raise LookupError(f"no se pudo leer el canal "
+                              f"{name or uc}: {type(e).__name__}")
+        more = len(vids) >= _CHANNEL_PAGE
+        if page == 1:
+            # the header browse already carried these tiles: their relative
+            # dates and view counts merge in (yt-dlp's flat tab doesn't
+            # offer them, and one request must pay for the whole card)
+            dates = _channel_tile_dates(await _channel_browse(uc))
+            for v in vids:
+                for k, x in dates.get(v["ref"][3:], {}).items():
+                    v.setdefault(k, x)
     if not vids:
         raise LookupError(f"el canal {name or uc} no tiene vídeos accesibles")
-    if page == 1:
-        # the header browse already carried these tiles: their relative
-        # dates and view counts merge in (yt-dlp's flat tab doesn't offer
-        # them, and one request must pay for the whole card)
-        dates = _channel_tile_dates(await _channel_browse(uc))
-        for v in vids:
-            for k, x in dates.get(v["ref"][3:], {}).items():
-                v.setdefault(k, x)
+    for v in vids:
+        if not v.get("channel"):
+            v["channel"] = name or None
     card: dict = {"ref": base_ref, "title": name, "poster": poster or None,
                   "channel": name or None, "episodes": vids,
-                  "episodes_more": len(vids) >= _CHANNEL_PAGE}
+                  "episodes_more": more}
     # the core's channel contract (docs/plugins.md, «La ficha de canal»):
     # channel_meta decorates the hero; every field optional, absent = unpainted
     cm: dict = {}

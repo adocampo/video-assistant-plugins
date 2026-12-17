@@ -9,7 +9,7 @@ which is the package's only extraction dependency.
 |---|---|
 | `youtube` | any video: search (`ytsearch`), refs `yt:<video_id>` |
 | `youtube_live` | the **currently live** streams of the channels you add (24/7 radios, event channels) — they show up in the TV view as «YouTube · Live» |
-| `youtube_subs` | the channels your account follows, as entities — each row opens the channel's card with its latest videos (login required) |
+| `youtube_subs` | the channels your account follows, as entities — each row opens the channel's card: its videos grid through innertube, every row dated (`upload_date`) and with its views, real pages via «cargar más» (login required) |
 | `youtube_mine` | your own uploads (login required) |
 | `youtube_wlater` | your watch-later (login required) |
 | `youtube_history` | your history — what YouTube gets closest to «in progress» (login required) |
