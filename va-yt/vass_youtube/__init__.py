@@ -81,8 +81,12 @@ path sends the same ``hl``. A channel card (``ch:``) announces
 ``channel_meta`` (avatar, @handle, subscribers, videos, description — the
 core's «ficha de canal») and its Videos tab rides innertube directly
 (``detail(ref, page=0)`` + ``episodes_more`` drive the core's «cargar
-más»): every row of every page carries its ``upload_date``/``view_count``
-because the tab itself says them («hace 13 horas», «82 K visualizaciones»).
+más»): every row carries its ``view_count``, and its ``upload_date``
+wherever the day is actually known — the RSS feed's exact time for the
+latest 15 uploads, the tab's own words («hace 13 horas») when they pin
+the day or week. «hace 1 mes»/«hace 1 año» are 30/365-day windows, not
+dates: those rows honestly carry none (the core paints nothing rather
+than a fabricated day — see _rel_time_date).
 A multi-language video's master marks the uploader's own audio DEFAULT in
 every group (YouTube marks none and lists the original last — the owner's
 Arabic surprise); the core's track popup switches by forcing DEFAULT on its
@@ -106,12 +110,13 @@ import secrets
 import tempfile
 import time
 import uuid
+import xml.etree.ElementTree as ET
 from urllib.parse import quote, unquote, urljoin, urlparse
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 
-__version__ = "0.8.2"
+__version__ = "0.8.3"
 
 log = logging.getLogger("va.yt")
 
@@ -1676,32 +1681,93 @@ def _parse_count(text: str) -> int | None:
     return int(v)
 
 
+# YouTube's per-row date words are BUCKETS, not dates. «hace 3 días» pins the
+# day (±1), «hace 2 semanas» pins the week — but «hace 1 mes» covers a whole
+# 30-day window and «hace 1 año» a whole YEAR: the owner's Charisteas capture
+# (17-dic) showed what happens when those windows are mapped to a point — 40
+# consecutive rows of «17 de diciembre de 2025» (now−365d), every one of them
+# a fabricated date the core painted verbatim (live proof: episodes #141..#112
+# really span oct-2025..mar-2026, yet the tab says «hace 1 año» for all of
+# them, and no client — WEB, MWEB, TV, search, even youtube.com's own HTML —
+# says anything more precise per row). So the rule is: a bucket becomes a date
+# only when it pins the day; a window answers None (honest absence — the core
+# paints nothing). An absolute date in the text («13 de nov. de 2025») IS the
+# row's day and always wins.
 _REL_TIME_RE = re.compile(
-    r"hace\s+(\d+)\s*(minutos?|horas?|d[ií]as?|semanas?|mes(?:es)?|a[nñ]os?)"
+    r"hace\s+(\d+)\s*(minutos?|horas?|d[ií]as?|semanas?|mes(?:es)?|a[nñ]os?"
+    r"|h|d|sem\.?|m|a)"                                  # es, + the TV abbrevs
     r"|(\d+)\s*(minutes?|hours?|days?|weeks?|months?|years?)\s*ago", re.I)
+# only the units that pin the day. «mes»/«año» (and the TV abbreviations
+# «m»/«a») are deliberately NOT here: 30 and 365 day windows have no honest
+# point inside them (the now−n×365d lie the owner caught — 17-dic)
 _REL_UNIT = {"minuto": 60, "hora": 3600, "dia": 86400, "semana": 604800,
-             "mes": 2592000, "meses": 2592000, "ano": 31536000,
-             "minute": 60, "hour": 3600,
-             "day": 86400, "week": 604800, "month": 2592000, "year": 31536000}
+             "minute": 60, "hour": 3600, "day": 86400, "week": 604800,
+             "min": 60, "h": 3600, "d": 86400, "sem": 604800}
+
+# absolute dates as innertube spells them when it ever does: «13 de nov. de
+# 2025» (es), «Nov 13, 2025» (en-US), «13 Nov 2025» (en-GB)
+_ABS_DATE_RES = (
+    re.compile(r"(\d{1,2})\s+de\s+([a-zñ]+)\.?\s+de\s+(\d{4})", re.I),
+    re.compile(r"\b([a-z]{3,9})\.?\s+(\d{1,2}),?\s+(\d{4})\b", re.I),
+    re.compile(r"\b(\d{1,2})\s+([a-z]{3,9})\.?\s+(\d{4})\b", re.I),
+)
+_MONTHS = {"ene": 1, "enero": 1, "jan": 1, "january": 1,
+           "feb": 2, "febrero": 2, "february": 2,
+           "mar": 3, "marzo": 3, "march": 3,
+           "abr": 4, "abril": 4, "apr": 4, "april": 4,
+           "may": 5, "mayo": 5,
+           "jun": 6, "junio": 6, "june": 6,
+           "jul": 7, "julio": 7, "july": 7,
+           "ago": 8, "agosto": 8, "aug": 8, "august": 8,
+           "sep": 9, "set": 9, "sept": 9, "sep": 9, "septiembre": 9,
+           "setiembre": 9, "september": 9,
+           "oct": 10, "octubre": 10, "october": 10,
+           "nov": 11, "noviembre": 11, "november": 11,
+           "dic": 12, "diciembre": 12, "dec": 12, "december": 12}
+
+
+def _abs_time_date(text: str) -> str | None:
+    """'13 de nov. de 2025' / 'Nov 13, 2025' / '13 Nov 2025' → '20251113'.
+    None when the text holds no absolute date (or the month isn't one)."""
+    t = str(text or "")
+    for i, rx in enumerate(_ABS_DATE_RES):
+        m = rx.search(t)
+        if not m:
+            continue
+        if i == 1:                       # «Nov 13, 2025»: month first
+            mon, day, year = m.group(1), int(m.group(2)), int(m.group(3))
+        else:                            # «13 de nov. de 2025» / «13 Nov 2025»
+            day, mon, year = int(m.group(1)), m.group(2), int(m.group(3))
+        mon = mon.lower().rstrip(".")
+        month = _MONTHS.get(mon) or _MONTHS.get(mon[:3])
+        if month and 1 <= day <= 31 and 2000 <= year <= 2100:
+            return f"{year:04d}{month:02d}{day:02d}"
+    return None
 
 
 def _rel_time_date(text: str) -> str | None:
-    """'hace 3 meses' / '3 days ago' → an approximate YYYYMMDD — the same
-    approximation YouTube itself shows the viewer. None when the text says
-    nothing."""
-    m = _REL_TIME_RE.search(str(text or ""))
-    if not m:
-        return None
-    n = int(m.group(1) or m.group(3))
-    unit = ((m.group(2) or m.group(4) or "").lower()
-            .replace("í", "i").replace("ñ", "n"))
-    # «mes» is a unit that already ends in s: the plural strip is a fallback
-    # for words the table only knows singular, never a rewrite of «mes»
-    # into «me» (which silently dated nothing «hace 1 mes» — 17-dic)
-    secs = _REL_UNIT.get(unit) or _REL_UNIT.get(unit.rstrip("s"))
-    if not secs:
-        return None
-    return time.strftime("%Y%m%d", time.gmtime(time.time() - n * secs))
+    """The row's own words → its date, or None when the words don't pin one.
+    'hace 3 días' / '3 days ago' → the day (±1); 'hace 2 semanas' → the week
+    (the core renders both back as the same relative words YouTube shows);
+    'hace 1 mes' / 'hace 1 año' → None: a 30/365-day window is not a date,
+    and the core would paint the guess as fact. The TV client's abbreviations
+    ('hace 5 d', 'hace 2 sem.') parse too; '13 de nov. de 2025' parses as
+    the exact day wherever it appears."""
+    t = str(text or "")
+    m = _REL_TIME_RE.search(t)
+    if m:
+        n = int(m.group(1) or m.group(3))
+        unit = ((m.group(2) or m.group(4) or "").lower()
+                .replace("í", "i").replace("ñ", "n").rstrip("."))
+        # «mes» is a unit that already ends in s: the plural strip is a
+        # fallback for words the table only knows singular, never a rewrite
+        # of «mes» into «me» (which silently dated nothing «hace 1 mes» —
+        # 17-dic); today «mes» answers None anyway — it is a window
+        secs = _REL_UNIT.get(unit) or _REL_UNIT.get(unit.rstrip("s"))
+        if not secs:
+            return None
+        return time.strftime("%Y%m%d", time.gmtime(time.time() - n * secs))
+    return _abs_time_date(t)
 
 
 async def _channel_browse(uc: str) -> dict:
@@ -1793,6 +1859,41 @@ def _channel_tile_dates(payload: dict) -> dict[str, dict]:
                 break
         out[vid] = {k: v for k, v in entry.items() if v is not None}
     return out
+
+
+_RSS_NS = {"a": "http://www.w3.org/2005/Atom",
+           "yt": "http://www.youtube.com/xml/schemas/2015"}
+
+
+async def _channel_rss_dates(uc: str) -> dict[str, str]:
+    """video id → exact YYYYMMDD from the channel's public RSS feed — the
+    one surface that states the real publish time (the tab only knows its
+    bucket words). It only knows the latest 15 uploads; that is exactly the
+    honest bonus: the first rows of page 1 get their true day, the rest get
+    nothing but truth. {} when YouTube doesn't answer."""
+    async def fetch():
+        r = await _http().get(
+            f"https://www.youtube.com/feeds/videos.xml?channel_id={uc}")
+        if r.status_code != 200:
+            return {}
+        try:
+            root = ET.fromstring(r.text)
+        except ET.ParseError:
+            return {}
+        out: dict[str, str] = {}
+        for e in root.findall("a:entry", _RSS_NS):
+            vid = str(e.findtext("yt:videoId", default="", namespaces=_RSS_NS))
+            pub = str(e.findtext("a:published", default="",
+                                 namespaces=_RSS_NS))
+            if vid and re.fullmatch(r"\d{4}-\d{2}-\d{2}", pub[:10]):
+                out[vid] = pub[:10].replace("-", "")
+        return out
+
+    try:
+        return await _cached(f"chanrss:{uc}", TTL_DET, fetch)
+    except Exception as e:  # noqa: BLE001 — the exact dates are a bonus
+        log.debug("va-yt: channel rss %s failed: %s", uc, e)
+        return {}
 
 
 _VIDEOS_TAB_PARAMS = "EgZ2aWRlb3PyBgQKAjoA"   # the WEB /videos tab of a channel
@@ -2018,6 +2119,26 @@ async def _channel_detail(ref: str, page: int = 0) -> dict:
                     v.setdefault(k, x)
     if not vids:
         raise LookupError(f"el canal {name or uc} no tiene vídeos accesibles")
+    if page == 1:
+        # the RSS feed knows the exact publish time of the latest 15 uploads:
+        # wherever it recognizes the row, the real day wins over the tab's
+        # bucket words (and over the header tiles in the flat fallback)
+        rss = await _channel_rss_dates(uc)
+        for v in vids:
+            if (d := rss.get(v["ref"][3:])):
+                v["upload_date"] = d
+    # tripwire (the owner's 17-dic capture: 40 rows of «17 de diciembre de
+    # 2025»): honest buckets never repeat a date across a whole page. A long
+    # run of identical dates means something is fabricating again — scream.
+    run = 1
+    for a, b in zip(vids, vids[1:]):
+        run = run + 1 if a.get("upload_date") and \
+            a["upload_date"] == b.get("upload_date") else 1
+        if run >= 12:
+            log.warning("va-yt: %s p%d: %d filas seguidas con la misma fecha "
+                        "%s — el parseo está inventando otra vez",
+                        uc, page, run, a["upload_date"])
+            break
     for v in vids:
         if not v.get("channel"):
             v["channel"] = name or None

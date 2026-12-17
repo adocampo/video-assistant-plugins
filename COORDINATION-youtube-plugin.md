@@ -339,3 +339,47 @@ restart`) en vez de dejar que el log anuncie una versión que no corre.
 El diagnóstico es del plugin porque es quien puede comparar su propio
 código con su propio manifiesto; el arreglo de fondo (purga de
 sys.modules) sigue siendo del core. pytest 131/131.
+
+## 17-dic (tarde) — las fechas del tab eran cubos, no fechas: el «17 de diciembre de 2025» del owner (0.8.3)
+
+Captura del owner: rejilla de Miguel Charisteas, #145..#106 (programa
+semanal) y TODAS las filas «17 de diciembre de 2025» = hoy−365d exactos.
+El control de 0.8.2 contó presencia de fechas, no veracidad — ese control
+era insuficiente, y la captura lo demostró.
+
+**Diagnóstico con evidencia viva** (contra YouTube directo y contra :8099):
+el `fallback now−365d` no era un default fijo del código sino el propio
+`_rel_time_date` mapeando los CUBOS de YouTube a un punto: el tab dice
+«hace 1 año» a TODO lo publicado entre 12 y 23 meses (#141 real 24-oct-2025,
+#133 real 30-ago-2025, #112 real 21-mar-2025 — los tres «hace 1 año»), y el
+parser lo traducía a now−n×365d (y «hace N meses» a now−n×30d: bloques de 5
+filas hermanas). Verificado que NINGÚN cliente dice más por fila: WEB, MWEB,
+TVHTML5 («hace 5 d», «hace 1 m»), buscador e incluso el HTML de youtube.com
+llevan la misma palabra vaga — el `accessibilityLabel` del lockup también.
+La premisa «el tab trae el día exacto por fila» es falsa; el día exacto por
+extracción costaría 1 request por vídeo (30/página), fuera de presupuesto.
+
+**Arreglo (0.8.3)** — regla dura: SIN DATO REAL NO SE MANDA `upload_date`;
+la ausencia es honesta, la fecha falsa la pinta el core tal cual.
+* Un cubo se convierte en fecha solo si fija el día: minutos/horas/días
+  (±1) y semanas (el core las pinta relativas, igual que YouTube).
+  «hace 1 mes»/«hace 1 año» (ventanas de 30/365 días) → None.
+* Fechas absolutas («13 de nov. de 2025», «Nov 13, 2025», «13 Nov 2025»)
+  se parsean como el día exacto wherever aparezcan.
+* Abreviaturas del TV («hace 5 d», «hace 2 sem.», «hace 3 h») parseadas;
+  «hace 1 m»/«hace 1 a» son ventanas → None.
+* **RSS del canal** (`feeds/videos.xml`, 1 request barato, cacheado): es el
+  único sitio que dice la HORA EXACTA de subida — fusiona en página 1 y las
+  últimas 15 subidas llevan su día verdadero. Es justo el tramo que el owner
+  mira primero.
+* Tripwire: ≥12 filas seguidas con la misma fecha → WARNING en el log (la
+  firma de la captura; con el parseo honesto no puede darse).
+
+**Verificación viva contra :8099 (0.8.3 desplegado, sesión del owner
+intacta)**: Charisteas páginas 1–3 → 90 filas, 15 con fecha (las 15 del
+RSS), 0 repetidas, estrictamente decrecientes (12-11, 12-04, 11-27, 11-21,
+11-13… ~7 días entre semanas ✓), páginas 2–3 sin fecha (el tab no lo sabe
+— ausencia honesta). Contraste con la verdad de YouTube (yt-dlp
+`upload_date` de 9 filas): las 9 clavan el día (20261113, 20261106,
+20261103, 20261030, 20261024…). El control nuevo es ese: comparar contra
+yt-dlp/RSS, no contar fechas presentes. pytest 135/135.

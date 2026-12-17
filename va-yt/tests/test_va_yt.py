@@ -2031,20 +2031,53 @@ def test_parse_count_reads_localized_counts():
 
 
 def test_rel_time_dates_from_the_tiles_own_words():
+    """Words that pin the day become dates; words that hide a 30/365-day
+    window answer None — the 17-dic capture (40 rows of «17 de diciembre
+    de 2025» = now−365d) is exactly what mapping a window to a point does."""
     def days_ago(n):
         return time.strftime("%Y%m%d", time.gmtime(time.time() - n))
+    # es: the buckets that pin the day
     assert va._rel_time_date("1,1 M de visualizaciones · hace 3 días") \
         == days_ago(3 * 86400)
-    assert va._rel_time_date("2 days ago") == days_ago(2 * 86400)
+    assert va._rel_time_date("hace 1 día") == days_ago(86400)
     assert va._rel_time_date("hace 1 hora") == days_ago(0)
+    assert va._rel_time_date("hace 23 horas") == days_ago(23 * 3600)
+    assert va._rel_time_date("hace 30 minutos") == days_ago(0)
+    assert va._rel_time_date("hace 1 semana") == days_ago(7 * 86400)
     assert va._rel_time_date("hace 2 semanas") == days_ago(14 * 86400)
-    # «mes» ends in s and IS the unit: the plural strip must not eat it
-    # (the 17-dic bug: every «hace 1 mes» row silently lost its date)
-    assert va._rel_time_date("hace 1 mes") == days_ago(30 * 86400)
-    assert va._rel_time_date("hace 3 meses") == days_ago(90 * 86400)
-    assert va._rel_time_date("1 month ago") == days_ago(30 * 86400)
-    assert va._rel_time_date("hace 1 año") == days_ago(365 * 86400)
+    # en twins
+    assert va._rel_time_date("2 days ago") == days_ago(2 * 86400)
+    assert va._rel_time_date("1 week ago") == days_ago(7 * 86400)
+    assert va._rel_time_date("5 minutes ago") == days_ago(0)
+    assert va._rel_time_date("2 hours ago") == days_ago(2 * 3600)
+    # the windows: no honest date lives inside them (the killed fallback)
+    assert va._rel_time_date("hace 1 mes") is None
+    assert va._rel_time_date("hace 3 meses") is None
+    assert va._rel_time_date("hace 1 año") is None
+    assert va._rel_time_date("hace 2 años") is None
+    assert va._rel_time_date("1 month ago") is None
+    assert va._rel_time_date("1 year ago") is None
+    # the TV client's abbreviations: d/sem pin the day, m/a are windows
+    assert va._rel_time_date("152 K · hace 5 d") == days_ago(5 * 86400)
+    assert va._rel_time_date("hace 2 sem.") == days_ago(14 * 86400)
+    assert va._rel_time_date("hace 3 h") == days_ago(3 * 3600)
+    assert va._rel_time_date("hace 1 m") is None
+    assert va._rel_time_date("hace 1 a") is None
     assert va._rel_time_date("sin fecha") is None
+    assert va._rel_time_date("") is None
+
+
+def test_abs_dates_from_the_tiles_own_words():
+    """Wherever innertube spells the real day, that IS the row's date."""
+    assert va._rel_time_date("13 de nov. de 2025") == "20251113"
+    assert va._rel_time_date("82 K visualizaciones · 3 de diciembre de 2024") \
+        == "20241203"
+    assert va._rel_time_date("Nov 13, 2025") == "20251113"
+    assert va._rel_time_date("13 Nov 2025") == "20251113"
+    assert va._rel_time_date("1 de ene. de 2026") == "20260101"
+    # a month word that isn't one doesn't invent anything
+    assert va._rel_time_date("hace 1 mes") is None
+    assert va._abs_time_date("82 K visualizaciones") is None
 
 
 def test_tile_dates_itself_from_its_words():
@@ -2120,6 +2153,54 @@ def test_channel_tile_dates_reads_the_tiles():
     assert dates["aaa111aaa111"]["view_count"] == 1_100_000
     assert dates["aaa111aaa111"]["upload_date"] == time.strftime(
         "%Y%m%d", time.gmtime(time.time() - 3 * 86400))
+
+
+RSS_XML = """<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom"
+      xmlns:yt="http://www.youtube.com/xml/schemas/2015">
+  <entry><yt:videoId>aaa111aaa111</yt:videoId>
+    <published>2026-12-11T15:09:28+00:00</published></entry>
+  <entry><yt:videoId>bbb222bbb222</yt:videoId>
+    <published>2026-12-04T15:28:36+00:00</published></entry>
+</feed>"""
+
+
+async def test_channel_rss_dates_parses_the_exact_days(monkeypatch):
+    class RssClient:
+        async def get(self, url, headers=None):
+            assert "channel_id=UCx" in url
+            return OAuthResp(text=RSS_XML)
+    monkeypatch.setattr(va, "_http", lambda: RssClient())
+    assert await va._channel_rss_dates("UCx") == {
+        "aaa111aaa111": "20261211", "bbb222bbb222": "20261204"}
+
+
+async def test_channel_rss_dates_dry_when_youtube_quiet(monkeypatch):
+    class RssClient:
+        async def get(self, url, headers=None):
+            return OAuthResp(status=500, text="")
+    monkeypatch.setattr(va, "_http", lambda: RssClient())
+    assert await va._channel_rss_dates("UCx") == {}
+
+
+async def test_channel_detail_rss_exact_day_beats_the_bucket_words(monkeypatch):
+    """The RSS knows the real publish time of the latest 15 uploads: on
+    page 1 it overrides whatever the tab's coarse words guessed."""
+    va._api = FakeApi()
+    patch_extract(monkeypatch, lambda url, extra: FEED_ITEMS)
+
+    async def fake_browse(uc):
+        return CHAN_BROWSE
+    monkeypatch.setattr(va, "_channel_browse", fake_browse)
+
+    async def fake_rss(uc):
+        return {"aaa111aaa111": "20251113"}
+    monkeypatch.setattr(va, "_channel_rss_dates", fake_rss)
+    d = await va._channel_detail("ch:UC-szrWWIUhm8Imy9s8fWHng")
+    assert d["episodes"][0]["upload_date"] == "20251113"
+    # the second row: the RSS doesn't know it and the tab words don't pin
+    # a day either — honest absence, no fabricated date
+    assert "upload_date" not in d["episodes"][1]
 
 
 async def test_channel_detail_announces_metadata_and_dates(monkeypatch):

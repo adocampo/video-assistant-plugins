@@ -9,7 +9,7 @@ which is the package's only extraction dependency.
 |---|---|
 | `youtube` | any video: search (`ytsearch`), refs `yt:<video_id>` |
 | `youtube_live` | the **currently live** streams of the channels you add (24/7 radios, event channels) — they show up in the TV view as «YouTube · Live» |
-| `youtube_subs` | the channels your account follows, as entities — each row opens the channel's card: its videos grid through innertube, every row dated (`upload_date`) and with its views, real pages via «cargar más» (login required) |
+| `youtube_subs` | the channels your account follows, as entities — each row opens the channel's card: its videos grid through innertube, every row with its views and its date where the day is really known (see «Channel dates» below), real pages via «cargar más» (login required) |
 | `youtube_mine` | your own uploads (login required) |
 | `youtube_wlater` | your watch-later (login required) |
 | `youtube_history` | your history — what YouTube gets closest to «in progress» (login required) |
@@ -136,6 +136,20 @@ form on the plugin card):
   (`[{"q": 240, "label": "240p"}, …]` — only the heights the relay really
   offers): the core hangs its resolution selector on that list and rides
   the choice back as `?q=` on the master URL.
+* **Channel dates (0.8.3)**: YouTube's per-row date words are buckets, not
+   dates — «hace 3 días» pins the day, but «hace 1 mes» is a 30-day window
+   and «hace 1 año» a whole year (Charisteas #141..#112 really span
+   oct-2025..mar-2026 yet all say «hace 1 año»; no client — WEB, MWEB, TV,
+   search, even youtube.com's own HTML — says more per row). Mapping a
+   window to a point is what produced the owner's 17-dic capture: 40 rows
+   of «17 de diciembre de 2025» (now−365d), each one fabricated. So a row
+   carries `upload_date` only where the day is actually known: the channel
+   **RSS feed's exact publish time** for the latest 15 uploads (one cheap
+   request, the real day), the tab's own words when they pin the day or
+   week («hace 13 horas», «hace 2 semanas»), and absolute dates («13 de
+   nov. de 2025») wherever they appear. Window words answer nothing —
+   honest absence, the core paints no gap. A tripwire logs if ≥12 rows ever
+   share one date again.
 * **Seek**: the relay stitches from any Range offset, so a player that
   seeks natively (ExoPlayer, ffmpeg, the browser) just re-opens with
   `Range: bytes=N-` and lands where it asked. A dumb device without a seek
