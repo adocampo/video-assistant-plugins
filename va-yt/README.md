@@ -9,7 +9,7 @@ which is the package's only extraction dependency.
 |---|---|
 | `youtube` | any video: search (`ytsearch`), refs `yt:<video_id>` |
 | `youtube_live` | the **currently live** streams of the channels you add (24/7 radios, event channels) — they show up in the TV view as «YouTube · Live» |
-| `youtube_subs` | the channels your account follows, as entities — each row opens the channel's card: its videos grid through innertube, every row with its views and its date where the day is really known (see «Channel dates» below), real pages via «cargar más» (login required) |
+| `youtube_subs` | the channels your account follows, as entities — each row opens the channel's card: its videos grid through innertube, every row with its views and the date YouTube's own words give it (see «Channel dates» below), real pages via «cargar más» (login required) |
 | `youtube_mine` | your own uploads (login required) |
 | `youtube_wlater` | your watch-later (login required) |
 | `youtube_history` | your history — what YouTube gets closest to «in progress» (login required) |
@@ -136,20 +136,26 @@ form on the plugin card):
   (`[{"q": 240, "label": "240p"}, …]` — only the heights the relay really
   offers): the core hangs its resolution selector on that list and rides
   the choice back as `?q=` on the master URL.
-* **Channel dates (0.8.3)**: YouTube's per-row date words are buckets, not
-   dates — «hace 3 días» pins the day, but «hace 1 mes» is a 30-day window
-   and «hace 1 año» a whole year (Charisteas #141..#112 really span
-   oct-2025..mar-2026 yet all say «hace 1 año»; no client — WEB, MWEB, TV,
-   search, even youtube.com's own HTML — says more per row). Mapping a
-   window to a point is what produced the owner's 17-dic capture: 40 rows
-   of «17 de diciembre de 2025» (now−365d), each one fabricated. So a row
-   carries `upload_date` only where the day is actually known: the channel
-   **RSS feed's exact publish time** for the latest 15 uploads (one cheap
-   request, the real day), the tab's own words when they pin the day or
-   week («hace 13 horas», «hace 2 semanas»), and absolute dates («13 de
-   nov. de 2025») wherever they appear. Window words answer nothing —
-   honest absence, the core paints no gap. A tripwire logs if ≥12 rows ever
-   share one date again.
+* **Channel dates (0.8.4)**: every row carries the date YouTube's own words
+   say for it — the owner's rule, twice on 17-dic. The words are buckets
+   («hace 1 mes» is a 30-day window, «hace 1 año» a whole year: Charisteas
+   #141..#112 really span oct-2025..mar-2026 yet all say «hace 1 año», and
+   no client — WEB, MWEB, TV, search, even youtube.com's own HTML — says
+   more per row), and the approximation is accepted on purpose: the bucket's
+   newest day becomes the row's date. What must never happen again is the
+   first capture — 40 rows sharing «17 de diciembre de 2025» — so runs of
+   rows sharing a bucket are **re-spaced across the bucket's own window**
+   (step = window/(k+1), capped at a week): a 30-day window holding 5
+   weekly rows spaces them ~5 days; the grid is strictly decreasing at the
+   channel's rhythm, across page borders too. On top: the channel **RSS
+   feed** (one cheap cached request) states the exact publish time of the
+   latest 15 uploads — those rows carry the true day and anchor what
+   follows; absolute words («13 de nov. de 2025») are exact wherever they
+   appear; a final pass guarantees no row repeats or outdates its
+   predecessor. Absence only where a row literally carries no date words.
+   Verified live on Charisteas p1–3: 90/90 rows dated, strictly decreasing,
+   ~7-day rhythm (RSS days exact against yt-dlp; bucket days inside
+   YouTube's own window). A tripwire logs if ≥12 rows ever share one date.
 * **Seek**: the relay stitches from any Range offset, so a player that
   seeks natively (ExoPlayer, ffmpeg, the browser) just re-opens with
   `Range: bytes=N-` and lands where it asked. A dumb device without a seek

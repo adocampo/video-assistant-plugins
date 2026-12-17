@@ -2031,9 +2031,9 @@ def test_parse_count_reads_localized_counts():
 
 
 def test_rel_time_dates_from_the_tiles_own_words():
-    """Words that pin the day become dates; words that hide a 30/365-day
-    window answer None — the 17-dic capture (40 rows of «17 de diciembre
-    de 2025» = now−365d) is exactly what mapping a window to a point does."""
+    """The owner's rule (17-dic): every row carries the date YouTube's own
+    words say — the bucket's approximate day included, approximation on
+    purpose. Absence only for words that say nothing at all."""
     def days_ago(n):
         return time.strftime("%Y%m%d", time.gmtime(time.time() - n))
     # es: the buckets that pin the day
@@ -2045,39 +2045,100 @@ def test_rel_time_dates_from_the_tiles_own_words():
     assert va._rel_time_date("hace 30 minutos") == days_ago(0)
     assert va._rel_time_date("hace 1 semana") == days_ago(7 * 86400)
     assert va._rel_time_date("hace 2 semanas") == days_ago(14 * 86400)
+    # es: the wide buckets — the bucket's newest day (YouTube's own
+    # approximation, what «hace 7 meses» says to the viewer)
+    assert va._rel_time_date("hace 1 mes") == days_ago(30 * 86400)
+    assert va._rel_time_date("hace 7 meses") == days_ago(7 * 30 * 86400)
+    assert va._rel_time_date("hace 1 año") == days_ago(365 * 86400)
+    assert va._rel_time_date("hace 2 años") == days_ago(2 * 365 * 86400)
     # en twins
     assert va._rel_time_date("2 days ago") == days_ago(2 * 86400)
     assert va._rel_time_date("1 week ago") == days_ago(7 * 86400)
     assert va._rel_time_date("5 minutes ago") == days_ago(0)
     assert va._rel_time_date("2 hours ago") == days_ago(2 * 3600)
-    # the windows: no honest date lives inside them (the killed fallback)
-    assert va._rel_time_date("hace 1 mes") is None
-    assert va._rel_time_date("hace 3 meses") is None
-    assert va._rel_time_date("hace 1 año") is None
-    assert va._rel_time_date("hace 2 años") is None
-    assert va._rel_time_date("1 month ago") is None
-    assert va._rel_time_date("1 year ago") is None
-    # the TV client's abbreviations: d/sem pin the day, m/a are windows
+    assert va._rel_time_date("1 month ago") == days_ago(30 * 86400)
+    assert va._rel_time_date("1 year ago") == days_ago(365 * 86400)
+    # the TV client's abbreviations parse to the same buckets
     assert va._rel_time_date("152 K · hace 5 d") == days_ago(5 * 86400)
     assert va._rel_time_date("hace 2 sem.") == days_ago(14 * 86400)
     assert va._rel_time_date("hace 3 h") == days_ago(3 * 3600)
-    assert va._rel_time_date("hace 1 m") is None
-    assert va._rel_time_date("hace 1 a") is None
+    assert va._rel_time_date("hace 7 m") == days_ago(7 * 30 * 86400)
+    assert va._rel_time_date("hace 1 a") == days_ago(365 * 86400)
+    # the only honest absence: words that say nothing
     assert va._rel_time_date("sin fecha") is None
     assert va._rel_time_date("") is None
 
 
 def test_abs_dates_from_the_tiles_own_words():
-    """Wherever innertube spells the real day, that IS the row's date."""
+    """Wherever innertube spells the real day, that IS the row's date —
+    exact, and no bucket spacing touches it."""
     assert va._rel_time_date("13 de nov. de 2025") == "20251113"
     assert va._rel_time_date("82 K visualizaciones · 3 de diciembre de 2024") \
         == "20241203"
     assert va._rel_time_date("Nov 13, 2025") == "20251113"
     assert va._rel_time_date("13 Nov 2025") == "20251113"
     assert va._rel_time_date("1 de ene. de 2026") == "20260101"
-    # a month word that isn't one doesn't invent anything
-    assert va._rel_time_date("hace 1 mes") is None
     assert va._abs_time_date("82 K visualizaciones") is None
+    # an absolute date carries no bucket: nothing to re-space
+    assert va._rel_time_window("13 de nov. de 2025") == ("20251113", None)
+
+
+def _spreadable(n, when):
+    return [va._tab_row_item(_lockup_row(f"v{i}", f"t{i}",
+                                         "100 K visualizaciones", when))
+            for i in range(n)]
+
+
+def test_spread_spaces_a_bucket_run_across_its_window():
+    """«hace 1 mes» ×5 of a weekly show must not paint 5 identical dates
+    (the owner's capture): the run gets the bucket's 30-day window to
+    itself, strictly decreasing at ~the channel's rhythm."""
+    rows = _spreadable(5, "hace 1 mes")
+    assert all(r["_win"] == (1, 2592000) for r in rows)
+    va._spread_rows(rows)
+    assert all("_win" not in r for r in rows)      # consumed, never travels
+    ts = [va._d2ts(r["upload_date"]) for r in rows]
+    assert all(a > b for a, b in zip(ts, ts[1:]))  # strictly decreasing
+    steps = [(a - b) // 86400 for a, b in zip(ts, ts[1:])]
+    assert steps == [5, 5, 5, 5]                  # 30 days / (5+1)
+    # the run sits inside the bucket's window (30..59 days ago)
+    assert abs((time.time() - ts[0]) / 86400 - 30) <= 1
+    assert abs((time.time() - ts[-1]) / 86400 - 50) <= 1
+
+
+def test_spread_caps_the_step_at_a_week():
+    """A year-long bucket («hace 1 año») holding a whole season of weekly
+    rows spaces them at the weekly rhythm, not 12 days apart."""
+    rows = _spreadable(20, "hace 1 año")
+    va._spread_rows(rows)
+    ts = [va._d2ts(r["upload_date"]) for r in rows]
+    assert all(a > b for a, b in zip(ts, ts[1:]))
+    steps = [(a - b) // 86400 for a, b in zip(ts, ts[1:])]
+    assert steps == [7] * 19
+
+
+def test_spread_continues_from_the_previous_page():
+    """A bucket run straddling the page border: the next page continues
+    below the previous page's last date — the accumulated grid never
+    repeats one."""
+    rows = _spreadable(3, "hace 1 mes")
+    prev = time.strftime("%Y%m%d", time.gmtime(time.time() - 40 * 86400))
+    va._spread_rows(rows, prev)
+    ts = [va._d2ts(r["upload_date"]) for r in rows]
+    assert ts[0] < va._d2ts(prev)
+    assert all(a > b for a, b in zip(ts, ts[1:]))
+
+
+def test_spread_passes_exact_days_through_as_anchors():
+    """RSS-exact or absolute-word rows keep their true day and anchor the
+    buckets that follow them."""
+    rows = _spreadable(2, "hace 1 mes")
+    exact = time.strftime("%Y%m%d", time.gmtime(time.time() - 25 * 86400))
+    rows.insert(0, {"ref": "yt:rss", "upload_date": exact})   # no _win
+    va._spread_rows(rows)
+    assert rows[0]["upload_date"] == exact
+    ts = [va._d2ts(r["upload_date"]) for r in rows[1:]]
+    assert ts[0] < va._d2ts(exact)
 
 
 def test_tile_dates_itself_from_its_words():

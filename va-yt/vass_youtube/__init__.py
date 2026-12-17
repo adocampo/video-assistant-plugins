@@ -81,12 +81,13 @@ path sends the same ``hl``. A channel card (``ch:``) announces
 ``channel_meta`` (avatar, @handle, subscribers, videos, description — the
 core's «ficha de canal») and its Videos tab rides innertube directly
 (``detail(ref, page=0)`` + ``episodes_more`` drive the core's «cargar
-más»): every row carries its ``view_count``, and its ``upload_date``
-wherever the day is actually known — the RSS feed's exact time for the
-latest 15 uploads, the tab's own words («hace 13 horas») when they pin
-the day or week. «hace 1 mes»/«hace 1 año» are 30/365-day windows, not
-dates: those rows honestly carry none (the core paints nothing rather
-than a fabricated day — see _rel_time_date).
+más»): every row carries its ``view_count`` and its ``upload_date`` —
+the date YouTube's own words say for that row: the RSS feed's exact
+time for the latest 15 uploads, the tab's words («hace 13 horas»,
+«hace 1 mes») as the bucket date they are, runs of rows sharing a
+bucket re-spaced across the bucket's window so the grid is strictly
+decreasing at the channel's rhythm (see _spread_rows). Absence only
+where a row literally carries no date words.
 A multi-language video's master marks the uploader's own audio DEFAULT in
 every group (YouTube marks none and lists the original last — the owner's
 Arabic surprise); the core's track popup switches by forcing DEFAULT on its
@@ -103,6 +104,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import calendar
 import logging
 import os
 import re
@@ -116,7 +118,7 @@ from urllib.parse import quote, unquote, urljoin, urlparse
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 
-__version__ = "0.8.3"
+__version__ = "0.8.4"
 
 log = logging.getLogger("va.yt")
 
@@ -1683,26 +1685,31 @@ def _parse_count(text: str) -> int | None:
 
 # YouTube's per-row date words are BUCKETS, not dates. «hace 3 días» pins the
 # day (±1), «hace 2 semanas» pins the week — but «hace 1 mes» covers a whole
-# 30-day window and «hace 1 año» a whole YEAR: the owner's Charisteas capture
-# (17-dic) showed what happens when those windows are mapped to a point — 40
-# consecutive rows of «17 de diciembre de 2025» (now−365d), every one of them
-# a fabricated date the core painted verbatim (live proof: episodes #141..#112
-# really span oct-2025..mar-2026, yet the tab says «hace 1 año» for all of
-# them, and no client — WEB, MWEB, TV, search, even youtube.com's own HTML —
-# says anything more precise per row). So the rule is: a bucket becomes a date
-# only when it pins the day; a window answers None (honest absence — the core
-# paints nothing). An absolute date in the text («13 de nov. de 2025») IS the
-# row's day and always wins.
+# 30-day window and «hace 1 año» a whole YEAR. The owner's rule (17-dic,
+# twice): every row carries the date YouTube's own words say — «hace 7
+# meses» → the approximate day 7 months ago, approximation accepted on
+# purpose (the core paints recent rows relative and old ones absolute, and
+# the owner reads it the same way YouTube is read). Absence is reserved for
+# a tile that literally carries no date words at all, which shouldn't happen.
+# The one thing that must never happen again is the owner's first capture:
+# 40 consecutive rows of «17 de diciembre de 2025» — a whole year of the
+# weekly show all saying «hace 1 año», all mapped to the same point. So a
+# row's date is the bucket's newest day, and _spread_rows re-spaces runs of
+# rows sharing a bucket across that bucket's own window: strictly decreasing
+# at the channel's rhythm (a 30-day window holding 5 weekly rows spaces
+# them ~5 days apart — live-calibrated: Charisteas' five «hace 1 mes» rows
+# really sit at 34/41/44/48/54 days ago).
 _REL_TIME_RE = re.compile(
     r"hace\s+(\d+)\s*(minutos?|horas?|d[ií]as?|semanas?|mes(?:es)?|a[nñ]os?"
     r"|h|d|sem\.?|m|a)"                                  # es, + the TV abbrevs
     r"|(\d+)\s*(minutes?|hours?|days?|weeks?|months?|years?)\s*ago", re.I)
-# only the units that pin the day. «mes»/«año» (and the TV abbreviations
-# «m»/«a») are deliberately NOT here: 30 and 365 day windows have no honest
-# point inside them (the now−n×365d lie the owner caught — 17-dic)
 _REL_UNIT = {"minuto": 60, "hora": 3600, "dia": 86400, "semana": 604800,
-             "minute": 60, "hour": 3600, "day": 86400, "week": 604800,
-             "min": 60, "h": 3600, "d": 86400, "sem": 604800}
+             "mes": 2592000, "meses": 2592000,   # «meses» minus an s is «mese»:
+             "ano": 31536000,                    # this one needs its own key
+             "minute": 60, "hour": 3600,
+             "day": 86400, "week": 604800, "month": 2592000, "year": 31536000,
+             "min": 60, "h": 3600, "d": 86400, "sem": 604800,
+             "m": 2592000, "a": 31536000}                # TV abbrevs («1 m», «1 a»)
 
 # absolute dates as innertube spells them when it ever does: «13 de nov. de
 # 2025» (es), «Nov 13, 2025» (en-US), «13 Nov 2025» (en-GB)
@@ -1745,29 +1752,84 @@ def _abs_time_date(text: str) -> str | None:
     return None
 
 
-def _rel_time_date(text: str) -> str | None:
-    """The row's own words → its date, or None when the words don't pin one.
-    'hace 3 días' / '3 days ago' → the day (±1); 'hace 2 semanas' → the week
-    (the core renders both back as the same relative words YouTube shows);
-    'hace 1 mes' / 'hace 1 año' → None: a 30/365-day window is not a date,
-    and the core would paint the guess as fact. The TV client's abbreviations
-    ('hace 5 d', 'hace 2 sem.') parse too; '13 de nov. de 2025' parses as
-    the exact day wherever it appears."""
+def _rel_time_window(text: str) -> tuple[str, tuple[int, int] | None] | None:
+    """The row's own words → (date, bucket identity). The date is the
+    bucket's newest day: 'hace 3 días' pins the day (±1), 'hace 1 mes' is
+    the newest day of its 30-day window, 'hace 1 año' of its 365-day one —
+    YouTube's own approximation, which the owner accepts («la fecha que
+    YouTube pone»). The bucket identity (n, unit_secs) is what lets
+    _spread_rows re-space a run of rows sharing it; None for an exact
+    absolute date ('13 de nov. de 2025'), which needs no spacing. None
+    when the words say nothing at all."""
     t = str(text or "")
     m = _REL_TIME_RE.search(t)
     if m:
         n = int(m.group(1) or m.group(3))
         unit = ((m.group(2) or m.group(4) or "").lower()
                 .replace("í", "i").replace("ñ", "n").rstrip("."))
-        # «mes» is a unit that already ends in s: the plural strip is a
-        # fallback for words the table only knows singular, never a rewrite
-        # of «mes» into «me» (which silently dated nothing «hace 1 mes» —
-        # 17-dic); today «mes» answers None anyway — it is a window
-        secs = _REL_UNIT.get(unit) or _REL_UNIT.get(unit.rstrip("s"))
+        # one trailing s, never rstrip("s"): «meses».rstrip("s") is «me» and
+        # silently dated nothing «hace 1 mes» (the 17-dic bug); «mes» itself
+        # ends in s and IS the unit
+        secs = _REL_UNIT.get(unit) or _REL_UNIT.get(
+            unit[:-1] if unit.endswith("s") else unit)
         if not secs:
             return None
-        return time.strftime("%Y%m%d", time.gmtime(time.time() - n * secs))
-    return _abs_time_date(t)
+        point = time.strftime("%Y%m%d", time.gmtime(time.time() - n * secs))
+        return point, (n, secs)
+    if d := _abs_time_date(t):
+        return d, None
+    return None
+
+
+def _rel_time_date(text: str) -> str | None:
+    """The row's words → its date (see _rel_time_window), point only — the
+    view for surfaces that show one tile at a time (feeds, header tiles)."""
+    w = _rel_time_window(text)
+    return w[0] if w else None
+
+
+def _d2ts(d: str) -> float:
+    """YYYYMMDD → a UTC midnight timestamp (the frame every date here is
+    cut in — gmtime on one side, calendar.timegm on the other)."""
+    return calendar.timegm(time.strptime(d, "%Y%m%d"))
+
+
+def _spread_rows(rows: list[dict], prev_last: str | None = None) -> None:
+    """Re-space a grid page so the dates are strictly decreasing (the
+    owner's closure criterion: ~7 days between consecutive weekly rows,
+    never 40 rows sharing one date). Consecutive rows whose words share a
+    bucket («hace 1 mes» ×5 of a weekly show) get the bucket's window to
+    themselves: newest day first, then one step down per row, step =
+    window/(k+1) capped at a week — a 30-day window with 5 rows spaces
+    them 5 days, a 365-day window with 37 rows 7. Rows with an exact date
+    (RSS, absolute words) pass through and anchor what follows. Consumes
+    the private _win key; mutates in place."""
+    now = time.time()
+    prev = prev_last
+    i = 0
+    while i < len(rows):
+        win = rows[i].pop("_win", None)
+        if not win or not rows[i].get("upload_date"):
+            if rows[i].get("upload_date"):
+                prev = rows[i]["upload_date"]
+            i += 1
+            continue
+        j = i + 1
+        while j < len(rows) and rows[j].get("_win") == win:
+            j += 1
+        k = j - i
+        n, secs = win
+        u_days = max(1, secs // 86400)
+        step = max(1, min(7, u_days // (k + 1)))
+        hi = now - n * secs
+        if prev and hi >= _d2ts(prev):
+            hi = _d2ts(prev) - 86400          # strictly under the row above
+        for x in range(i, j):
+            rows[x].pop("_win", None)
+            rows[x]["upload_date"] = time.strftime(
+                "%Y%m%d", time.gmtime(hi - (x - i) * step * 86400))
+        prev = rows[j - 1]["upload_date"]
+        i = j
 
 
 async def _channel_browse(uc: str) -> dict:
@@ -1927,12 +1989,13 @@ def _dur_badge(text: str) -> int | None:
     return secs
 
 
-def _row_views_date(parts: list[str]) -> tuple[int | None, str | None]:
-    """The metadata words of a row → (view_count, upload_date). The words
-    are localized («82 K visualizaciones», «hace 13 horas»): the count is
-    only read where the words say views (a bare number would otherwise
+def _row_views_date(parts: list[str]):
+    """The metadata words of a row → (view_count, upload_date, bucket). The
+    words are localized («82 K visualizaciones», «hace 13 horas»): the count
+    is only read where the words say views (a bare number would otherwise
     turn «hace 13 horas» into 13 views), the date rides the relative-time
-    parser whatever the language."""
+    parser whatever the language, and the bucket identity travels with it
+    for _spread_rows."""
     views = None
     for p in parts:
         low = p.lower()
@@ -1940,7 +2003,8 @@ def _row_views_date(parts: list[str]) -> tuple[int | None, str | None]:
                                   "watch", "vista", "vien")):
             views = _parse_count(p)
             break
-    return views, _rel_time_date(" · ".join(parts))
+    w = _rel_time_window(" · ".join(parts))
+    return views, (w[0] if w else None), (w[1] if w else None)
 
 
 def _tab_row_item(it: dict) -> dict | None:
@@ -1984,7 +2048,7 @@ def _tab_row_item(it: dict) -> dict | None:
         return None
     if not vid:
         return None
-    views, up = _row_views_date(parts)
+    views, up, win = _row_views_date(parts)
     entry: dict = {"id": vid, "title": title, "duration": dur}
     if poster:
         entry["thumbnail"] = poster
@@ -1992,7 +2056,10 @@ def _tab_row_item(it: dict) -> dict | None:
         entry["view_count"] = views
     if up:
         entry["upload_date"] = up
-    return _video_item(entry)
+    item = _video_item(entry)
+    if win:
+        item["_win"] = win        # private: consumed by _spread_rows
+    return item
 
 
 def _grid_rows(payload: dict) -> tuple[list[dict], str | None]:
@@ -2026,6 +2093,7 @@ async def _channel_tab_page(uc: str, index: int) -> dict:
     arrives with the date and views the tab itself says. Raises when the
     tab doesn't answer: the flat yt-dlp route still knows the videos."""
     async def fetch():
+        prev_rows: list = []
         if index == 0:
             payload = await _channel_browse(uc)   # cached: the header too
             body = {"browseId": uc, "params": _videos_tab_params(payload)}
@@ -2033,6 +2101,7 @@ async def _channel_tab_page(uc: str, index: int) -> dict:
             prev = await _channel_tab_page(uc, index - 1)
             if not prev.get("token"):
                 raise LookupError("the channel tab has no deeper page")
+            prev_rows = prev["rows"]
             body = {"continuation": prev["token"]}
         client = dict(_WEB_CLIENT)
         if hl := _yt_lang():
@@ -2045,6 +2114,12 @@ async def _channel_tab_page(uc: str, index: int) -> dict:
             raise LookupError(f"videos tab → HTTP {r.status_code}")
         items, token = _grid_rows(r.json())
         rows = [row for it in items if (row := _tab_row_item(it))]
+        # a bucket run can straddle the page border: the spacing continues
+        # from where the previous page's last dated row ended, so the
+        # accumulated grid never repeats a date (the core appends pages)
+        prev_last = next((r_["upload_date"] for r_ in reversed(prev_rows)
+                          if r_.get("upload_date")), None)
+        _spread_rows(rows, prev_last)
         return {"rows": rows, "more": bool(token), "token": token}
 
     return await _cached(f"chantab:{uc}:{index}", TTL_FEED, fetch)
@@ -2127,8 +2202,19 @@ async def _channel_detail(ref: str, page: int = 0) -> dict:
         for v in vids:
             if (d := rss.get(v["ref"][3:])):
                 v["upload_date"] = d
+    # strict-decrease guarantee for the whole page after the merge: an exact
+    # day (RSS, absolute words) never shares or outdates its predecessor —
+    # a bucket approximation that lands on or after the row above steps one
+    # day down (the owner's criterion: strictly decreasing, never a repeat)
+    prev = None
+    for v in vids:
+        if (d := v.get("upload_date")):
+            if prev and d >= prev:
+                d = time.strftime("%Y%m%d", time.gmtime(_d2ts(prev) - 86400))
+                v["upload_date"] = d
+            prev = d
     # tripwire (the owner's 17-dic capture: 40 rows of «17 de diciembre de
-    # 2025»): honest buckets never repeat a date across a whole page. A long
+    # 2025»): spaced buckets never repeat a date across a whole page. A long
     # run of identical dates means something is fabricating again — scream.
     run = 1
     for a, b in zip(vids, vids[1:]):

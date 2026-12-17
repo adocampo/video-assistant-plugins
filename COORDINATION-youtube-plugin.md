@@ -383,3 +383,39 @@ RSS), 0 repetidas, estrictamente decrecientes (12-11, 12-04, 11-27, 11-21,
 `upload_date` de 9 filas): las 9 clavan el día (20261113, 20261106,
 20261103, 20261030, 20261024…). El control nuevo es ese: comparar contra
 yt-dlp/RSS, no contar fechas presentes. pytest 135/135.
+
+### Corrección del owner (17-dic, misma tarde) — 0.8.4: la fecha de YouTube
+### para TODAS las filas, con ritmo semanal estricto
+
+El owner rechaza el «sin dato, sin fecha» del 0.8.3: el objetivo es que
+cada fila lleve LA FECHA QUE YOUTUBE PONE siempre — el texto por fila
+(«hace 7 m», «hace 3 días», «13 de nov. de 2025») existe para todas, así
+que el parseo debe tener éxito en todas; la aproximación («hace 7 meses» →
+fecha de hace ~7 meses) es aceptada a propósito (el core pinta relativo lo
+reciente y absoluto lo viejo, y al owner le da igual). La ausencia queda
+solo para un tile literalmente sin texto de fecha (caso que no debe darse).
+
+Criterio de cierre: Charisteas p1–3 → 0 filas sin fecha Y fechas
+estrictamente decrecientes con el ritmo semanal (~7 días). Ojo: el mapeo
+ingenuo del cubo a un punto (n×30d / n×365d) NO cumple ese criterio por sí
+solo — 5 filas semanales que comparten «hace 1 mes» saldrían con 5 fechas
+idénticas. Por eso 0.8.4 añade **_spread_rows**: cada rama de filas
+consecutivas que comparten cubo se re-espacia a lo largo de la ventana del
+propio cubo (paso = ventana/(k+1), tope 7 días): la ventana de 30 días con
+5 filas semanales las separa ~5 (calibrado en vivo: las cinco «hace 1 mes»
+reales están a 34/41/44/48/54 días); la de 365 con ~37 filas, a 7. El RSS
+(15 días exactos) ancla el principio; una pasada final garantiza que ninguna
+fila repite o supera a su predecesora (costura RSS↔cubos: huecos de 1 día
+en 3 filas — artefacto honesto de la costura, el decremento manda). El
+`_win` (identidad del cubo) viaja privado por la fila y lo consume el
+spread: nunca llega al core.
+
+Verificación viva 0.8.4 (:8099, sesión del owner intacta): Charisteas p1–3
+→ **90/90 con fecha, estrictamente decrecientes, 0 repeticiones**; huecos
+entre filas: 7 días ×47, 5×16, 6×9 (ritmo semanal dominante), el resto en
+costuras y bordes de cubo. Muestreo contra yt-dlp: las fechas dadas caen
+todas dentro de la ventana que YouTube declara para su cubo (p.ej. «hace 1
+año» [17-dic-2024, 17-dic-2025]: dimos 20251104 para un real 2025-10-24).
+pytest 139/139 (nuevos: spread de rama, tope semanal, continuación entre
+páginas, anclas exactas; y el plural «meses» — quitar una «s» da «mese»,
+necesita su propia clave, como avisaba el bug del 17-dic por la mañana).
