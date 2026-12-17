@@ -307,3 +307,35 @@ primeras losetas del header). Dos causas, ambas arregladas:
 Contrato con el core: sin cambios — `upload_date` `YYYYMMDD` cuando la fila
 la sabe (las filas en directo honestamente no la traen), `view_count`
 entero, `channel_meta` y `detail(ref, page=0)`+`episodes_more` igual.
+
+## 0.8.2 (2026-12-17): el fix de las fechas estaba vivo pero el servidor corría código viejo
+
+Queja del owner tras actualizar a 0.8.1: «sigue sin fechas en la mayoría de
+filas». Reproducido contra :8099 (endpoint de detalle, token de prueba):
+página 1 → 60 filas con 4 fechas; página 2 → 60 filas sin ninguna. Es
+exactamente la firma de 0.8.0 (tab plano yt-dlp de 60 + losetas del header
+fusionadas en página 1), no la de 0.8.1 (tab innertube, ~30 filas fechadas).
+
+**Causa raíz — fuera del plugin: el update del core no re-importa.** El
+proceso uvicorn arrancó a las 10:33 con 0.8.0 en el venv; el «actualizar»
+del owner (12:31) hizo `pip install` de 0.8.1 + `drop`/`rescan`, pero
+`ep.load()` → `importlib.import_module` reutiliza el módulo ya presente en
+`sys.modules`: el manifiesto se lee fresco del disco (por eso el log dice
+«v0.8.1 loaded» y `/api/plugins` muestra 0.8.1) mientras las funciones en
+memoria siguen siendo las de 0.8.0. Deploy silenciosamente mentiroso.
+Anotado al INBOX del core: `drop()` debería purgar de `sys.modules` los
+módulos del paquete descargado (es su carril; ya lo sabían — «necesita
+reinicio» — pero hoy mordió en producción).
+
+**Verificación del fix real** (tras reiniciar :8099 con 0.8.1, sesión del
+owner intacta): Miguel Charisteas por el endpoint del core → página 1:
+30/30 filas con `upload_date` y `view_count`; página 2: 30/30; página 3:
+30/30; solape entre páginas 0. El parseo del tab nunca estuvo roto.
+
+**Lo que sí hemos añadido en va-yt (0.8.2)**: guardia `_stale_module()` en
+`register()` — si el `manifest.json` del disco no coincide con
+`__version__` en memoria, avisa a gritos (`WARNING … STALE MODULE …
+restart`) en vez de dejar que el log anuncie una versión que no corre.
+El diagnóstico es del plugin porque es quien puede comparar su propio
+código con su propio manifiesto; el arreglo de fondo (purga de
+sys.modules) sigue siendo del core. pytest 131/131.

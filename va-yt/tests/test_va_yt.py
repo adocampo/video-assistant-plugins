@@ -2306,3 +2306,31 @@ async def test_channel_tab_dead_falls_back_to_the_flat_tab(monkeypatch):
     assert [e["ref"] for e in d["episodes"]] == ["yt:aaa111aaa111",
                                                  "yt:bbb222bbb222"]
     assert d["episodes"][0]["view_count"] == 1_100_000   # merged from tiles
+
+
+def test_stale_module_guard(tmp_path):
+    """The core's update flow (drop + rescan) reuses the module already in
+    sys.modules: the manifest on disk can be newer than the code being
+    registered. 17-dic, silently: the owner updated to 0.8.1, the log said
+    «v0.8.1 loaded» (fresh manifest) while memory kept serving 0.8.0's
+    undated flat tab. The guard makes that lie speak up at register()."""
+    m = tmp_path / "manifest.json"
+    m.write_text('{"version": "9.9.9"}')
+    msg = va._stale_module(str(m), "0.8.1")
+    assert msg and "STALE MODULE" in msg
+    assert "0.8.1" in msg and "9.9.9" in msg and "restart" in msg
+    # agreement: nothing to say
+    m.write_text('{"version": "0.8.1"}')
+    assert va._stale_module(str(m), "0.8.1") is None
+    # a manifest that can't be read is never a reason to take a plugin down
+    assert va._stale_module(str(tmp_path / "nowhere.json"), "0.8.1") is None
+    m.write_text("not json at all")
+    assert va._stale_module(str(m), "0.8.1") is None
+
+
+def test_shipped_manifest_matches_the_shipped_code():
+    """Repo discipline: the manifest riding next to the module must agree
+    with __version__ — a bump that forgets one of the two would make every
+    honest load look stale."""
+    manifest = Path(va.__file__).with_name("manifest.json")
+    assert va._stale_module(str(manifest), va.__version__) is None

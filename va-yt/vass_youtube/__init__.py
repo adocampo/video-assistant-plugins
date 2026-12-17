@@ -111,7 +111,7 @@ from urllib.parse import quote, unquote, urljoin, urlparse
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 
-__version__ = "0.8.1"
+__version__ = "0.8.2"
 
 log = logging.getLogger("va.yt")
 
@@ -2736,9 +2736,36 @@ async def status():
 
 # ---- registration -------------------------------------------------------------------------
 
+def _stale_module(manifest_path: str, mem_version: str) -> str | None:
+    """The warning text when the manifest on disk disagrees with the code
+    being registered — None when they agree. The core's update flow
+    (drop + rescan) reuses the module already sitting in sys.modules: pip
+    writes the new code, the manifest is read fresh from disk, but the
+    functions in memory stay the old ones and the log cheerfully announces
+    a version that never went live. Proven 17-dic, silently: the owner
+    updated to 0.8.1, «v0.8.1 loaded» filled the log, and the 0.8.0 flat
+    tab kept serving undated channel rows for hours. A diagnostic only —
+    a missing or unreadable manifest never takes the plugin down."""
+    try:
+        import json
+        with open(manifest_path, encoding="utf-8") as f:
+            disk = str(json.load(f).get("version") or "")
+    except Exception:  # noqa: BLE001 — diagnostics never bite
+        return None
+    if disk and disk != mem_version:
+        return (f"va-yt: STALE MODULE — the code in memory is v{mem_version} "
+                f"but the manifest on disk says v{disk}: the update did not "
+                f"re-import (sys.modules). Only a server restart actually "
+                f"loads v{disk}.")
+    return None
+
+
 def register(api) -> None:
     global _api
     _api = api
+    if msg := _stale_module(os.path.join(os.path.dirname(__file__),
+                                         "manifest.json"), __version__):
+        log.warning(msg)
     # yt-dlp is not instant: 20 s per provider call instead of the default 15.
     api.add_provider(YoutubeProvider(), timeout=20)
     api.add_provider(YoutubeLiveProvider(), timeout=20)
