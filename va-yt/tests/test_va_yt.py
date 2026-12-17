@@ -116,7 +116,8 @@ def test_register_providers_timeout_and_router():
     va.register(api)
     ids = [p.id for p, _ in api.providers]
     assert ids == ["youtube", "youtube_live", "youtube_subs", "youtube_mine",
-                   "youtube_wlater", "youtube_history", "youtube_recs"]
+                   "youtube_wlater", "youtube_history", "youtube_recs",
+                   "youtube_playlists", "youtube_liked", "youtube_podcasts"]
     assert all(t == 20 for _, t in api.providers)   # yt-dlp is not instant
     assert api.routers and api.startups and api.shutdowns
     live = next(p for p, _ in api.providers if p.id == "youtube_live")
@@ -1360,6 +1361,184 @@ async def test_innertube_without_token_is_quiet():
     assert await va._innertube_browse("FEsubscriptions") == []
 
 
+# ---- TV feed pagination: the feeds' own «cargar más» ------------------------------------
+
+def _tv_tile(vid, *meta, title="Vídeo"):
+    """One TV tile in the shape the TV feeds carry: title + metadata words."""
+    lines = [{"lineRenderer": {"items": [{"lineItemRenderer":
+              {"text": {"runs": [{"text": t}]}}}]}} for t in meta]
+    return {"tileRenderer": {
+        "onSelectCommand": {"watchEndpoint": {"videoId": vid}},
+        "metadata": {"tileMetadataRenderer": {
+            "title": {"simpleText": title}, "lines": lines}}}}
+
+
+def _tv_payload(tiles, token=None):
+    page = {"x": list(tiles)}
+    if token:
+        page["nextContinuationData"] = {"continuation": token}
+    return {"contents": page}
+
+
+def test_tile_item_reads_views_and_date_from_its_words():
+    t = _tv_tile("aaa111aaa111", "Rubén Hood", "152\xa0K visualizaciones",
+                 "•", "hace 5 días")["tileRenderer"]
+    it = va._tile_item(t)
+    assert it["view_count"] == 152_000
+    import datetime as dt
+    assert it["upload_date"] == (dt.date.today()
+                                 - dt.timedelta(days=5)).strftime("%Y%m%d")
+
+
+def test_tile_item_without_date_words_carries_none():
+    """The history tiles say channel and views and nothing more: the row
+    honestly carries no date (the 0.8.3 rule: never invent one)."""
+    t = _tv_tile("aaa111aaa111", "Wyatt H", "601 K visualizaciones")["tileRenderer"]
+    it = va._tile_item(t)
+    assert it["view_count"] == 601_000
+    assert "upload_date" not in it
+
+
+def test_tile_item_opens_shorts_too():
+    """Shorts ride a reelWatchEndpoint instead of a watchEndpoint: same
+    videoId, same plain yt: ref — they play like any other video."""
+    t = {"onSelectCommand": {"reelWatchEndpoint": {"videoId": "shortvid12"}},
+         "metadata": {"tileMetadataRenderer": {
+             "title": {"simpleText": "Un short"}, "lines": []}}}
+    assert va._tile_item(t)["ref"] == "yt:shortvid12"
+
+
+async def test_tv_feed_pages_the_continuation_chain(monkeypatch):
+    """Page 0 browses, page N replays the token page N-1 left behind: the
+    feed's real next videos, one request per page, walk ends with the
+    chain."""
+    va._api = FakeApi({"yt_tokens": {"access_token": "AT",
+                                     "expires": time.time() + 3600}})
+    seen = []
+
+    class TvFeed:
+        async def post(self, url, json=None, headers=None):
+            seen.append(json)
+            if "continuation" not in json:
+                return OAuthResp(json_data=_tv_payload(
+                    [_tv_tile("vid00000001"), _tv_tile("vid00000002")], "TOK1"))
+            if json["continuation"] == "TOK1":
+                return OAuthResp(json_data=_tv_payload(
+                    [_tv_tile("vid00000003")], "TOK2"))
+            return OAuthResp(json_data=_tv_payload([_tv_tile("vid00000004")]))
+
+        async def get(self, url, params=None, headers=None):
+            raise AssertionError(url)
+    monkeypatch.setattr(va, "_http", lambda: TvFeed())
+    items = await va._tv_feed_pages("VLWL", 4)
+    assert [it["ref"] for it in items] == [f"yt:vid0000000{n}" for n in (1, 2, 3, 4)]
+    assert len(seen) == 3          # page 0 + two replays, then the chain ends
+    await va._tv_feed_pages("VLWL", 4)   # cached: no new asks
+    assert len(seen) == 3
+
+
+async def test_tv_feed_page_without_session_raises(monkeypatch):
+    va._api = FakeApi()
+    with pytest.raises(LookupError):
+        await va._tv_feed_page("VLWL", 0)
+
+
+async def test_paged_section_walks_past_the_first_page(monkeypatch):
+    """Ver más tarde used to stop at fifteen tiles: now the section's offset
+    walks the continuation chain, so «cargar más» brings the next page."""
+    va._api = FakeApi({"yt_tokens": {"access_token": "AT",
+                                     "expires": time.time() + 3600}})
+
+    def page(n, token=None):
+        return _tv_payload([_tv_tile(f"vid{p:04d}{n}") for p in range(15)], token)
+
+    class TvFeed:
+        async def post(self, url, json=None, headers=None):
+            if "continuation" not in json:
+                return OAuthResp(json_data=page(1, "TOK1"))
+            return OAuthResp(json_data=page(2))
+
+        async def get(self, url, params=None, headers=None):
+            raise AssertionError(url)
+    monkeypatch.setattr(va, "_http", lambda: TvFeed())
+    items = await va.YoutubeWatchLaterProvider().browse(None, 5, 15)
+    assert [it["ref"] for it in items] == [f"yt:vid{p:04d}2" for p in range(5)]
+
+
+def _pl_tile(bid, title):
+    return {"tileRenderer": {
+        "onSelectCommand": {"browseEndpoint": {"browseId": bid}},
+        "metadata": {"tileMetadataRenderer": {"title": {"simpleText": title}}}}}
+
+
+async def test_playlist_list_and_paged_detail(monkeypatch):
+    """The aggregation's tiles are the playlists themselves (saved shorts
+    stay out: their card would open empty); each pl: ref opens its videos
+    and pages them through the feed's own continuation."""
+    va._api = FakeApi({"yt_tokens": {"access_token": "AT",
+                                     "expires": time.time() + 3600}})
+    agg = {"contents": {"x": [_pl_tile("VLLL", "Vídeos que me gustan"),
+                              _pl_tile("VLYS", "Shorts guardados"),
+                              _pl_tile("VLPLabc", "Cocina")]}}
+
+    class PlClient:
+        async def post(self, url, json=None, headers=None):
+            if json.get("browseId") == "FEplaylist_aggregation":
+                return OAuthResp(json_data=agg)
+            if json.get("browseId") == "VLPLabc":
+                return OAuthResp(json_data=_tv_payload(
+                    [_tv_tile("vid11111111", "Canales", "12 visualizaciones",
+                              "•", "hace 3 días")], "TOK"))
+            if json.get("continuation") == "TOK":
+                return OAuthResp(json_data=_tv_payload([_tv_tile("vid22222222")]))
+            raise AssertionError(json)
+
+        async def get(self, url, params=None, headers=None):
+            raise AssertionError(url)
+    monkeypatch.setattr(va, "_http", lambda: PlClient())
+    pls = await va._playlist_list()
+    assert [p["ref"] for p in pls] == ["pl:VLLL", "pl:VLPLabc"]
+    d = await va._playlist_detail("VLPLabc", 0)
+    assert d["title"] == "Cocina"
+    assert [e["ref"] for e in d["episodes"]] == ["yt:vid11111111"]
+    assert d["episodes"][0]["upload_date"]      # the tile's own words dated it
+    assert d["episodes_more"] is True
+    d2 = await va._playlist_detail("VLPLabc", 1)
+    assert [e["ref"] for e in d2["episodes"]] == ["yt:vid22222222"]
+    assert d2["episodes_more"] is False
+
+
+async def test_podcasts_empty_surface_repeats_youtubes_words(monkeypatch):
+    """The TV podcast library with nothing saved shows YouTube's own promo:
+    the section mirrors that sentence instead of inventing a feed."""
+    va._api = FakeApi({"yt_tokens": {"access_token": "AT",
+                                     "expires": time.time() + 3600}})
+    promo = {"contents": {"x": {"genericPromoRenderer": {"bodyText": {"runs": [
+        {"text": "Los pódcasts que guardes en tu biblioteca se mostrarán aquí"}]}}}}}
+
+    class PromoClient:
+        async def post(self, url, json=None, headers=None):
+            return OAuthResp(json_data=promo)
+
+        async def get(self, url, params=None, headers=None):
+            raise AssertionError(url)
+    monkeypatch.setattr(va, "_http", lambda: PromoClient())
+    items = await va.YoutubePodcastsProvider().browse(None, 20)
+    assert [it["ref"] for it in items] == ["yt:podcasts"]
+    assert "guardes" in items[0]["title"]
+
+
+def test_openable_refs_are_not_playable():
+    """ch:, pl: and the podcast promo row are opened or answered, never
+    played: each says so in its own words."""
+    for ref, msg in [("pl:VLPLabc", "una lista no se reproduce"),
+                     ("ch:UCx", "un canal no se reproduce"),
+                     ("yt:podcasts", "pódcasts")]:
+        with pytest.raises(LookupError) as ei:
+            va._video_id(ref)
+        assert msg in str(ei.value)
+
+
 async def test_feeds_prefer_the_token_path(monkeypatch):
     """With a device-flow session the video feeds ride innertube; yt-dlp
     must not even be reached (its cookiefile path is the fallback now)."""
@@ -1714,7 +1893,9 @@ def test_ref_prefixes_declared_where_yt_resolves():
     a still-alive provider could serve."""
     for cls in (va.YoutubeProvider, va.YoutubeLiveProvider, va.YoutubeSubsProvider,
                 va.YoutubeMineProvider, va.YoutubeWatchLaterProvider,
-                va.YoutubeHistoryProvider, va.YoutubeRecommendedProvider):
+                va.YoutubeHistoryProvider, va.YoutubeRecommendedProvider,
+                va.YoutubePlaylistsProvider, va.YoutubeLikedProvider,
+                va.YoutubePodcastsProvider):
         assert cls.ref_prefixes == ["yt:"]
 
 
@@ -1726,17 +1907,23 @@ def test_manifest_opts_out_of_navegar():
 
 
 async def test_hub_sections_list_the_apartados():
+    """Every apartado is YouTube's own word for a real surface, in the
+    owner's order (no «A media»: that was our invention, the real one is
+    «Historial»)."""
     secs = await va.YoutubeProvider().sections()
-    assert [s["id"] for s in secs] == ["canales", "tus-videos", "a-medias",
-                                       "ver-mas-tarde", "sugeridos"]
-    assert [s["title"] for s in secs] == ["Canales", "Tus vídeos", "A media",
-                                          "Ver más tarde", "Sugeridos"]
+    assert [s["id"] for s in secs] == [
+        "suscripciones", "podcasts", "ver-mas-tarde", "historial",
+        "listas", "me-gustan", "tus-videos", "sugeridos"]
+    assert [s["title"] for s in secs] == [
+        "Suscripciones", "Pódcasts", "Ver más tarde", "Historial",
+        "Listas de reproducción", "Vídeos que me gustan", "Tus vídeos",
+        "Sugeridos"]
 
 
 async def test_hub_section_without_login_is_the_honest_row(monkeypatch):
     va._api = FakeApi()
     patch_extract(monkeypatch)
-    items = await va.YoutubeProvider().section("canales", 20)
+    items = await va.YoutubeProvider().section("suscripciones", 20)
     assert [it["ref"] for it in items] == ["yt:login"]
     assert "inicia sesión" in items[0]["title"]
 
@@ -1745,22 +1932,24 @@ async def test_hub_section_fills_and_pages_from_its_feed(monkeypatch):
     va._api = _logged_api()
     ex = patch_extract(monkeypatch, lambda url, extra: FEED_ITEMS)
     p = va.YoutubeProvider()
-    items = await p.section("canales", 20)
+    items = await p.section("suscripciones", 20)
     assert [it["ref"] for it in items] == ["ch:aaa111aaa111", "ch:bbb222bbb222"]
     assert ex.calls[0][0] == "https://www.youtube.com/feed/channels"
     # offset rides the same positional contract as browse (the core pages it)
-    assert [it["ref"] for it in await p.section("canales", 1, 1)] == ["ch:bbb222bbb222"]
-    assert await p.section("canales", 1, 2) == []
+    assert [it["ref"] for it in await p.section("suscripciones", 1, 1)] == ["ch:bbb222bbb222"]
+    assert await p.section("suscripciones", 1, 2) == []
 
 
 async def test_hub_apartados_ride_their_own_feeds(monkeypatch):
-    """Each apartado opens its own feed: Canales→the subscription channel
-    list, A media→history, Ver más tarde→watch_later, Sugeridos→recommended."""
+    """Each apartado opens its own feed: Suscripciones→the subscription
+    channel list, Historial→history, Ver más tarde→watch_later,
+    Sugeridos→recommended. The innertube path is dead offline (no net), so
+    each feed falls back to its cookie page — the designed fallback."""
     va._api = _logged_api()
     ex = patch_extract(monkeypatch, lambda url, extra: FEED_ITEMS)
     p = va.YoutubeProvider()
-    for sec, url in [("canales", "https://www.youtube.com/feed/channels"),
-                     ("a-medias", "https://www.youtube.com/feed/history"),
+    for sec, url in [("suscripciones", "https://www.youtube.com/feed/channels"),
+                     ("historial", "https://www.youtube.com/feed/history"),
                      ("ver-mas-tarde", "https://www.youtube.com/feed/watch_later"),
                      ("sugeridos", "https://www.youtube.com/feed/recommended")]:
         va._cache.clear()   # force a real fetch per apartado

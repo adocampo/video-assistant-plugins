@@ -9,10 +9,13 @@ which is the package's only extraction dependency.
 |---|---|
 | `youtube` | any video: search (`ytsearch`), refs `yt:<video_id>` |
 | `youtube_live` | the **currently live** streams of the channels you add (24/7 radios, event channels) — they show up in the TV view as «YouTube · Live» |
-| `youtube_subs` | the channels your account follows, as entities — each row opens the channel's card: its videos grid through innertube, every row with its views and the date YouTube's own words give it (see «Channel dates» below), real pages via «cargar más» (login required) |
+| `youtube_subs` | **Suscripciones**: the channels your account follows, as entities — each row opens the channel's card: its videos grid through innertube, every row with its views and the date YouTube's own words give it (see «Channel dates» below), real pages via «cargar más» (login required) |
+| `youtube_podcasts` | **Pódcasts**: YouTube's own podcast library surface (the shows saved to the account); when nothing is saved the section repeats YouTube's own promo sentence (login required) |
+| `youtube_wlater` | **Ver más tarde**: the whole playlist, paged through YouTube's own continuation tokens (login required) |
+| `youtube_history` | **Historial**: what the account has been watching, paged (the hub used to call it «A media» — our invention, YouTube says Historial). The TV feed's rows say channel and views but no date, so they honestly carry none (login required) |
+| `youtube_playlists` | **Listas de reproducción**: the account's playlists as entities (ref `pl:<browseId>`); each opens its card, whose videos page through the playlist's own continuation (login required) |
+| `youtube_liked` | **Vídeos que me gustan**: the liked feed, paged (login required) |
 | `youtube_mine` | your own uploads (login required) |
-| `youtube_wlater` | your watch-later (login required) |
-| `youtube_history` | your history — what YouTube gets closest to «in progress» (login required) |
 | `youtube_recs` | your recommended feed (login required) |
 
 The ref `yt:<video_id>` is the plugin's stable interface with the rest of the
@@ -156,6 +159,22 @@ form on the plugin card):
    Verified live on Charisteas p1–3: 90/90 rows dated, strictly decreasing,
    ~7-day rhythm (RSS days exact against yt-dlp; bucket days inside
    YouTube's own window). A tripwire logs if ≥12 rows ever share one date.
+* **Personal hub mirrors YouTube (0.9.0)**: the hub's apartados are now
+   YouTube's own surfaces, in YouTube's own words and the owner's order —
+   Suscripciones, Pódcasts, Ver más tarde, Historial, Listas de
+   reproducción, Vídeos que me gustan, Tus vídeos, Sugeridos. («A media»
+   was our invention; the real apartado is Historial.) The paged feeds
+   (Ver más tarde, Historial, Me gustan, Pódcasts) ride the TV client's
+   own continuation tokens: page 0 browses, page N replays the token page
+   N-1 left behind, so «cargar más» brings the feed's real next videos
+   instead of stopping at fifteen — and every tile row now carries its
+   views and date from the tile's own words (the same reader the channel
+   grid uses; shorts included, they ride a reelWatchEndpoint). Playlists
+   are entities (ref `pl:VL…`): the aggregation's tiles, each opening a
+   card whose videos page the same way. The podcast surface mirrors what
+   the TV API offers: saved podcasts, or YouTube's own promo sentence
+   when the account has none saved (the web podcast feed needs cookies,
+   and the cookie exchange is dead).
 * **Seek**: the relay stitches from any Range offset, so a player that
   seeks natively (ExoPlayer, ffmpeg, the browser) just re-opens with
   `Range: bytes=N-` and lands where it asked. A dumb device without a seek

@@ -419,3 +419,48 @@ año» [17-dic-2024, 17-dic-2025]: dimos 20251104 para un real 2025-10-24).
 pytest 139/139 (nuevos: spread de rama, tope semanal, continuación entre
 páginas, anclas exactas; y el plural «meses» — quitar una «s» da «mese»,
 necesita su propia clave, como avisaba el bug del 17-dic por la mañana).
+
+## 0.9.0 — Lote 4: el hub es espejo de YouTube (17-dic tarde)
+
+El encargo del owner (18:15): apartados personales con los NOMBRES y la
+OFERTA reales de YouTube, todos paginados, fecha+vistas por fila. Desplegado
+en :8099 y verificado vivo con la sesión del owner (intacta, cero aparatos
+físicos).
+
+**Sondeo previo (TV+bearer, sesión acct-legacy)** — qué existe de verdad:
+
+| Superficie | browseId | continuación | fecha por fila |
+|---|---|---|---|
+| Suscripciones | FEsubscriptions (canales) | ya había | n/a |
+| Pódcasts | FEcollection_podcasts | — | promo vacío en esta cuenta |
+| Ver más tarde | VLWL | ✓ nextContinuationData | ✓ |
+| Historial | FEhistory | ✓ | ✗ (el historial TV no fecha sus filas) |
+| Listas | FEplaylist_aggregation | entidades → VL… | n/a |
+| Me gustan | VLLL | ✓ | ✓ |
+
+Candidatos fallidos: FEpodcasts/FElibrary_shows/… (400); clientes no-TV con
+el bearer TV (WEB/MWEB/IOS/WEB_REMIX) rechazados — el token solo vale para
+TVHTML5. El «Pódcasts» de la web pide cookies (intercambio muerto): la
+sección espeja la superficie TV real; si la cuenta no tiene pódcasts
+guardados, la fila lleva la promo textual de YouTube («Los pódcasts que
+guardes en tu biblioteca se mostrarán aquí») y resolverla lo repite.
+
+**Mecánica**: `_tv_feed_page(bid, page)` — página 0 browse, página N replay
+del token que dejó la N-1 (cachéo por página, TTL_FEED); `_tv_feed_pages`
+camina y deduplica; `_TvPagedProvider` convierte offset en páginas (15/pág,
+tope 8). `section()` ahora delega en `browse()` del proveedor (antes
+cortaba de `_items()` y el offset nunca pedía una página nueva: Ver más
+tarde moría en 15). El core (baddde5) ya pinta esto como rejilla de canal
+(nota core en el INBOX, mismo día).
+
+**Detalles honestos**: las filas del tile llevan vistas+fecha con el mismo
+lector del grid de canal (`_row_views_date`); los shorts caben por
+`reelWatchEndpoint` (mismo videoId, mismo yt: reproducible — sin esto
+«Manualidades» abría vacío). Historial sin fecha por fila: el historial TV
+de YouTube tampoco la dice; no se inventa (regla 0.8.3). «A media» era
+invento nuestro: YouTube dice «Historial» — renombrado y comunicado.
+
+Vivo: secciones en el orden del owner; VLWL offset 0/15/30 → páginas
+distintas todas fechadas; pl:VLLL page 0/1 con more=True; Manualidades
+(shorts) 3/3 con fecha+vistas; Charisteas p0 sigue 30/30 estrictamente
+decreciente (no regresión). pytest 148/148.

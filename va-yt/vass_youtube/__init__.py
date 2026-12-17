@@ -118,7 +118,7 @@ from urllib.parse import quote, unquote, urljoin, urlparse
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 
-__version__ = "0.8.4"
+__version__ = "0.9.0"
 
 log = logging.getLogger("va.yt")
 
@@ -806,8 +806,15 @@ def _video_id(ref: str) -> str:
         # the row a logged-out section grid leaves behind: clicking it says
         # where the login button lives instead of pretending to play
         raise LookupError(f"sin sesión de YouTube: {LOGIN_HINT}")
+    if kind == "yt" and vid == "podcasts":
+        # the row the empty podcast surface shows (YouTube's own promo):
+        # clicking it repeats what the surface says, never a fake stream
+        raise LookupError("la biblioteca de pódcasts está vacía: guarda "
+                          "pódcasts en YouTube y aparecerán aquí")
     if kind == "ch":
         raise LookupError("un canal no se reproduce: ábrelo y elige un vídeo")
+    if kind == "pl":
+        raise LookupError("una lista no se reproduce: ábrela y elige un vídeo")
     if kind != "yt" or not re.fullmatch(r"[\w-]{6,20}", vid):
         raise LookupError(f"unknown ref: {ref!r} (expected yt:<video_id>)")
     return vid
@@ -1438,7 +1445,11 @@ _TV_CLIENT = {"clientName": "TVHTML5", "clientVersion": "7.20250110.00.00"}
 def _tile_item(t: dict) -> dict | None:
     """One TVHTML5 tile as an item in the usual shape; None when it isn't a
     plain playable video."""
-    vid = ((t.get("onSelectCommand") or {}).get("watchEndpoint") or {}).get("videoId")
+    oc = t.get("onSelectCommand") or {}
+    # shorts ride a reelWatchEndpoint instead of a watchEndpoint: same
+    # videoId, same plain yt: ref (they play like any other video)
+    vid = ((oc.get("watchEndpoint") or {}).get("videoId")
+           or (oc.get("reelWatchEndpoint") or {}).get("videoId"))
     meta = ((t.get("metadata") or {}).get("tileMetadataRenderer") or {})
     title = ((meta.get("title") or {}).get("simpleText") or "").strip()
     if not vid or not title:
@@ -1477,10 +1488,14 @@ def _tile_item(t: dict) -> dict | None:
         chan = texts[0]
         if chan:
             item["channel"] = chan
-    # the second line is «X vistas · hace 3 días» (or the English twin):
-    # the tile's own words date it — cheap, no extra request
-    if d := _rel_time_date(" · ".join(texts)):
-        item["upload_date"] = d
+    # the metadata words («152 K visualizaciones · • · hace 5 días») carry
+    # the tile's own views and date — the same reader the channel grid
+    # uses, so every feed row says what the tile says and nothing more
+    views, up, _win = _row_views_date(texts)
+    if views is not None:
+        item["view_count"] = views
+    if up:
+        item["upload_date"] = up
     return item
 
 
@@ -1543,6 +1558,82 @@ async def _innertube_browse(browse_id: str) -> list[dict]:
     """One TV-client browse as flat video items (the tiles)."""
     payload = await _innertube_payload(browse_id)
     return _innertube_tiles(payload) if payload else []
+
+
+def _tv_promo_text(payload: dict) -> str | None:
+    """The promo an empty TV surface shows, in YouTube's own words (the
+    podcast library with nothing saved is the case that says it)."""
+    promos: list = []
+    _walk_key(payload, "genericPromoRenderer", promos)
+    for p in promos:
+        runs = ((p.get("bodyText") or {}).get("runs") or [])
+        if txt := "".join(str(r.get("text") or "") for r in runs).strip():
+            return txt
+    return None
+
+
+async def _tv_feed_page(bid: str, page: int) -> dict:
+    """One page of a personal TV feed: {"items": tiles, "token": next,
+    "promo": promo text when the surface is empty}. Page 0 browses the
+    feed with the account's bearer; page N replays the token page N-1
+    left behind — YouTube's own pagination, so «cargar más» costs one
+    request per page and brings the feed's real next videos. Raises when
+    the feed won't answer: the caller decides what silence looks like."""
+    async def fetch():
+        if page == 0:
+            body: dict = {"browseId": bid}
+        else:
+            prev = await _tv_feed_page(bid, page - 1)
+            if not prev.get("token"):
+                raise LookupError(f"{bid} has no deeper page")
+            body = {"continuation": prev["token"]}
+        at = await _access_token()
+        if not at:
+            raise LookupError("sin sesión de YouTube")
+        client = dict(_TV_CLIENT)
+        if hl := _yt_lang():
+            client["hl"] = hl
+        try:
+            r = await _http().post(
+                _INNERTUBE_BROWSE,
+                json={"context": {"client": client}, **body},
+                headers={"Authorization": f"Bearer {at}",
+                         "X-Youtube-Client-Name": "7",
+                         "X-Youtube-Client-Version": _TV_CLIENT["clientVersion"],
+                         "Content-Type": "application/json", "User-Agent": UA})
+        except Exception as e:  # noqa: BLE001 — a dead network is an answer:
+            raise LookupError(f"tv feed {bid}: {type(e).__name__}") from e
+        if r.status_code != 200:
+            raise LookupError(f"tv feed {bid} page {page} → HTTP {r.status_code}")
+        payload = r.json()
+        conts: list = []
+        _walk_key(payload, "nextContinuationData", conts)
+        token = next((str(c["continuation"]) for c in conts
+                      if isinstance(c, dict) and c.get("continuation")), None)
+        return {"items": _innertube_tiles(payload), "token": token,
+                "promo": _tv_promo_text(payload) if page == 0 else None}
+
+    return await _cached(f"tvfeed:{bid}:{page}", TTL_FEED, fetch)
+
+
+async def _tv_feed_pages(bid: str, pages: int) -> list[dict]:
+    """The first `pages` pages of a TV feed, in order, deduplicated; a
+    page that won't answer (or none left) simply ends the walk."""
+    out: list[dict] = []
+    seen: set[str] = set()
+    for p in range(max(1, pages)):
+        try:
+            pg = await _tv_feed_page(bid, p)
+        except LookupError as e:
+            log.debug("va-yt: tv feed %s page %d: %s", bid, p, e)
+            break
+        for it in pg["items"]:
+            if it["ref"] not in seen:
+                seen.add(it["ref"])
+                out.append(it)
+        if not pg.get("token"):
+            break
+    return out
 
 
 def _uc_from_params(params: str) -> str:
@@ -2284,10 +2375,11 @@ class _AccountFeedProvider:
 
 class YoutubeSubsProvider(_AccountFeedProvider):
     """The channels the account follows, as entities (name + avatar + id) —
-    the owner's rule: «Canales» means channels, not a video smoothie. Each
-    ref opens the channel's card, and the card carries its latest videos."""
+    the owner's rule: the apartado is YouTube's own «Suscripciones», and it
+    means channels, not a video smoothie. Each ref opens the channel's
+    card, and the card carries its latest videos."""
     id = "youtube_subs"
-    title = "YouTube · Suscritos"
+    title = "YouTube · Suscripciones"
 
     async def _items(self):
         return await _channel_list()
@@ -2296,6 +2388,80 @@ class YoutubeSubsProvider(_AccountFeedProvider):
         if (ref or "").startswith("ch:"):
             return await _channel_detail(ref, page)
         return await _video_detail(ref)
+
+
+class _TvPagedProvider(_AccountFeedProvider):
+    """A personal feed that pages through YouTube's own continuation
+    tokens (the TV client's chain): the hub's «cargar más» walks the
+    feed's real next pages instead of stopping at the first fifteen. The
+    cookie path stays as the fallback when innertube comes back dry."""
+    browse_id = ""
+    max_pages = 8     # a hard ceiling: deep paging must never fan out wildly
+
+    async def _pages(self, need: int) -> list[dict]:
+        # TV feed pages carry 15 tiles: enough pages to cover `need` items
+        return await _tv_feed_pages(self.browse_id,
+                                    min(self.max_pages, (need + 14) // 15))
+
+    async def browse(self, query: str | None, limit: int,
+                     offset: int = 0) -> list[dict]:
+        if not _logged_in():
+            return [_login_item(self.title)]
+        items = await self._pages(offset + limit)
+        if not items and self.feed_url:
+            items = await _feed_items(self.feed_url)
+        return _filter_words(items, query)[offset:offset + limit]
+
+    async def _items(self):
+        items = await self._pages(60)
+        if not items and self.feed_url:
+            items = await _feed_items(self.feed_url)
+        return items
+
+
+async def _playlist_list() -> list[dict]:
+    """The account's playlists as entities — the real «Listas de
+    reproducción»: the TV aggregation's tiles are the playlists themselves
+    (name + poster), each ref opening its own paginated videos. Saved
+    shorts (VLYS) stay out: their tiles are shorts the TV client won't
+    hand over, so the card would open empty."""
+    payload = await _innertube_payload("FEplaylist_aggregation")
+    if not payload:
+        return []
+    tiles: list = []
+    _walk_key(payload, "tileRenderer", tiles)
+    out, seen = [], set()
+    for t in tiles:
+        ep = ((t.get("onSelectCommand") or {}).get("browseEndpoint") or {})
+        bid = str(ep.get("browseId") or "")
+        if not bid.startswith("VL") or bid in seen or bid == "VLYS":
+            continue
+        title = (((t.get("metadata") or {}).get("tileMetadataRenderer") or {})
+                 .get("title") or {}).get("simpleText") or ""
+        title = title.strip()
+        if not title:
+            continue
+        seen.add(bid)
+        item: dict = {"ref": f"pl:{bid}", "title": title, "live": False}
+        for th in ((t.get("header") or {}).get("tileHeaderRenderer") or {}).get(
+                "thumbnails") or []:
+            if th.get("url"):
+                item["poster"] = th["url"]
+                break
+        out.append(item)
+    return out
+
+
+async def _playlist_detail(bid: str, page: int = 0) -> dict:
+    """Card of a playlist (ref pl:VL...): one real page of its videos per
+    «cargar más», riding the TV feed's own continuation chain — so every
+    row carries the date and views the tile says it knows. The title rides
+    the aggregation list (cached); an unknown ref still opens."""
+    pg = await _tv_feed_page(bid, page)
+    title = next((p["title"] for p in await _playlist_list()
+                  if p["ref"] == f"pl:{bid}"), "Lista de reproducción")
+    return {"ref": f"pl:{bid}", "title": title,
+            "episodes": pg["items"], "episodes_more": bool(pg.get("token"))}
 
 
 class YoutubeMineProvider(_AccountFeedProvider):
@@ -2310,20 +2476,73 @@ class YoutubeMineProvider(_AccountFeedProvider):
         return await _feed_items(f"https://www.youtube.com/channel/{uc}/videos")
 
 
-class YoutubeWatchLaterProvider(_AccountFeedProvider):
+class YoutubeWatchLaterProvider(_TvPagedProvider):
+    """Ver más tarde — the playlist, all of it: the TV feed pages through
+    YouTube's own tokens, so «cargar más» keeps bringing videos instead of
+    stopping at fifteen."""
     id = "youtube_wlater"
     title = "YouTube · Ver más tarde"
     browse_id = "VLWL"
     feed_url = "https://www.youtube.com/feed/watch_later"
 
 
-class YoutubeHistoryProvider(_AccountFeedProvider):
-    """What the account has been watching — the closest YouTube gets to
-    «in progress» (a-medias): the history feed, newest first."""
+class YoutubeHistoryProvider(_TvPagedProvider):
+    """What the account has been watching — YouTube's own «Historial»
+    (the hub used to call it «A media», our invention: YouTube never says
+    that). Paged like the rest. The TV feed's rows say channel and views
+    but no date — YouTube's own TV history doesn't date them either, so
+    the rows honestly carry none."""
     id = "youtube_history"
     title = "YouTube · Historial"
     browse_id = "FEhistory"
     feed_url = "https://www.youtube.com/feed/history"
+
+
+class YoutubePlaylistsProvider(_AccountFeedProvider):
+    """The account's playlists as entities: each row is a playlist, and
+    opening it paginates its videos like any other card."""
+    id = "youtube_playlists"
+    title = "YouTube · Listas de reproducción"
+
+    async def _items(self):
+        return await _playlist_list()
+
+    async def detail(self, ref: str, page: int = 0) -> dict:
+        if (ref or "").startswith("pl:"):
+            return await _playlist_detail(ref[3:], page)
+        return await _video_detail(ref)
+
+
+class YoutubeLikedProvider(_TvPagedProvider):
+    """«Vídeos que me gustan» — the liked feed (VLLL), paged."""
+    id = "youtube_liked"
+    title = "YouTube · Vídeos que me gustan"
+    browse_id = "VLLL"
+    feed_url = "https://www.youtube.com/playlist?list=LL"
+
+
+class YoutubePodcastsProvider(_TvPagedProvider):
+    """YouTube's own «Pódcasts» surface (the TV library collection), paged
+    like the rest. The TV API lists the podcasts saved to the library:
+    when the account has none saved the surface is YouTube's own promo
+    text, and the section repeats it verbatim instead of inventing a feed
+    (the web podcast feed needs cookies, and the cookie exchange is dead).
+    """
+    id = "youtube_podcasts"
+    title = "YouTube · Pódcasts"
+    browse_id = "FEcollection_podcasts"
+
+    async def browse(self, query: str | None, limit: int,
+                     offset: int = 0) -> list[dict]:
+        items = await super().browse(query, limit, offset)
+        if not items and not offset:
+            try:
+                pg = await _tv_feed_page(self.browse_id, 0)
+            except LookupError:
+                return items
+            if promo := pg.get("promo"):
+                return [{"ref": "yt:podcasts", "title": promo, "live": False}]
+        return items
 
 
 class YoutubeRecommendedProvider(_AccountFeedProvider):
@@ -2339,17 +2558,26 @@ class YoutubeRecommendedProvider(_AccountFeedProvider):
 # one session, one honest login row between the grid and the hub).
 _FEED_PROVIDERS = {p.id: p for p in (
     YoutubeSubsProvider(), YoutubeMineProvider(), YoutubeWatchLaterProvider(),
-    YoutubeHistoryProvider(), YoutubeRecommendedProvider())}
+    YoutubeHistoryProvider(), YoutubeRecommendedProvider(),
+    YoutubePlaylistsProvider(), YoutubeLikedProvider(),
+    YoutubePodcastsProvider())}
 
 # The hub apartados (the core's Plugins tab, contract sections()/section()):
-# Canales rides the subscriptions feed, Tus vídeos the account's uploads,
-# A media the history (the closest YouTube gets to in-progress), Ver más
-# tarde the watch-later playlist and Sugeridos the recommended home feed.
+# every name is YouTube's own word for the surface it mirrors — the owner's
+# rule. «A media» was our invention and YouTube has no such apartado: the
+# real one is «Historial». Suscripciones rides the subscriptions channels,
+# Pódcasts the TV podcast library, Ver más tarde / Historial / Vídeos que
+# me gustan their paged feeds, Listas de reproducción the playlists (each
+# opening its own card), Tus vídeos the account's uploads and Sugeridos
+# the recommended home feed.
 _HUB_SECTIONS = [
-    ("canales", "Canales", "youtube_subs"),
-    ("tus-videos", "Tus vídeos", "youtube_mine"),
-    ("a-medias", "A media", "youtube_history"),
+    ("suscripciones", "Suscripciones", "youtube_subs"),
+    ("podcasts", "Pódcasts", "youtube_podcasts"),
     ("ver-mas-tarde", "Ver más tarde", "youtube_wlater"),
+    ("historial", "Historial", "youtube_history"),
+    ("listas", "Listas de reproducción", "youtube_playlists"),
+    ("me-gustan", "Vídeos que me gustan", "youtube_liked"),
+    ("tus-videos", "Tus vídeos", "youtube_mine"),
     ("sugeridos", "Sugeridos", "youtube_recs"),
 ]
 
@@ -2387,25 +2615,24 @@ class YoutubeProvider:
 
     async def section(self, section_id: str, limit: int,
                       offset: int = 0) -> list[dict]:
-        """One apartado, filled by its account feed with the usual item shape
-        (opaque refs). Without a session, the same honest single row the
-        feed's own grid shows; unknown apartado: nothing, never an error.
-        A feed that can't be read raises with the reason — the core turns it
-        into a clear 404, and half-truths never reach the grid."""
-        for sid, title, feed_id in _HUB_SECTIONS:
+        """One apartado, filled by its account feed with the usual item
+        shape (opaque refs) — and paged: browse() owns the walk through the
+        feed's real pages, the honest login row without a session, and the
+        quiet unknown-apartado answer: nothing, never an error."""
+        for sid, _title, feed_id in _HUB_SECTIONS:
             if sid == section_id:
-                if not _logged_in():
-                    return [_login_item(f"YouTube · {title}")]
-                items = await _FEED_PROVIDERS[feed_id]._items()
-                return items[offset:offset + limit]
+                return await _FEED_PROVIDERS[feed_id].browse(None, limit, offset)
         return []
 
     async def detail(self, ref: str, page: int = 0) -> dict:
         # the hub hands every item to its own provider: ch: rows are channel
-        # cards, yt: rows (search, trailers, sections) get the video card —
-        # the ficha paints the description the core re-forwards from here.
+        # cards, pl: rows playlist cards, yt: rows (search, trailers,
+        # sections) get the video card — the ficha paints the description
+        # the core re-forwards from here.
         if (ref or "").startswith("ch:"):
             return await _channel_detail(ref, page)
+        if (ref or "").startswith("pl:"):
+            return await _playlist_detail(ref[3:], page)
         return await _video_detail(ref)
 
     async def resolve(self, ref: str) -> dict:
