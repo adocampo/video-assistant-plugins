@@ -699,6 +699,135 @@ async def test_resolve_no_subs_announces_empty(monkeypatch):
     assert r["subs"] == []
 
 
+# ---- sidecar VTT: no overlapping cues, no per-cue positioning -------------------------
+
+# the shape YouTube's timedtext hands for automatic captions: every cue
+# carries the TV player's own positioning and stays open into the next
+# one (the teleprompter of the owner's 18-dic capture)
+YT_AUTO_VTT = """WEBVTT
+Kind: captions
+Language: es
+
+1
+00:00:00.480 --> 00:00:03.989 align:start position:0%
+Hola a todos
+
+2
+00:00:02.989 --> 00:00:06.489 align:start position:0% line:78%
+hoy montamos un Sonoff
+
+3
+00:00:05.989 --> 00:00:08.000 vertical:rl region:banner
+en menos de diez minutos
+"""
+
+
+def _vtt_cues(text):
+    """(start, end, text) per cue, straight from the served file."""
+    out, blocks = [], re.split(r"\n\s*\n", text.strip())
+    for b in blocks[1:]:
+        lines = b.splitlines()
+        ti = next((k for k, ln in enumerate(lines) if "-->" in ln), None)
+        if ti is None:
+            continue
+        a, _, rest = lines[ti].partition(" --> ")
+        end = rest.split()[0]
+        out.append((va._vtt_ts_secs(a), va._vtt_ts_secs(end),
+                    "\n".join(lines[ti + 1:])))
+    return out
+
+
+def test_normalize_vtt_never_leaves_two_cues_active():
+    out = _vtt_cues(va._normalize_vtt(YT_AUTO_VTT))
+    assert len(out) == 3
+    for (_s0, e0, _t0), (s1, _e1, _t1) in zip(out, out[1:]):
+        assert e0 <= s1          # cue N closes where N+1 opens
+    assert out[0][1] == 2.989 and out[1][1] == 5.989   # clipped to the next open
+    assert out[2][1] == 8.000                          # the last one keeps its close
+
+
+def test_normalize_vtt_strips_every_per_cue_positioning():
+    out = va._normalize_vtt(YT_AUTO_VTT)
+    for ln in out.splitlines():
+        if "-->" in ln:
+            assert ln.split("-->")[1].strip().split()[-1].startswith("00:"), ln
+            for flag in ("align", "position", "line", "vertical", "region"):
+                assert f"{flag}:" not in ln
+
+
+def test_normalize_vtt_keeps_header_text_and_cue_count():
+    out = va._normalize_vtt(YT_AUTO_VTT)
+    assert out.startswith("WEBVTT\nKind: captions\nLanguage: es")
+    cues = _vtt_cues(out)
+    assert len(cues) == 3                              # same number of phrases…
+    assert [c[2] for c in cues] == ["Hola a todos",
+                                    "hoy montamos un Sonoff",
+                                    "en menos de diez minutos"]   # …same text
+
+
+def test_normalize_vtt_keeps_multiline_cues_and_ids():
+    src = ("WEBVTT\n\nold-id\n00:00:01.000 --> 00:00:04.000 align:start\n"
+           "línea una\nlínea dos\n\n00:00:03.000 --> 00:00:05.000\nsiguiente\n")
+    out = va._normalize_vtt(src)
+    cues = _vtt_cues(out)
+    assert cues[0][2] == "línea una\nlínea dos"       # the roll-up text stays whole
+    assert "old-id" in out                              # cue ids ride along
+    assert cues[0][1] == 3.000                          # clipped to the next open
+
+
+def test_normalize_vtt_passes_non_vtt_through():
+    assert va._normalize_vtt("not a subtitle file\nat all\n") == \
+        "not a subtitle file\nat all\n"
+
+
+def test_normalize_vtt_is_idempotent():
+    once = va._normalize_vtt(YT_AUTO_VTT)
+    assert va._normalize_vtt(once) == once
+
+
+def test_normalize_vtt_kills_the_timedtext_rollup_echo():
+    """The real timedtext shape (live file, 18-dic): preview cues open
+    with the previous phrase as their first line and add the new one
+    below (roll-up), and a 10 ms final cue commits it. The echo line IS
+    the teleprompter of the capture — it goes; the cue count and every
+    phrase stay, and the padded single-space lines die with it."""
+    src = ("WEBVTT\nKind: captions\nLanguage: es\n\n"
+           "00:00:00.000 --> 00:00:02.190 align:start position:0%\n \n"
+           "Muchas veces me preguntáis\n\n"
+           "00:00:02.190 --> 00:00:02.200 align:start position:0%\n"
+           "Muchas veces me preguntáis\n \n\n"
+           "00:00:02.200 --> 00:00:04.510 align:start position:0%\n"
+           "Muchas veces me preguntáis\nquiero domotizar una luz\n\n"
+           "00:00:04.510 --> 00:00:04.520 align:start position:0%\n"
+           "quiero domotizar una luz\n")
+    cues = _vtt_cues(va._normalize_vtt(src))
+    assert len(cues) == 4                              # cue count untouched
+    assert cues[0][2] == "Muchas veces me preguntáis"  # the ' ' padding dies
+    assert cues[2][2] == "quiero domotizar una luz"    # echo gone: one line
+    assert cues[3][2] == "quiero domotizar una luz"    # the final cue keeps it
+
+
+async def test_serve_sub_serves_the_normalized_track(monkeypatch):
+    """The sidecar endpoint is where the fix rides: what the <track> gets
+    has no overlaps and no positioning, whatever the origin served."""
+    class Resp:
+        status_code = 200
+        content = YT_AUTO_VTT.encode()
+        def raise_for_status(self): pass
+    class TT:
+        async def get(self, url, headers=None):
+            return Resp()
+    monkeypatch.setattr(va, "_http", lambda: TT())
+    resp = await va._serve_sub({"subs": ["https://tt/es.vtt"]}, "0")
+    body = resp.body.decode()
+    assert body.startswith("WEBVTT")
+    cues = _vtt_cues(body)
+    assert len(cues) == 3
+    for (_s0, e0, _t0), (s1, _e1, _t1) in zip(cues, cues[1:]):
+        assert e0 <= s1
+    assert "position:" not in body and "align:" not in body
+
+
 async def test_resolve_live_announces_title_and_thumb(monkeypatch):
     """Directos too: the device shows the live's own title and poster."""
     va._api = FakeApi()

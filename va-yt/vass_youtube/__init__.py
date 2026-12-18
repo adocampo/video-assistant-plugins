@@ -118,7 +118,7 @@ from urllib.parse import quote, unquote, urljoin, urlparse
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 
-__version__ = "0.11.0"
+__version__ = "0.11.1"
 
 log = logging.getLogger("va.yt")
 
@@ -1765,9 +1765,10 @@ async def _tv_feed_pages(bid: str, pages: int) -> list[dict]:
 # down, which is what the owner does NOT want).
 
 TV_WALK_TTL = 300.0        # the scroll session: fresh while the owner scrolls
-_TV_WALK_CEILING = 400     # pages per walk: a tripwire, not a real limit
-                           # (400 pages × 15 ≈ 6000 rows — no history scrolls
-                           # past this; if one ever does, stop honest, log it)
+_TV_WALK_CEILING = 2000    # pages per walk: a runaway tripwire, not a real
+                           # limit — the owner's history alone is past 5400
+                           # rows (measured 18-dic), and no one scrolls that
+                           # far; if a feed ever fans out forever, stop honest
 
 _tv_walks: dict[str, dict] = {}      # bid:account → walk state
 _tv_walk_locks: dict[str, asyncio.Lock] = {}
@@ -3060,6 +3061,115 @@ async def hls_subs(vid: str, tok: str, idx: str):
     return await _serve_sub(ent, idx)
 
 
+# ---- sidecar VTT normalization ------------------------------------------------
+# YouTube's automatic captions arrive from timedtext in a shape a plain
+# ``<track>`` paints wrong (owner's 18-dic capture, fullscreen web: text
+# glued to the left, two lines like a teleprompter). The live file (a
+# Sonoff video with auto-es, 18-dic) shows all three causes in the bytes:
+#
+#   * every cue carries its own positioning (``align:start position:0%``,
+#     and sometimes ``line:``/``vertical:``/``region:``) — the TV player's
+#     coordinates, which pin the text to the left edge instead of letting
+#     the player center it like every other subtitle;
+#   * the ASR's roll-up protocol: each preview cue repeats the previous
+#     phrase as its FIRST line and adds the new one below — the TV player
+#     animates that, a ``<track>`` just paints both lines, which is the
+#     «frase anterior arriba + actual abajo» of the capture;
+#   * cues that overlap in time (the old line stays open into the next —
+#     the file measured 18-dic was contiguous, but other timedtext shapes
+#     do overlap, and then the browser paints two cues at once).
+#
+# The fix rides where the sidecar is born (_serve_sub): strip every
+# per-cue setting, drop the roll-up echo (the phrase already had its own
+# cue — the cue count and every phrase survive, only the repeat dies),
+# and close each cue where the next one opens. The WEBVTT header is kept
+# whole. Anything that isn't VTT passes through untouched.
+
+_VTT_CUE = re.compile(
+    r"^((?:\d{1,2}:)?\d{1,2}:\d{2}[.,]\d{1,3})\s*-->\s*"
+    r"((?:\d{1,2}:)?\d{1,2}:\d{2}[.,]\d{1,3})(.*)$")
+
+
+def _vtt_ts_secs(ts: str) -> float:
+    ts = ts.strip().replace(",", ".")
+    parts = ts.split(":")
+    secs = float(parts[-1]) + float(parts[-2]) * 60
+    if len(parts) == 3:
+        secs += float(parts[0]) * 3600
+    return secs
+
+
+def _secs_to_vtt(secs: float) -> str:
+    ms = int(round(max(0.0, secs) * 1000))
+    h, rem = divmod(ms, 3_600_000)
+    m, rem = divmod(rem, 60_000)
+    s, ms = divmod(rem, 1000)
+    return f"{h:02d}:{m:02d}:{s:02d}.{ms:03d}"
+
+
+def _normalize_vtt(text: str) -> str:
+    """Rewrite a WebVTT with no per-cue positioning, no roll-up echoes and
+    no overlapping cues (see the block above). Not VTT → passes through."""
+    text = text.lstrip("\ufeff")
+    if not text.lstrip().startswith("WEBVTT"):
+        return text
+    # blocks split on TRULY empty lines only: timedtext pads its cues with
+    # single-space lines, and a browser paints those as cue content — so
+    # must we (whitespace-only lines are dropped from the text below)
+    blocks: list[list[str]] = [[]]
+    for ln in text.splitlines():
+        if ln == "":
+            if blocks[-1]:
+                blocks.append([])
+        else:
+            blocks[-1].append(ln)
+    # entries: ("raw", lines) for the header and NOTE/REGION blocks,
+    #          ("cue", id_lines, start, end, text_lines) for cues
+    entries: list = []
+    for i, b in enumerate(blocks):
+        if not b:
+            continue
+        ti = next((k for k, ln in enumerate(b) if _VTT_CUE.match(ln)), None)
+        if i == 0 or ti is None:
+            entries.append(("raw", b))
+        else:
+            m = _VTT_CUE.match(b[ti])
+            entries.append(("cue", b[:ti], _vtt_ts_secs(m.group(1)),
+                            _vtt_ts_secs(m.group(2)),
+                            [ln for ln in b[ti + 1:] if ln.strip()]))
+    cues = [i for i, e in enumerate(entries) if e[0] == "cue"]
+    prev_text: str | None = None
+    for k, i in enumerate(cues):
+        _, ids, start, end, txt = entries[i]
+        # the roll-up echo: this cue opens with the previous cue's whole
+        # phrase — the preview/final pair of timedtext. The phrase keeps
+        # its cue and its screen time; the repeat goes.
+        if (prev_text is not None and len(txt) > 1
+                and txt[0].strip() == prev_text):
+            txt = txt[1:]
+        prev_text = "\n".join(t.strip() for t in txt).strip()
+        # never two cues active: cue N closes where cue N+1 opens
+        if k + 1 < len(cues):
+            nxt = entries[cues[k + 1]][2]
+            if end > nxt:
+                end = max(start, nxt)
+        entries[i] = ("cue", ids, start, end, txt)
+    out: list[str] = []
+    for e in entries:
+        if e[0] == "raw" and not e[1]:
+            continue
+        if out:
+            out.append("")
+        if e[0] == "raw":
+            out.extend(e[1])
+        else:
+            _, ids, start, end, txt = e
+            out.extend(ids)
+            out.append(f"{_secs_to_vtt(start)} --> {_secs_to_vtt(end)}")
+            out.extend(txt)
+    return "\n".join(out).rstrip() + "\n"
+
+
 async def _serve_sub(ent: dict, idx: str) -> Response:
     subs = ent.get("subs") or []
     if not idx.isdigit() or int(idx) >= len(subs):
@@ -3069,7 +3179,14 @@ async def _serve_sub(ent: dict, idx: str) -> Response:
         r.raise_for_status()
     except Exception:  # noqa: BLE001
         raise HTTPException(502, "the subtitle origin did not answer")
-    return Response(r.content, media_type="text/vtt; charset=utf-8",
+    # the sidecar is born normalized: the auto-caption VTT YouTube hands
+    # out overlaps its cues and pins them left (the teleprompter of the
+    # owner's 18-dic capture); a <track> paints exactly what it gets
+    try:
+        body = _normalize_vtt(r.content.decode("utf-8", "replace")).encode("utf-8")
+    except Exception:  # noqa: BLE001 — a failed rewrite must not eat the track
+        body = r.content
+    return Response(body, media_type="text/vtt; charset=utf-8",
                     headers={"Cache-Control": "no-store"})
 
 
