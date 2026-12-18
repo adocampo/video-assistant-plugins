@@ -1831,8 +1831,14 @@ async def _channel_list() -> list[dict]:
 # the account — the endpoint is deliberately narrow: one channel, the active
 # session, and a verification that reads the subscription list fresh.
 
+# The browser's own unsubscribe action. Probed live 2026-12-18 with the TV
+# bearer: ``/subscription/unsubscribe_endpoint`` answers 404 (HTML — the
+# path is not routed for this API), ``/subscription/unsubscribe`` answers
+# JSON: a no-op probe (a UC the account does not follow) came back 400
+# «Error unsubscribing» — auth accepted, mutation refused on its merits.
+# That is the wire the feeds already ride: TVHTML5 context + bearer.
 _INNERTUBE_UNSUBSCRIBE = ("https://www.youtube.com/youtubei/v1/"
-                          "subscription/unsubscribe_endpoint")
+                          "subscription/unsubscribe")
 _UNSUB_PARAMS = "CgIIAhgA"    # the legacy unsubscribe params (web wire)
 
 
