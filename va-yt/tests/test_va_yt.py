@@ -2,6 +2,7 @@
 run offline and instantly. They cover the contract: opaque refs, headers
 that travel, the caches, the live flat listing, the HLS rewrite relay and
 the VOD relay that normalizes ranges for the dumb players."""
+import asyncio
 import json
 import re
 import sys
@@ -50,6 +51,7 @@ def clean_state(monkeypatch):
     va._vod_sessions.clear()
     va._tv_walks.clear()
     va._tv_walk_locks.clear()
+    va._recent_watched.clear()
     va._api = None
     va._login_flow = None
     va._login_error = ""
@@ -117,9 +119,9 @@ def test_register_providers_timeout_and_router():
     api = FakeApi()
     va.register(api)
     ids = [p.id for p, _ in api.providers]
-    assert ids == ["youtube", "youtube_live", "youtube_subs", "youtube_mine",
-                   "youtube_wlater", "youtube_history", "youtube_recs",
-                   "youtube_playlists", "youtube_liked", "youtube_podcasts"]
+    assert ids == ["youtube", "youtube_live", "youtube_subs",
+                   "youtube_wlater", "youtube_history", "youtube_sugeridos",
+                   "youtube_playlists", "youtube_liked", "youtube_continue"]
     assert all(t == 20 for _, t in api.providers)   # yt-dlp is not instant
     assert api.routers and api.startups and api.shutdowns
     live = next(p for p, _ in api.providers if p.id == "youtube_live")
@@ -1791,32 +1793,11 @@ async def test_playlist_list_and_paged_detail(monkeypatch):
     assert d2["episodes_more"] is False
 
 
-async def test_podcasts_empty_surface_repeats_youtubes_words(monkeypatch):
-    """The TV podcast library with nothing saved shows YouTube's own promo:
-    the section mirrors that sentence instead of inventing a feed."""
-    va._api = FakeApi({"yt_tokens": {"access_token": "AT",
-                                     "expires": time.time() + 3600}})
-    promo = {"contents": {"x": {"genericPromoRenderer": {"bodyText": {"runs": [
-        {"text": "Los pódcasts que guardes en tu biblioteca se mostrarán aquí"}]}}}}}
-
-    class PromoClient:
-        async def post(self, url, json=None, headers=None):
-            return OAuthResp(json_data=promo)
-
-        async def get(self, url, params=None, headers=None):
-            raise AssertionError(url)
-    monkeypatch.setattr(va, "_http", lambda: PromoClient())
-    items = await va.YoutubePodcastsProvider().browse(None, 20)
-    assert [it["ref"] for it in items] == ["yt:podcasts"]
-    assert "guardes" in items[0]["title"]
-
-
 def test_openable_refs_are_not_playable():
-    """ch:, pl: and the podcast promo row are opened or answered, never
-    played: each says so in its own words."""
+    """ch: and pl: are opened or answered, never played: each says so in
+    its own words."""
     for ref, msg in [("pl:VLPLabc", "una lista no se reproduce"),
-                     ("ch:UCx", "un canal no se reproduce"),
-                     ("yt:podcasts", "pódcasts")]:
+                     ("ch:UCx", "un canal no se reproduce")]:
         with pytest.raises(LookupError) as ei:
             va._video_id(ref)
         assert msg in str(ei.value)
@@ -2090,9 +2071,9 @@ async def test_sections_without_login_answer_with_the_hint(monkeypatch):
     search contributes nothing (the hint must not leak into every query)."""
     va._api = FakeApi()
     patch_extract(monkeypatch)
-    for cls in (va.YoutubeSubsProvider, va.YoutubeMineProvider,
+    for cls in (va.YoutubeSubsProvider,
                 va.YoutubeWatchLaterProvider, va.YoutubeHistoryProvider,
-                va.YoutubeRecommendedProvider):
+                va.YoutubeSuggestedProvider, va.YoutubeContinueProvider):
         p = cls()
         items = await p.browse(None, 20)
         assert [it["ref"] for it in items] == ["yt:login"]
@@ -2119,25 +2100,6 @@ async def test_sections_filter_and_page(monkeypatch):
     assert [it["ref"] for it in await p.browse("dos", 20)] == ["yt:bbb222bbb222"]
     assert [it["ref"] for it in await p.browse(None, 1, 1)] == ["yt:bbb222bbb222"]
     assert await p.browse(None, 1, 2) == []
-
-
-async def test_mine_uses_the_account_channel(monkeypatch):
-    va._api = _logged_api()
-    seen = []
-
-    def answer(url, extra):
-        seen.append(url)
-        return FEED_ITEMS
-    patch_extract(monkeypatch, answer)
-
-    async def whoami(headers):
-        assert "Cookie" in headers
-        return CHAN, "Mi Canal"
-    monkeypatch.setattr(va, "_whoami", whoami)
-    items = await va.YoutubeMineProvider().browse(None, 20)
-    assert seen[0] == f"https://www.youtube.com/channel/{CHAN}/videos"
-    assert va._api.cfg["yt_accounts"][0]["channel"] == CHAN
-    assert len(items) == 2
 
 
 async def test_feed_failure_says_why(monkeypatch):
@@ -2175,10 +2137,10 @@ def test_ref_prefixes_declared_where_yt_resolves():
     provider declares yt:, and per-provider switches must not hide the button
     a still-alive provider could serve."""
     for cls in (va.YoutubeProvider, va.YoutubeLiveProvider, va.YoutubeSubsProvider,
-                va.YoutubeMineProvider, va.YoutubeWatchLaterProvider,
-                va.YoutubeHistoryProvider, va.YoutubeRecommendedProvider,
+                va.YoutubeWatchLaterProvider,
+                va.YoutubeHistoryProvider, va.YoutubeSuggestedProvider,
                 va.YoutubePlaylistsProvider, va.YoutubeLikedProvider,
-                va.YoutubePodcastsProvider):
+                va.YoutubeContinueProvider):
         assert cls.ref_prefixes == ["yt:"]
 
 
@@ -2190,17 +2152,41 @@ def test_manifest_opts_out_of_navegar():
 
 
 async def test_hub_sections_list_the_apartados():
-    """Every apartado is YouTube's own word for a real surface, in the
-    owner's order (no «A media»: that was our invention, the real one is
-    «Historial»)."""
+    """The owner's 18-dic order, tab by tab: Sugeridos first and landing
+    (main: true — the core opens what declares main), then Suscripciones,
+    Ver más tarde, Historial, Vídeos que me gustan and A media. Podcasts
+    and Tus vídeos are gone without a trace."""
     secs = await va.YoutubeProvider().sections()
     assert [s["id"] for s in secs] == [
-        "suscripciones", "podcasts", "ver-mas-tarde", "historial",
-        "listas", "me-gustan", "tus-videos", "sugeridos"]
+        "sugeridos", "suscripciones", "ver-mas-tarde", "historial",
+        "me-gustan", "a-media"]
     assert [s["title"] for s in secs] == [
-        "Suscripciones", "Pódcasts", "Ver más tarde", "Historial",
-        "Listas de reproducción", "Vídeos que me gustan", "Tus vídeos",
-        "Sugeridos"]
+        "Sugeridos", "Suscripciones", "Ver más tarde", "Historial",
+        "Vídeos que me gustan", "A media"]
+    assert [s["id"] for s in secs if s.get("main")] == ["sugeridos"]
+
+
+async def test_hub_sections_declare_their_row_actions():
+    """The core's mutation contract: a section declares mutations only for
+    actions its rows support, each with an opaque action, a label and an
+    icon — and the single /section/mutate route honors exactly these."""
+    secs = {s["id"]: s for s in await va.YoutubeProvider().sections()}
+    assert secs["ver-mas-tarde"]["mutations"] == [
+        {"action": "remove", "label": "Quitar de Ver más tarde",
+         "icon": "mdi-bookmark-remove-outline"}]
+    assert secs["me-gustan"]["mutations"] == [
+        {"action": "unlike", "label": "Quitar «me gusta»",
+         "icon": "mdi-thumb-down-outline"}]
+    for sid in ("sugeridos", "suscripciones", "historial", "a-media"):
+        assert "mutations" not in secs[sid]
+    # every declared (section, action) is one the route accepts
+    for sid, ms in va._SECTION_MUTATIONS.items():
+        for m in ms:
+            assert m.keys() == {"action", "label", "icon"}
+    # the route is mounted (a declaration without the route is a lie the
+    # core retires): same router as the unsubscribe
+    paths = {r.path for r in va.router.routes}
+    assert "/api/x-yt/section/mutate" in paths
 
 
 async def test_hub_section_without_login_is_the_honest_row(monkeypatch):
@@ -3201,3 +3187,376 @@ async def test_unsubscribe_input_guards(monkeypatch):
         with pytest.raises(HTTPException) as ei:
             await va.unsubscribe(FakeRequest({"channel": bad}))
         assert ei.value.status_code == 400
+
+
+# ---- the 0.12 hub: A media, Sugeridos on the TV home, mutations, watched-sync --------
+
+def _hist_tile(vid, pct=None, set_vid=None):
+    """One TV history/watch-later tile: optional resume mark (the «A media»
+    signal) and optional playlist setVideoId (what edit_playlist removes
+    by), both in the shapes the live TV payloads carry (probed 18-dic)."""
+    overlays = []
+    if pct is not None:
+        overlays.append({"thumbnailOverlayResumePlaybackRenderer":
+                         {"percentDurationWatched": pct}})
+    ep = {"watchEndpoint": {"videoId": vid}}
+    if set_vid:
+        ep["watchEndpoint"]["playlistSetVideoId"] = set_vid
+    return {"tileRenderer": {
+        "onSelectCommand": ep,
+        "metadata": {"tileMetadataRenderer":
+                     {"title": {"simpleText": f"V {vid}"}}},
+        "header": {"tileHeaderRenderer": {"thumbnailOverlays": overlays}}}}
+
+
+def test_tile_progress_reads_the_resume_marks():
+    payload = {"x": {"tiles": [_hist_tile("aaa111aaa111", 10),
+                               _hist_tile("bbb222bbb222"),
+                               _hist_tile("ccc333ccc333", 100)]}}
+    assert va._tile_progress(payload) == {"yt:aaa111aaa111": 10,
+                                          "yt:ccc333ccc333": 100}
+
+
+def test_tile_set_video_ids_finds_the_row_ids():
+    payload = {"x": {"tiles": [_hist_tile("aaa111aaa111", set_vid="SV-A"),
+                               _hist_tile("bbb222bbb222")]}}
+    assert va._tile_set_video_ids(payload) == {"aaa111aaa111": "SV-A"}
+
+
+async def test_a_media_is_the_half_watched_history(monkeypatch):
+    """A media = the history rows YouTube itself marks as resumable: no
+    mark (untouched) and 100 % (finished) stay out; the walk keeps going
+    while the feed has pages."""
+    _session()
+
+    async def fake_page(bid, page):
+        assert bid == "FEhistory"
+        if page == 0:
+            return {"items": [{"ref": "yt:aaa111aaa111", "title": "a"},
+                              {"ref": "yt:bbb222bbb222", "title": "b"},
+                              {"ref": "yt:ccc333ccc333", "title": "c"}],
+                    "token": "t1",
+                    "progress": {"yt:aaa111aaa111": 10,
+                                 "yt:ccc333ccc333": 100},
+                    "promo": None}
+        return {"items": [{"ref": "yt:ddd444ddd444", "title": "d"}],
+                "token": None, "progress": {"yt:ddd444ddd444": 5},
+                "promo": None}
+    monkeypatch.setattr(va, "_tv_feed_page", fake_page)
+    items = await va.YoutubeContinueProvider().browse(None, 20)
+    assert [it["ref"] for it in items] == ["yt:aaa111aaa111",
+                                           "yt:ddd444ddd444"]
+    # the hub apartado rides the same feed
+    hub_items = await va.YoutubeProvider().section("a-media", 20)
+    assert [it["ref"] for it in hub_items] == ["yt:aaa111aaa111",
+                                               "yt:ddd444ddd444"]
+
+
+async def test_sugeridos_rides_the_tv_home_and_skips_ads(monkeypatch):
+    """Sugeridos is the account's own TV home (FEwhat_to_watch): the old
+    cookie path answered empty (the 18-dic bug); the TV browse is live and
+    its ad slots never ride the row."""
+    _session()
+    payload = {"contents": {"x": {
+        "tiles": [{"adSlotRenderer": {"fulfillmentContent":
+                    {"renderingContent": _hist_tile("adadadadad1")}}},
+                  _hist_tile("aaa111aaa111"),
+                  _hist_tile("bbb222bbb222")]}}}
+    posts = []
+
+    class HomeClient:
+        async def post(self, url, json=None, headers=None):
+            posts.append((url, json, headers))
+            return OAuthResp(json_data=payload)
+    monkeypatch.setattr(va, "_http", lambda: HomeClient())
+    items = await va.YoutubeSuggestedProvider().browse(None, 20)
+    assert [it["ref"] for it in items] == ["yt:aaa111aaa111",
+                                           "yt:bbb222bbb222"]
+    assert posts[0][0] == va._INNERTUBE_BROWSE
+    assert posts[0][1]["browseId"] == "FEwhat_to_watch"
+    assert posts[0][1]["context"]["client"]["clientName"] == "TVHTML5"
+    assert posts[0][2]["Authorization"] == "Bearer AT"
+
+
+# ---- /section/mutate -------------------------------------------------------------------
+
+async def test_mutate_guards_answer_400(monkeypatch):
+    """No session → the login hint; a section that declares nothing (or an
+    action it doesn't declare) → 400; a ref that is not a video → 400.
+    Nothing reaches YouTube in any of these."""
+    va._api = FakeApi()
+    with pytest.raises(HTTPException) as ei:
+        await va.section_mutate(FakeRequest(
+            {"section": "me-gustan", "action": "unlike",
+             "ref": "yt:aaa111aaa111"}))
+    assert ei.value.status_code == 400
+    _session()
+    for bad in ({"section": "historial", "action": "unlike",
+                 "ref": "yt:aaa111aaa111"},      # section declares nothing
+                {"section": "me-gustan", "action": "remove",
+                 "ref": "yt:aaa111aaa111"},      # action not declared here
+                {"section": "no-existe", "action": "unlike",
+                 "ref": "yt:aaa111aaa111"},
+                {"section": "me-gustan", "action": "unlike",
+                 "ref": "ch:UC" + "x" * 22},
+                {"section": "me-gustan", "action": "unlike", "ref": ""}):
+        with pytest.raises(HTTPException) as ei:
+            await va.section_mutate(FakeRequest(bad))
+        assert ei.value.status_code == 400
+
+
+async def test_mutate_dry_run_sends_nothing(monkeypatch):
+    """The test door the core's UI never uses: the answer comes from the
+    declaration alone — not even a read leaves for Google."""
+    _session()
+    posts = []
+
+    class NoNet:
+        async def post(self, url, json=None, headers=None):
+            posts.append(url)
+            raise AssertionError("dry run must not touch the net")
+    monkeypatch.setattr(va, "_http", lambda: NoNet())
+    for body in ({"section": "ver-mas-tarde", "action": "remove",
+                  "ref": "yt:aaa111aaa111", "dry_run": True},
+                 {"section": "me-gustan", "action": "unlike",
+                  "ref": "yt:aaa111aaa111", "dry_run": True}):
+        res = await va.section_mutate(FakeRequest(body))
+        assert res["ok"] and res["dry_run"] and res["sent"] is False
+        assert res["verified"] is None
+    assert posts == []
+
+
+async def test_mutate_unlike_is_verified_against_the_like_button(monkeypatch):
+    """The unlike rides like/removelike (the TV client's own action) and
+    the verification re-reads the like button from /next: INDIFFERENT is
+    the only answer that says the row may leave the grid."""
+    _session()
+    posts = []
+
+    class C:
+        async def post(self, url, json=None, headers=None):
+            posts.append((url, json, headers))
+            if url == va._INNERTUBE_REMOVELIKE:
+                return OAuthResp(json_data={})
+            if url == va._INNERTUBE_NEXT:
+                return OAuthResp(json_data={"x": {"likeButtonRenderer":
+                                                  {"likeStatus": "INDIFFERENT"}}})
+            raise AssertionError(url)
+    monkeypatch.setattr(va, "_http", lambda: C())
+    res = await va.section_mutate(FakeRequest(
+        {"section": "me-gustan", "action": "unlike", "ref": "yt:aaa111aaa111"}))
+    assert res["ok"] and res["verified"] is True
+    unsubs = [p for p in posts if p[0] == va._INNERTUBE_REMOVELIKE]
+    assert len(unsubs) == 1                    # exactly one mutation
+    assert unsubs[0][1]["target"] == {"videoId": "aaa111aaa111"}
+    assert unsubs[0][2]["Authorization"] == "Bearer AT"
+
+
+async def test_mutate_unlike_verified_false_when_the_like_stays(monkeypatch):
+    """removelike answered 200 but the button still says LIKE: the answer
+    must not claim what the re-read contradicts."""
+    _session()
+
+    class C:
+        async def post(self, url, json=None, headers=None):
+            if url == va._INNERTUBE_REMOVELIKE:
+                return OAuthResp(json_data={})
+            return OAuthResp(json_data={"x": {"likeButtonRenderer":
+                                              {"likeStatus": "LIKE"}}})
+    monkeypatch.setattr(va, "_http", lambda: C())
+    res = await va.section_mutate(FakeRequest(
+        {"section": "me-gustan", "action": "unlike", "ref": "yt:aaa111aaa111"}))
+    assert res["ok"] and res["verified"] is False
+
+
+async def test_mutate_unlike_refusal_is_502(monkeypatch):
+    """innertube hides refusals in an error object (sometimes with HTTP
+    200): the endpoint surfaces them, it never reports success."""
+    _session()
+
+    class C:
+        async def post(self, url, json=None, headers=None):
+            return OAuthResp(json_data={"error": {"code": 401,
+                                                  "message": "Login Required"}})
+    monkeypatch.setattr(va, "_http", lambda: C())
+    with pytest.raises(HTTPException) as ei:
+        await va.section_mutate(FakeRequest(
+            {"section": "me-gustan", "action": "unlike",
+             "ref": "yt:aaa111aaa111"}))
+    assert ei.value.status_code == 502
+    assert "Login Required" in ei.value.detail
+
+
+def _wl_payload(removed=False):
+    tiles = [_hist_tile("bbb222bbb222", set_vid="SV-B")]
+    if not removed:
+        tiles.insert(0, _hist_tile("aaa111aaa111", set_vid="SV-A"))
+    return {"contents": {"tiles": tiles}}
+
+
+async def test_mutate_watch_later_remove_is_verified_against_the_list(monkeypatch):
+    """The removal needs the row's own setVideoId (found by reading the
+    watch-later pages), removes with ACTION_REMOVE_VIDEO, then re-reads the
+    list fresh: the video gone is what makes verified true."""
+    _session()
+    posts = []
+    state = {"removed": False}
+
+    class C:
+        async def post(self, url, json=None, headers=None):
+            posts.append((url, json, headers))
+            if url == va._INNERTUBE_BROWSE:
+                assert json.get("browseId") == "VLWL"
+                return OAuthResp(json_data=_wl_payload(state["removed"]))
+            if url == va._INNERTUBE_EDIT_PLAYLIST:
+                assert json["playlistId"] == "WL"
+                assert json["actions"] == [{"action": "ACTION_REMOVE_VIDEO",
+                                            "setVideoId": "SV-A"}]
+                state["removed"] = True
+                return OAuthResp(json_data={})
+            raise AssertionError(url)
+    monkeypatch.setattr(va, "_http", lambda: C())
+    res = await va.section_mutate(FakeRequest(
+        {"section": "ver-mas-tarde", "action": "remove",
+         "ref": "yt:aaa111aaa111"}))
+    assert res["ok"] and res["verified"] is True
+    edits = [p for p in posts if p[0] == va._INNERTUBE_EDIT_PLAYLIST]
+    assert len(edits) == 1                     # exactly one mutation
+    assert edits[0][2]["Authorization"] == "Bearer AT"
+
+
+async def test_mutate_watch_later_unknown_video_is_404_before_any_edit(monkeypatch):
+    """The row must be in the list: a video nobody sees in Ver más tarde
+    is a clean 404, never a POST into the void."""
+    _session()
+    posts = []
+
+    class C:
+        async def post(self, url, json=None, headers=None):
+            posts.append((url, json, headers))
+            return OAuthResp(json_data=_wl_payload(removed=True))
+    monkeypatch.setattr(va, "_http", lambda: C())
+    with pytest.raises(HTTPException) as ei:
+        await va.section_mutate(FakeRequest(
+            {"section": "ver-mas-tarde", "action": "remove",
+             "ref": "yt:aaa111aaa111"}))
+    assert ei.value.status_code == 404
+    assert all(p[0] != va._INNERTUBE_EDIT_PLAYLIST for p in posts)
+
+
+async def test_mutate_watch_later_without_set_video_id_is_honest(monkeypatch):
+    """A row the client shows but won't hand the setVideoId for: the plugin
+    says so instead of POSTing guesses — nothing is sent, nothing lies."""
+    _session()
+    posts = []
+
+    class C:
+        async def post(self, url, json=None, headers=None):
+            posts.append((url, json, headers))
+            return OAuthResp(json_data={"contents": {"tiles": [
+                _hist_tile("aaa111aaa111")]}})
+    monkeypatch.setattr(va, "_http", lambda: C())
+    with pytest.raises(HTTPException) as ei:
+        await va.section_mutate(FakeRequest(
+            {"section": "ver-mas-tarde", "action": "remove",
+             "ref": "yt:aaa111aaa111"}))
+    assert ei.value.status_code == 502
+    assert "identificador" in ei.value.detail
+    assert all(p[0] != va._INNERTUBE_EDIT_PLAYLIST for p in posts)
+
+
+# ---- watched sync (sync_watched, default on) -------------------------------------------
+
+def test_sync_watched_defaults_on_and_off():
+    va._api = FakeApi()
+    assert va._sync_watched_on() is True       # the owner asked for it
+    for off in ("off", "no", "false", "0"):
+        va._api = FakeApi({"sync_watched": off})
+        assert va._sync_watched_on() is False
+    va._api = FakeApi({"sync_watched": "on"})
+    assert va._sync_watched_on() is True
+
+
+async def test_mark_watched_rides_the_next_endpoint(monkeypatch):
+    """The browser's own mark-watched call (probed live: /next +
+    isVideoWatched answers 200 with the TV bearer), fire-and-forget; a
+    replay inside the window does not re-mark."""
+    _session()
+    posts = []
+
+    class C:
+        async def post(self, url, json=None, headers=None):
+            posts.append((url, json, headers))
+            return OAuthResp(json_data={})
+    monkeypatch.setattr(va, "_http", lambda: C())
+    va._sync_mark_watched("aaa111aaa111")
+    await asyncio.sleep(0.05)
+    assert len(posts) == 1
+    url, body, headers = posts[0]
+    assert url == va._INNERTUBE_NEXT
+    assert body["isVideoWatched"] is True
+    assert body["watchEndpoint"] == {"videoId": "aaa111aaa111"}
+    assert headers["Authorization"] == "Bearer AT"
+    va._sync_mark_watched("aaa111aaa111")      # replay: quiet
+    await asyncio.sleep(0.05)
+    assert len(posts) == 1
+
+
+async def test_mark_watched_off_sends_nothing(monkeypatch):
+    va._api = FakeApi({"yt_tokens": {"access_token": "AT",
+                                     "expires": time.time() + 3600},
+                       "sync_watched": "off"})
+
+    class NoNet:
+        async def post(self, url, json=None, headers=None):
+            raise AssertionError("sync off must not touch the net")
+    monkeypatch.setattr(va, "_http", lambda: NoNet())
+    va._sync_mark_watched("aaa111aaa111")
+    await asyncio.sleep(0.05)
+
+
+async def test_mark_watched_without_session_is_quiet(monkeypatch):
+    """No account: nothing to mark, nothing asked. The play never notices."""
+    va._api = FakeApi()
+    monkeypatch.setattr(va, "_http",
+                        lambda: (_ for _ in ()).throw(AssertionError("no net")))
+    va._sync_mark_watched("aaa111aaa111")
+    await asyncio.sleep(0.05)
+    assert not va._watched_tasks
+
+
+async def test_mark_watched_failure_is_silent(monkeypatch):
+    """The owner's rule: a sync that dies never breaks a play. The task's
+    exception is consumed here, not left to scream in the loop."""
+    _session()
+
+    class Boom:
+        async def post(self, url, json=None, headers=None):
+            raise RuntimeError("network died")
+    monkeypatch.setattr(va, "_http", lambda: Boom())
+    va._sync_mark_watched("aaa111aaa111")
+    await asyncio.sleep(0.05)
+    assert not va._watched_tasks               # done, exception consumed
+
+
+async def test_resolve_fires_the_watched_mark(monkeypatch):
+    """The play is the trigger: a successful resolve marks the video; a
+    failed one marks nothing."""
+    fired = []
+    monkeypatch.setattr(va, "_sync_mark_watched", fired.append)
+
+    def answer(url, extra):
+        return {"id": "qdfXYN5kMBY", "live_status": "not_live",
+                "formats": [{"format_id": "18", "ext": "mp4",
+                             "vcodec": "avc1", "acodec": "mp4a",
+                             "url": "https://g/x.mp4"}]}
+    patch_extract(monkeypatch, answer)
+    await va.resolve_ref("yt:qdfXYN5kMBY")
+    assert fired == ["qdfXYN5kMBY"]
+
+    def boom(url, extra):
+        raise RuntimeError("no stream")
+    patch_extract(monkeypatch, boom)
+    with pytest.raises(LookupError):
+        await va.resolve_ref("yt:deaddeaddea")
+    assert fired == ["qdfXYN5kMBY"]            # the failure marked nothing

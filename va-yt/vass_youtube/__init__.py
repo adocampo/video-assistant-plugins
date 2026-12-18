@@ -66,13 +66,24 @@ Optional Google login (0.5.0): the OAuth **device flow** — the plugin asks
 YouTube's TV endpoints for a code, the core shows ``{url, code}`` and the user
 types it at youtube.com/activate from any other screen. The token is traded
 for the account's web cookies (Netscape cookiefile for yt-dlp) and that
-session powers the personal sections: ``youtube_subs`` (subscriptions feed),
-``youtube_mine`` (the user's uploads), ``youtube_wlater`` (watch-later) and
-``youtube_recs`` (the recommended feed). Without a session every section
-answers with one honest row pointing at the login button. Endpoints:
+session powers the personal sections: ``youtube_subs`` (the subscribed
+channels), ``youtube_sugeridos`` (the account's own home feed),
+``youtube_wlater`` (watch-later), ``youtube_history`` (history),
+``youtube_liked`` (liked videos) and ``youtube_continue`` (half-watched
+videos — «A media»). Without a session every section answers with one
+honest row pointing at the login button. Endpoints:
 ``POST /api/x-yt/login/start``, ``GET /api/x-yt/login/status``,
 ``POST /api/x-yt/login/finish``, ``POST /api/x-yt/logout`` — plus the core's
 generic ``POST <router>/login`` / ``GET <router>/status`` convention.
+
+Row actions and watched-sync (0.12.0): the hub's sections declare per-row
+mutations (quitar de Ver más tarde, quitar «me gusta») that ride ONE route,
+``POST /api/x-yt/section/mutate``, with the unsubscribe's discipline — the
+browser's own innertube action, verification by re-reading YouTube, and a
+``dry_run`` that never sends a byte. And anything played through VA marks
+itself watched on YouTube (setting ``sync_watched``, default on): the
+browser's own ``/next`` + ``isVideoWatched`` call, fire-and-forget — a sync
+failure never touches the play.
 
 Language and tracks (0.8.0): every extraction asks YouTube in the house
 language (the ``lang`` extractor arg — yt-dlp forces hl=en otherwise, which
@@ -118,7 +129,7 @@ from urllib.parse import quote, unquote, urljoin, urlparse
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 
-__version__ = "0.11.1"
+__version__ = "0.12.0"
 
 log = logging.getLogger("va.yt")
 
@@ -622,15 +633,6 @@ async def _oauth_poll(force: bool = False) -> dict:
     return {"state": "authorized", "logged": True, "user": _session_user()}
 
 
-async def _session_auth_headers() -> dict:
-    """Headers for a logged-in httpx call: the active account's web cookies
-    when they exist, a fresh OAuth token when only the token survived."""
-    if str((_active_account() or {}).get("cookies") or "").strip():
-        return {"Cookie": _cookie_header()}
-    at = await _access_token()
-    return {"Authorization": f"Bearer {at}"} if at else {}
-
-
 # ---- yt-dlp seam -----------------------------------------------------------------
 # One seam, sync, run in a worker thread: the provider contract is 100 %
 # async and yt-dlp is 100 % blocking. Tests patch _extract and never load
@@ -827,11 +829,6 @@ def _video_id(ref: str) -> str:
         # the row a logged-out section grid leaves behind: clicking it says
         # where the login button lives instead of pretending to play
         raise LookupError(f"sin sesión de YouTube: {LOGIN_HINT}")
-    if kind == "yt" and vid == "podcasts":
-        # the row the empty podcast surface shows (YouTube's own promo):
-        # clicking it repeats what the surface says, never a fake stream
-        raise LookupError("la biblioteca de pódcasts está vacía: guarda "
-                          "pódcasts en YouTube y aparecerán aquí")
     if kind == "ch":
         raise LookupError("un canal no se reproduce: ábrelo y elige un vídeo")
     if kind == "pl":
@@ -1339,6 +1336,72 @@ def _guard_one_stream(vid: str) -> None:
                       "(Google limita el vídeo directo por IP)")
 
 
+# ---- mark as watched (the owner's 18-dic lot: what VA plays, YouTube knows) ---------
+# The setting rides the plugin config (manifest: sync_watched, default on).
+# The wire is the browser's own mark-watched call — POST /next with
+# isVideoWatched + watchEndpoint (probed live 2026-12-18 with the TV
+# bearer: 200 JSON). It is idempotent (re-marking a watched video is a
+# no-op) and it is fire-and-forget: a sync failure must never break a play,
+# so every path here is silent by design — the play answer never waits for
+# it and never carries its failure.
+
+_WATCHED_TTL = 6 * 3600.0    # one mark per video per window (replays repeat)
+_recent_watched: dict[str, float] = {}
+_watched_tasks: set = set()   # keep task refs alive (GC drops pending tasks)
+
+
+def _sync_watched_on() -> bool:
+    """Default ON: the owner asked for the sync; 'off' (or no/false) keeps
+    plays private from the account."""
+    v = str(_cfg().get("sync_watched") or "").strip().lower()
+    return v not in ("0", "off", "false", "no", "nada")
+
+
+async def _mark_watched(vid: str) -> None:
+    at = await _access_token()
+    if not at:
+        return
+    client = dict(_TV_CLIENT)
+    if hl := _yt_lang():
+        client["hl"] = hl
+    r = await _http().post(
+        _INNERTUBE_NEXT,
+        json={"context": {"client": client}, "isVideoWatched": True,
+              "watchEndpoint": {"videoId": vid}},
+        headers={"Authorization": f"Bearer {at}",
+                 "X-Youtube-Client-Name": "7",
+                 "X-Youtube-Client-Version": _TV_CLIENT["clientVersion"],
+                 "Content-Type": "application/json", "User-Agent": UA})
+    log.debug("va-yt: mark-watched yt:%s → HTTP %d", vid, r.status_code)
+
+
+def _watched_done(task) -> None:
+    _watched_tasks.discard(task)
+    if (exc := task.exception()) is not None:
+        # silent by contract: the play already happened; the mark rides
+        # the next replay if this one's network died
+        log.debug("va-yt: mark-watched sync failed (harmless): %s", exc)
+
+
+def _sync_mark_watched(vid: str) -> None:
+    """Fire-and-forget the mark. Never raises, never blocks the play."""
+    if not _sync_watched_on():
+        return
+    now = time.time()
+    if now - _recent_watched.get(vid, 0.0) < _WATCHED_TTL:
+        return
+    _recent_watched[vid] = now
+    if len(_recent_watched) > 1000:   # a house never watches 1000 in 6 h
+        for k in sorted(_recent_watched, key=_recent_watched.get)[:500]:
+            _recent_watched.pop(k, None)
+    try:
+        task = asyncio.create_task(_mark_watched(vid))
+    except RuntimeError:              # no loop: nobody to ask
+        return
+    _watched_tasks.add(task)
+    task.add_done_callback(_watched_done)
+
+
 async def resolve_ref(ref: str) -> dict:
     """``yt:<video_id>`` → {"url", "headers"} plus what the core shows on the
     device (``title``, ``thumb``, ``duration``) and, for VOD, the honest
@@ -1414,12 +1477,16 @@ async def resolve_ref(ref: str) -> dict:
         raise LookupError(f"yt:{vid} has no playable single stream")
 
     try:
-        return await _cached(f"res:{vid}", TTL_RESOLVE, fetch)
+        res = await _cached(f"res:{vid}", TTL_RESOLVE, fetch)
     except LookupError:
         raise
     except Exception as e:  # noqa: BLE001 — surface as a clean failure
         log.warning("va-yt: resolve %s failed: %s", ref, e)
         raise LookupError(f"could not resolve {ref}: {e}") from e
+    # the play happened: quietly tell YouTube it was watched (setting,
+    # default on). Fire-and-forget: its failure never touches this answer.
+    _sync_mark_watched(vid)
+    return res
 
 
 # ---- live channels -----------------------------------------------------------------------
@@ -1520,22 +1587,6 @@ async def _feed_items(url: str) -> list[dict]:
         return []
 
 
-async def _my_channel() -> str:
-    """The active account's channel id (cached in the account): the uploads
-    tab needs it and only the account page gives it away."""
-    acct = _active_account() or {}
-    if uc := str(acct.get("channel") or ""):
-        return uc
-    headers = await _session_auth_headers()
-    if not headers:
-        return ""
-    chan, _ = await _whoami(headers)
-    if chan:
-        acct["channel"] = chan
-        _update_account(acct)
-    return chan
-
-
 # ---- innertube: the TV path (the token authenticates where cookies used to) ----------
 # Google killed the get_cookies exchange: the owner's first real login (code
 # HBF-KXR-PWC) proved the endpoint now answers the TV token with a consent
@@ -1546,6 +1597,18 @@ async def _my_channel() -> str:
 # their own browser cookies.
 
 _INNERTUBE_BROWSE = "https://www.youtube.com/youtubei/v1/browse"
+# The watch-page endpoint: reads the like button, and — probed live
+# 2026-12-18 with the TV bearer (200 JSON) — takes the browser's own
+# mark-watched call (isVideoWatched + watchEndpoint).
+_INNERTUBE_NEXT = "https://www.youtube.com/youtubei/v1/next"
+# The unlike action the TV client itself uses (probed 18-dic: 200 JSON with
+# a {target:{videoId}} body; a fake id is an idempotent no-op).
+_INNERTUBE_REMOVELIKE = "https://www.youtube.com/youtubei/v1/like/removelike"
+# The playlist editor (probed 18-dic: the route answers JSON on this API —
+# a fake setVideoId is a 400 on its merits, not a 404 dead path). Removing
+# from watch-later is ACTION_REMOVE_VIDEO with the row's own setVideoId.
+_INNERTUBE_EDIT_PLAYLIST = ("https://www.youtube.com/youtubei/v1/"
+                            "browse/edit_playlist")
 _TV_CLIENT = {"clientName": "TVHTML5", "clientVersion": "7.20250110.00.00"}
 
 
@@ -1609,17 +1672,85 @@ def _tile_item(t: dict) -> dict | None:
 def _innertube_tiles(payload) -> list[dict]:
     """Every playable tile in a browse payload, in the order they appear
     (the TV payloads nest shelves and sections in ways that shift between
-    versions: walk for the shape, don't chase the path)."""
+    versions: walk for the shape, don't chase the path). Ad slots are not
+    suggestions: the home feed carries adSlotRenderers and their tiles
+    never ride the row."""
     out: list[dict] = []
     seen: set[str] = set()
 
     def walk(o):
         if isinstance(o, dict):
+            if "adSlotRenderer" in o:
+                return
             if t := o.get("tileRenderer"):
                 it = _tile_item(t)
                 if it and it["ref"] not in seen:
                     seen.add(it["ref"])
                     out.append(it)
+            for v in o.values():
+                walk(v)
+        elif isinstance(o, list):
+            for v in o:
+                walk(v)
+
+    walk(payload)
+    return out
+
+
+def _tile_progress(payload) -> dict:
+    """ref → percentDurationWatched for every tile carrying the TV client's
+    resume overlay (probed live 18-dic: FEhistory tiles say e.g. 10 — the
+    video is half-watched). This is the «A media» signal: YouTube itself
+    marks which rows it would resume."""
+    out: dict = {}
+
+    def walk(o):
+        if isinstance(o, dict):
+            if t := o.get("tileRenderer"):
+                oc = t.get("onSelectCommand") or {}
+                vid = ((oc.get("watchEndpoint") or {}).get("videoId")
+                       or (oc.get("reelWatchEndpoint") or {}).get("videoId"))
+                if vid:
+                    header = ((t.get("header") or {})
+                              .get("tileHeaderRenderer") or {})
+                    for ov in header.get("thumbnailOverlays") or []:
+                        if r := ov.get("thumbnailOverlayResumePlaybackRenderer"):
+                            pct = r.get("percentDurationWatched")
+                            if isinstance(pct, int):
+                                out[f"yt:{vid}"] = pct
+            for v in o.values():
+                walk(v)
+        elif isinstance(o, list):
+            for v in o:
+                walk(v)
+
+    walk(payload)
+    return out
+
+
+def _tile_set_video_ids(payload) -> dict:
+    """videoId → playlist setVideoId for every row that carries one. The
+    watch-later page hides it (as always with innertube) inside the tile's
+    own long-press menu — a playlistEditEndpoint whose actions remove THIS
+    video (probed live 18-dic on VLWL) — so the walk is per tile: the
+    tile's videoId owns the setVideoIds found inside it. It is the id
+    browse/edit_playlist actually removes by."""
+    out: dict = {}
+
+    def walk(o):
+        if isinstance(o, dict):
+            if t := o.get("tileRenderer"):
+                oc = t.get("onSelectCommand") or {}
+                vid = ((oc.get("watchEndpoint") or {}).get("videoId")
+                       or (oc.get("reelWatchEndpoint") or {}).get("videoId"))
+                if vid and vid not in out:
+                    svs: list = []
+                    _walk_key(t, "playlistSetVideoId", svs)
+                    _walk_key(t, "setVideoId", svs)
+                    for sv in svs:
+                        if isinstance(sv, str) and sv:
+                            out[vid] = sv
+                            break
             for v in o.values():
                 walk(v)
         elif isinstance(o, list):
@@ -1718,6 +1849,8 @@ async def _tv_feed_page(bid: str, page: int) -> dict:
         token = next((str(c["continuation"]) for c in conts
                       if isinstance(c, dict) and c.get("continuation")), None)
         return {"items": _innertube_tiles(payload), "token": token,
+                "progress": _tile_progress(payload),
+                "setvids": _tile_set_video_ids(payload),
                 "promo": _tv_promo_text(payload) if page == 0 else None}
 
     return await _cached(f"tvfeed:{bid}:{page}", TTL_FEED, fetch)
@@ -1808,6 +1941,39 @@ async def _tv_feed_walk(bid: str, need: int) -> list[dict]:
             if not pg.get("token"):
                 st["done"] = True     # the last page answers without token
         return list(st["items"])
+
+
+# «A media» is the history filtered by YouTube's own resume marks: the TV
+# history tiles carry percentDurationWatched on the half-watched rows
+# (probed live 18-dic), so the section is the honest continue-watching list
+# — no browseId for one exists on the TV client (every candidate answered
+# 400 the same day). The walk shares the history's per-page cache: reading
+# the marks costs nothing extra when Historial is open. The ceiling is a
+# scan window, not a feed limit: the resume marks live near the top of the
+# history anyway.
+
+_RESUME_PAGES = 20    # history pages scanned for resume marks (~500 rows)
+
+
+async def _tv_resume_walk(bid: str, need: int) -> list[dict]:
+    """The half-watched rows of a TV feed: tiles whose resume overlay says
+    0 < percent < 100, newest first, deduplicated."""
+    out: list[dict] = []
+    seen: set[str] = set()
+    for p in range(_RESUME_PAGES):
+        try:
+            pg = await _tv_feed_page(bid, p)
+        except LookupError:
+            break
+        prog = pg.get("progress") or {}
+        for it in pg["items"]:
+            pct = prog.get(it["ref"])
+            if pct is not None and 0 < pct < 100 and it["ref"] not in seen:
+                seen.add(it["ref"])
+                out.append(it)
+        if len(out) >= max(1, need) or not pg.get("token"):
+            break
+    return out
 
 
 def _uc_from_params(params: str) -> str:
@@ -1984,6 +2150,168 @@ async def _unsubscribe_channel(uc: str, dry_run: bool = False) -> dict:
             verified = None
     return {"ok": ok, "dry_run": False, "sent": True, "detail": detail,
             "verified": verified, **out}
+
+
+# ---- section mutations (the owner's 18-dic lot: row actions) -----------------------
+# The core's contract (docs/plugins.md): each section declares its per-row
+# mutations in sections() and the plugin mounts ONE route that honors them,
+# with the unsubscribe's discipline — the browser's own innertube action
+# with the TV bearer, verification by re-reading YouTube, and a dry_run
+# that never sends a byte. Probed live 2026-12-18 with the TV bearer:
+#   like/removelike {target:{videoId}} → 200 JSON (a fake id is an
+#     idempotent no-op — the unlike is safe to retry);
+#   browse/edit_playlist → JSON route (a fake setVideoId is a 400 on its
+#     merits); the real setVideoId rides the watch-later page itself;
+#   /next exposes the like button (likeButtonRenderer.likeStatus), which is
+#     what the unlike verification re-reads.
+
+_WL_SCAN_PAGES = 40   # watch-later pages scanned for a row (≈1000 videos)
+
+
+def _video_id_of(ref: str) -> str:
+    """``yt:<id>`` (or a bare id) → the video id. Anything else is a bad
+    request, not a silent miss: the caller must know what it pointed at."""
+    s = (ref or "").strip()
+    if s.startswith("yt:"):
+        s = s[3:]
+    if not re.fullmatch(r"[\w-]{6,20}", s):
+        raise ValueError("ref debe ser un vídeo (yt:<video_id>)")
+    return s
+
+
+async def _innertube_mutation(url: str, body: dict) -> tuple[int, dict]:
+    """One innertube mutation with the TV bearer (the auth every feed here
+    already rides). Returns (status, json-or-{}); raises LookupError with
+    no session. YouTube hides refusals in an ``error`` object, sometimes
+    with HTTP 200 — the caller checks both faces."""
+    at = await _access_token()
+    if not at:
+        raise LookupError("sin sesión de YouTube: " + LOGIN_HINT)
+    client = dict(_TV_CLIENT)
+    if hl := _yt_lang():
+        client["hl"] = hl
+    r = await _http().post(
+        url, json={"context": {"client": client}, **body},
+        headers={"Authorization": f"Bearer {at}",
+                 "X-Youtube-Client-Name": "7",
+                 "X-Youtube-Client-Version": _TV_CLIENT["clientVersion"],
+                 "Content-Type": "application/json", "User-Agent": UA})
+    try:
+        data = r.json() or {}
+    except Exception:  # noqa: BLE001 — a non-JSON answer is still an answer
+        data = {}
+    if isinstance(data, dict) and (err := data.get("error")):
+        return r.status_code, {"error": str((err or {}).get("message")
+                                            or f"HTTP {r.status_code}")}
+    if r.status_code != 200:
+        return r.status_code, {"error": f"HTTP {r.status_code}: "
+                                        f"{(r.text or '')[:160]}"}
+    return r.status_code, data
+
+
+async def _like_status(vid: str) -> bool | None:
+    """Whether the account currently likes a video — read from the watch
+    page's own like button (probed: likeStatus LIKE/INDIFFERENT rides the
+    TV /next answer). None when YouTube won't say: honest uncertainty."""
+    try:
+        status, data = await _innertube_mutation(_INNERTUBE_NEXT,
+                                                 {"videoId": vid})
+    except Exception:  # noqa: BLE001 — a verification read never explodes
+        return None
+    if status != 200 or "error" in data:
+        return None
+    states: list = []
+    _walk_key(data, "likeStatus", states)
+    for s in states:
+        if s == "LIKE":
+            return True
+        if s in ("INDIFFERENT", "DISLIKE"):
+            return False
+    return None
+
+
+async def _unlike_video(vid: str) -> dict:
+    """Take the «me gusta» off one video, with verification: after the POST
+    the like button is re-read from YouTube — it must no longer say LIKE."""
+    status, data = await _innertube_mutation(_INNERTUBE_REMOVELIKE,
+                                             {"target": {"videoId": vid}})
+    if err := data.get("error"):
+        return {"ok": False, "detail": str(err)}
+    verified: bool | None = None
+    liked = await _like_status(vid)
+    if liked is not None:
+        verified = not liked
+    return {"ok": True, "sent": True, "detail": "like/removelike 200",
+            "verified": verified}
+
+
+async def _watch_later_scan(vid: str) -> tuple[bool, str]:
+    """(in the list, setVideoId) for one video in Ver más tarde: walks the
+    TV watch-later pages (the same cache the section rides) until the row's
+    setVideoId shows up or the feed says stop."""
+    ref = f"yt:{vid}"
+    seen_row = False
+    for p in range(_WL_SCAN_PAGES):
+        try:
+            pg = await _tv_feed_page("VLWL", p)
+        except LookupError:
+            break
+        if (sv := (pg.get("setvids") or {}).get(vid)):
+            return True, sv
+        if any(it["ref"] == ref for it in pg["items"]):
+            seen_row = True
+        if not pg.get("token"):
+            break
+    return seen_row, ""
+
+
+async def _watch_later_has(vid: str) -> bool | None:
+    """Fresh re-read of Ver más tarde: is the video still there? None when
+    the list won't answer at all (page 0 dead): honest uncertainty."""
+    ref = f"yt:{vid}"
+    answered = False
+    for p in range(_WL_SCAN_PAGES):
+        try:
+            pg = await _tv_feed_page("VLWL", p)
+        except LookupError:
+            break
+        answered = True
+        if any(it["ref"] == ref for it in pg["items"]):
+            return True
+        if not pg.get("token"):
+            return False
+    return False if answered else None
+
+
+async def _watch_later_remove(vid: str) -> dict:
+    """Remove one video from Ver más tarde, with verification. The row must
+    be in the list (404 otherwise) and must carry its setVideoId — the id
+    edit_playlist actually removes by; without it the plugin says so
+    instead of POSTing guesses. After the POST the cached pages are purged
+    and the list re-read: the video must be gone for verified to be true."""
+    found, set_vid = await _watch_later_scan(vid)
+    if not found:
+        raise LookupError("ese vídeo no está en tu Ver más tarde")
+    if not set_vid:
+        return {"ok": False,
+                "detail": "YouTube no expone el identificador de lista de "
+                          "ese vídeo desde este cliente: no se ha enviado "
+                          "nada"}
+    status, data = await _innertube_mutation(
+        _INNERTUBE_EDIT_PLAYLIST,
+        {"playlistId": "WL",
+         "actions": [{"action": "ACTION_REMOVE_VIDEO",
+                      "setVideoId": set_vid}]})
+    if err := data.get("error"):
+        return {"ok": False, "detail": str(err)}
+    # the verification must read YouTube, not our own cache
+    for p in range(_WL_SCAN_PAGES + 1):
+        _cache.pop(f"tvfeed:VLWL:{p}", None)
+    still = await _watch_later_has(vid)
+    verified = None if still is None else not still
+    return {"ok": True, "sent": True,
+            "detail": "edit_playlist ACTION_REMOVE_VIDEO 200",
+            "verified": verified}
 
 
 # ---- channel card: metadata, dates, real pages ---------------------------------------
@@ -2737,18 +3065,6 @@ async def _playlist_detail(bid: str, page: int = 0) -> dict:
             "episodes": pg["items"], "episodes_more": bool(pg.get("token"))}
 
 
-class YoutubeMineProvider(_AccountFeedProvider):
-    """The account's own uploads."""
-    id = "youtube_mine"
-    title = "YouTube · Mis vídeos"
-
-    async def _items(self):
-        uc = await _my_channel()
-        if not uc:
-            return []
-        return await _feed_items(f"https://www.youtube.com/channel/{uc}/videos")
-
-
 class YoutubeWatchLaterProvider(_TvPagedProvider):
     """Ver más tarde — the playlist, all of it: the TV feed pages through
     YouTube's own tokens, so «cargar más» keeps bringing videos instead of
@@ -2760,11 +3076,11 @@ class YoutubeWatchLaterProvider(_TvPagedProvider):
 
 
 class YoutubeHistoryProvider(_TvPagedProvider):
-    """What the account has been watching — YouTube's own «Historial»
-    (the hub used to call it «A media», our invention: YouTube never says
-    that). The TV feed's rows say channel and views but no date —
-    YouTube's own TV history doesn't date them either, so the rows
-    honestly carry none.
+    """What the account has been watching — YouTube's own «Historial»,
+    everything, dated nothing because the TV feed dates nothing (it says
+    so honestly). The half-watched rows ride their own apartado, «A
+    media», filtered by YouTube's own resume marks (see
+    YoutubeContinueProvider).
 
     Deep: the owner's history is in the thousands and the 8-page ceiling
     stopped the section at ~181 (18-dic bug). This feed walks to its real
@@ -2802,65 +3118,73 @@ class YoutubeLikedProvider(_TvPagedProvider):
     feed_url = "https://www.youtube.com/playlist?list=LL"
 
 
-class YoutubePodcastsProvider(_TvPagedProvider):
-    """YouTube's own «Pódcasts» surface (the TV library collection), paged
-    like the rest. The TV API lists the podcasts saved to the library:
-    when the account has none saved the surface is YouTube's own promo
-    text, and the section repeats it verbatim instead of inventing a feed
-    (the web podcast feed needs cookies, and the cookie exchange is dead).
-    """
-    id = "youtube_podcasts"
-    title = "YouTube · Pódcasts"
-    browse_id = "FEcollection_podcasts"
-
-    async def browse(self, query: str | None, limit: int,
-                     offset: int = 0) -> list[dict]:
-        items = await super().browse(query, limit, offset)
-        if not items and not offset:
-            try:
-                pg = await _tv_feed_page(self.browse_id, 0)
-            except LookupError:
-                return items
-            if promo := pg.get("promo"):
-                return [{"ref": "yt:podcasts", "title": promo, "live": False}]
-        return items
-
-
-class YoutubeRecommendedProvider(_AccountFeedProvider):
-    """The account's recommended feed — what the logged-in home page shows.
-    No TV browseId for it (the TV home is not a browse): cookie path only."""
-    id = "youtube_recs"
-    title = "YouTube · Recomendados"
+class YoutubeSuggestedProvider(_TvPagedProvider):
+    """Sugeridos — the account's own YouTube home (FEwhat_to_watch): the
+    recommended mix YouTube shows on this TV, ads skipped. The old cookie
+    path (/feed/recommended) answered empty for the device-flow session —
+    the 18-dic bug — while the TV home browse is live (probed the same day:
+    200, real tiles) and rides the same bearer as every other feed here."""
+    id = "youtube_sugeridos"
+    title = "YouTube · Sugeridos"
+    browse_id = "FEwhat_to_watch"
     feed_url = "https://www.youtube.com/feed/recommended"
+
+
+class YoutubeContinueProvider(_TvPagedProvider):
+    """A media — what the account left half-watched. YouTube's TV client
+    marks the resumable rows of the history with a progress overlay
+    (percentDurationWatched), and this section is exactly those rows: the
+    honest «continuar viendo» (no continue-watching browseId exists on the
+    TV client — every candidate answered 400, probed 18-dic)."""
+    id = "youtube_continue"
+    title = "YouTube · A media"
+    browse_id = "FEhistory"
+
+    async def _pages(self, need: int) -> list[dict]:
+        return await _tv_resume_walk(self.browse_id, need)
 
 
 # One instance each: register() hands them to the core as sources, and the
 # hub card below fills its apartados from the very same feeds (one cache,
 # one session, one honest login row between the grid and the hub).
+# Listas de reproducción stays a source (its card opens playlists) without
+# an apartado of its own: the owner's tab list doesn't include it.
 _FEED_PROVIDERS = {p.id: p for p in (
-    YoutubeSubsProvider(), YoutubeMineProvider(), YoutubeWatchLaterProvider(),
-    YoutubeHistoryProvider(), YoutubeRecommendedProvider(),
+    YoutubeSubsProvider(), YoutubeWatchLaterProvider(),
+    YoutubeHistoryProvider(), YoutubeSuggestedProvider(),
     YoutubePlaylistsProvider(), YoutubeLikedProvider(),
-    YoutubePodcastsProvider())}
+    YoutubeContinueProvider())}
 
 # The hub apartados (the core's Plugins tab, contract sections()/section()):
-# every name is YouTube's own word for the surface it mirrors — the owner's
-# rule. «A media» was our invention and YouTube has no such apartado: the
-# real one is «Historial». Suscripciones rides the subscriptions channels,
-# Pódcasts the TV podcast library, Ver más tarde / Historial / Vídeos que
-# me gustan their paged feeds, Listas de reproducción the playlists (each
-# opening its own card), Tus vídeos the account's uploads and Sugeridos
-# the recommended home feed.
+# the owner's 18-dic order, and every name is YouTube's own word for the
+# surface it mirrors. Sugeridos is the landing page (main: true — the core's
+# tab contract: order is list position, nobody reorders) and the TV home
+# feed; A media is back as its own apartado, this time with YouTube's own
+# signal (the resume marks on the history tiles) instead of our invention.
+# Podcasts and Tus vídeos are gone without a trace (owner's 18-dic lot).
 _HUB_SECTIONS = [
+    ("sugeridos", "Sugeridos", "youtube_sugeridos"),
     ("suscripciones", "Suscripciones", "youtube_subs"),
-    ("podcasts", "Pódcasts", "youtube_podcasts"),
     ("ver-mas-tarde", "Ver más tarde", "youtube_wlater"),
     ("historial", "Historial", "youtube_history"),
-    ("listas", "Listas de reproducción", "youtube_playlists"),
     ("me-gustan", "Vídeos que me gustan", "youtube_liked"),
-    ("tus-videos", "Tus vídeos", "youtube_mine"),
-    ("sugeridos", "Sugeridos", "youtube_recs"),
+    ("a-media", "A media", "youtube_continue"),
 ]
+
+# The hub's landing tab (the core opens the section that declares main).
+_MAIN_SECTION = "sugeridos"
+
+# Per-row actions (the core's 18-dic contract): each mutation declares the
+# opaque action the core sends back to POST /section/mutate, the button
+# label, and an optional mdi glyph. Only sections whose rows the route can
+# actually act on declare anything — a declaration without a working action
+# is a dead button, and the core retires those.
+_SECTION_MUTATIONS = {
+    "ver-mas-tarde": [{"action": "remove", "label": "Quitar de Ver más tarde",
+                       "icon": "mdi-bookmark-remove-outline"}],
+    "me-gustan": [{"action": "unlike", "label": "Quitar «me gusta»",
+                   "icon": "mdi-thumb-down-outline"}],
+}
 
 
 # ---- providers ---------------------------------------------------------------------------
@@ -2890,9 +3214,20 @@ class YoutubeProvider:
 
     async def sections(self) -> list[dict]:
         """The hub apartados this provider fills (contract: sections() ->
-        [{id, title}]). The core shows the card only because section() is
-        here too — a listed apartado nobody can fill is no apartado."""
-        return [{"id": sid, "title": title} for sid, title, _ in _HUB_SECTIONS]
+        [{id, title, main?, mutations?}]). The core shows the card only
+        because section() is here too — a listed apartado nobody can fill
+        is no apartado. The list position is the tab order (the core never
+        reorders) and `main` marks the landing tab; `mutations` declares
+        the per-row actions this plugin's /section/mutate route honors."""
+        out = []
+        for sid, title, _ in _HUB_SECTIONS:
+            d: dict = {"id": sid, "title": title}
+            if sid == _MAIN_SECTION:
+                d["main"] = True
+            if ms := _SECTION_MUTATIONS.get(sid):
+                d["mutations"] = [dict(m) for m in ms]
+            out.append(d)
+        return out
 
     async def section(self, section_id: str, limit: int,
                       offset: int = 0) -> list[dict]:
@@ -3562,6 +3897,52 @@ async def unsubscribe(request: Request):
         raise HTTPException(502, f"YouTube no ha completado la baja: "
                                  f"{res.get('detail')}")
     return res
+
+
+@router.post("/section/mutate")
+async def section_mutate(request: Request):
+    """One row action on a hub section (body: ``{"section", "ref", "action",
+    "dry_run"?}``). The core's 18-dic contract: sections declare their
+    mutations and this single route honors them, with the unsubscribe's
+    discipline — the browser's own innertube action, ``verified`` from a
+    fresh re-read of YouTube (true is the only answer that removes the row
+    from the grid), and ``dry_run`` proving the wiring without sending a
+    byte. Errors: 400 no session / unknown section-action / bad ref, 404
+    the row isn't in the section, 502 YouTube refused the mutation."""
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001 — no body: nothing to act on
+        body = {}
+    section = str((body or {}).get("section") or "")
+    action = str((body or {}).get("action") or "")
+    ref = str((body or {}).get("ref") or "")
+    dry = bool((body or {}).get("dry_run"))
+    if not _logged_in():
+        raise HTTPException(400, LOGIN_HINT)
+    allowed = {m["action"] for m in _SECTION_MUTATIONS.get(section, [])}
+    if not allowed or action not in allowed:
+        raise HTTPException(400, f"la sección {section or '(vacía)'} no "
+                                 f"declara la acción {action or '(vacía)'}")
+    try:
+        vid = _video_id_of(ref)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    out = {"section": section, "action": action, "ref": f"yt:{vid}"}
+    if dry:
+        return {"ok": True, "dry_run": True, "sent": False, "verified": None,
+                "note": "dry-run: no se ha enviado nada a YouTube", **out}
+    try:
+        if action == "unlike":
+            res = await _unlike_video(vid)
+        else:
+            res = await _watch_later_remove(vid)
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from e
+    if not res["ok"]:
+        raise HTTPException(502, f"YouTube no ha completado la acción: "
+                                 f"{res.get('detail')}")
+    return {"ok": True, "dry_run": False, "sent": True, **out,
+            "detail": res.get("detail"), "verified": res.get("verified")}
 
 
 @router.get("/status")

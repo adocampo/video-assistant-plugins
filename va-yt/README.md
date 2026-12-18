@@ -9,14 +9,13 @@ which is the package's only extraction dependency.
 |---|---|
 | `youtube` | any video: search (`ytsearch`), refs `yt:<video_id>` |
 | `youtube_live` | the **currently live** streams of the channels you add (24/7 radios, event channels) — they show up in the TV view as «YouTube · Live» |
+| `youtube_sugeridos` | **Sugeridos**: the account's own TV home feed (`FEwhat_to_watch`) — YouTube's own recommended mix, ads skipped (login required) |
 | `youtube_subs` | **Suscripciones**: the channels your account follows, as entities — each row opens the channel's card: its videos grid through innertube, every row with its views and the date YouTube's own words give it (see «Channel dates» below), real pages via «cargar más» (login required) |
-| `youtube_podcasts` | **Pódcasts**: YouTube's own podcast library surface (the shows saved to the account); when nothing is saved the section repeats YouTube's own promo sentence (login required) |
 | `youtube_wlater` | **Ver más tarde**: the whole playlist, paged through YouTube's own continuation tokens (login required) |
-| `youtube_history` | **Historial**: what the account has been watching, paged (the hub used to call it «A media» — our invention, YouTube says Historial). The TV feed's rows say channel and views but no date, so they honestly carry none (login required) |
-| `youtube_playlists` | **Listas de reproducción**: the account's playlists as entities (ref `pl:<browseId>`); each opens its card, whose videos page through the playlist's own continuation (login required) |
+| `youtube_history` | **Historial**: what the account has been watching, paged. The TV feed's rows say channel and views but no date, so they honestly carry none (login required) |
 | `youtube_liked` | **Vídeos que me gustan**: the liked feed, paged (login required) |
-| `youtube_mine` | your own uploads (login required) |
-| `youtube_recs` | your recommended feed (login required) |
+| `youtube_continue` | **A media**: the videos left half-watched — the history rows YouTube itself marks with a resume progress (login required) |
+| `youtube_playlists` | the account's playlists as entities (ref `pl:<browseId>`); each opens its card, whose videos page through the playlist's own continuation (login required; a source, not a hub tab) |
 
 The ref `yt:<video_id>` is the plugin's stable interface with the rest of the
 house: the core's TMDB cards offer their **Trailer** because this plugin
@@ -27,13 +26,19 @@ resolve/relay as anything else the plugin publishes.
 
 The `youtube` provider declares the core's hub contract (`sections()` +
 `section(id, limit, offset=0)`), so the Plugins tab shows a YouTube card
-with five apartados: **Canales** (the subscribed channels, as entities:
-avatar + name, each opening the channel's card), **Tus vídeos** (uploads),
-**A media** (history), **Ver más tarde** and **Sugeridos** (recommended).
-Each rides the same account feed as its provider twin — one cache, one
-session — and without a login each shows the same honest `yt:login` row.
-An apartado that can't be read answers with the reason (the core turns it
-into a clear 404) — never a grid padded with loose videos.
+whose tabs are, in order: **Sugeridos** (the landing page — it declares
+`main: true`), **Suscripciones**, **Ver más tarde**, **Historial**, **Vídeos
+que me gustan** and **A media**. Each rides the same account feed as its
+provider twin — one cache, one session — and without a login each shows the
+same honest `yt:login` row. An apartado that can't be read answers with the
+reason (the core turns it into a clear 404) — never a grid padded with loose
+videos.
+
+Two sections declare **per-row actions** (the core's mutation contract): Ver
+más tarde offers *Quitar de Ver más tarde* and Vídeos que me gustan offers
+*Quitar «me gusta»* — both ride the single `POST /api/x-yt/section/mutate`
+route below, with the unsubscribe's discipline (verification by re-reading
+YouTube, `dry_run` that sends nothing).
 
 The manifest declares `capabilities: {"browse": false}`: YouTube is searched
 and played, not navigated, so it stays out of Navegar, the «add source»
@@ -68,12 +73,12 @@ YouTube's own TV app (nothing to register).
 `get_cookies` exchange no longer trades a TV token for a web session — it
 answers with visitor crumbs behind a consent redirect. So the personal
 feeds ride the path the TV app itself rides: **innertube browse with the
-token as the TVHTML5 client** — subscriptions (`FEsubscriptions`), history
-(`FEhistory`) and watch-later (`VLWL`) come back as playable tiles. The
-account's own uploads and the recommended feed have no TV browseId: they
-stay on the yt-dlp tab pages, which need a real cookiefile — until Google
-returns the exchange, or a manual cookie import ships. The plugin never
-stores the visitor crumbs as if they were a session.
+token as the TVHTML5 client** — the home feed (`FEwhat_to_watch`, the
+Sugeridos), subscriptions (`FEsubscriptions`), history (`FEhistory`),
+watch-later (`VLWL`) and liked (`VLLL`) come back as playable tiles. The
+account's own uploads have no TV browseId and the section is gone (owner's
+18-dic lot): until Google returns the exchange, or a manual cookie import
+ships, the plugin never stores the visitor crumbs as if they were a session.
 
 ## Multiple accounts
 
@@ -97,6 +102,7 @@ form on the plugin card):
 |---|---|
 | `search_language` | locale hint sent to YouTube (`hl` in the `PREF` cookie + `Accept-Language`), e.g. `es`. Empty = YouTube default. Best effort: it nudges the results, it doesn't translate them. |
 | `safe_search` | `on` applies YouTube's restricted mode to searches. yt-dlp's default search *forces* censorship off, so the plugin requests the results page itself (`sp=EgIQAQ==`) with the `PREF=f2=8000000` cookie — verified to actually drop results. |
+| `sync_watched` | `on` (**default**): every video played through VA is marked watched on the YouTube account (the browser's own `/next` + `isVideoWatched` call, fire-and-forget — a sync failure never touches the play). `off` keeps plays private from the account. |
 | `channels` | comma-separated channel URLs or `@handles` for the live provider, e.g. `@LofiGirl, https://www.youtube.com/@NHK`. |
 
 ## How it works (December 2026)
@@ -171,22 +177,40 @@ form on the plugin card):
    Verified live on Charisteas p1–3: 90/90 rows dated, strictly decreasing,
    ~7-day rhythm (RSS days exact against yt-dlp; bucket days inside
    YouTube's own window). A tripwire logs if ≥12 rows ever share one date.
-* **Personal hub mirrors YouTube (0.9.0)**: the hub's apartados are now
-   YouTube's own surfaces, in YouTube's own words and the owner's order —
-   Suscripciones, Pódcasts, Ver más tarde, Historial, Listas de
-   reproducción, Vídeos que me gustan, Tus vídeos, Sugeridos. («A media»
-   was our invention; the real apartado is Historial.) The paged feeds
-   (Ver más tarde, Historial, Me gustan, Pódcasts) ride the TV client's
-   own continuation tokens: page 0 browses, page N replays the token page
-   N-1 left behind, so «cargar más» brings the feed's real next videos
-   instead of stopping at fifteen — and every tile row now carries its
-   views and date from the tile's own words (the same reader the channel
-   grid uses; shorts included, they ride a reelWatchEndpoint). Playlists
-   are entities (ref `pl:VL…`): the aggregation's tiles, each opening a
-   card whose videos page the same way. The podcast surface mirrors what
-   the TV API offers: saved podcasts, or YouTube's own promo sentence
-   when the account has none saved (the web podcast feed needs cookies,
-   and the cookie exchange is dead).
+* **Personal hub mirrors YouTube (0.9.0, reorganized 0.12.0)**: the hub's
+   apartados are YouTube's own surfaces in YouTube's own words. The 0.9.0
+   set (Pódcasts, Listas, Tus vídeos…) shuffled in the 18-dic lot: the tabs
+   are now the owner's six — Sugeridos (landing), Suscripciones, Ver más
+   tarde, Historial, Vídeos que me gustan, A media — and the paged feeds
+   ride the TV client's own continuation tokens: page 0 browses, page N
+   replays the token page N-1 left behind, so «cargar más» brings the
+   feed's real next videos instead of stopping at fifteen — and every tile
+   row carries its views and date from the tile's own words (the same
+   reader the channel grid uses; shorts included, they ride a
+   reelWatchEndpoint). Playlists stay a source (ref `pl:VL…`, each opening
+   its own card) without a tab of their own.
+* **The 0.12 hub: real Sugeridos, honest A media, row actions, watched
+   sync (owner's 18-dic lot)**:
+   - *Sugeridos* was empty because its cookie path (`/feed/recommended`)
+     answers nothing for a device-flow session; the TV home browse
+     (`FEwhat_to_watch`) is live with the same bearer (probed 18-dic) and
+     is what the section rides now — with the home's ad slots skipped.
+   - *A media* is back as its own apartado, this time on YouTube's own
+     signal: the TV history tiles carry `percentDurationWatched` on the
+     half-watched rows (probed 18-dic), so the section is exactly those
+     rows — no continue-watching browseId exists on the TV client (every
+     candidate answered 400).
+   - *Row actions* ride one route (`POST /section/mutate`, see below):
+     unlike is `like/removelike` verified by re-reading the like button
+     from `/next`; quitar de Ver más tarde finds the row's own
+     `playlistSetVideoId` in the watch-later pages and removes with
+     `browse/edit_playlist` `ACTION_REMOVE_VIDEO`, verified by re-reading
+     the list. A row whose setVideoId the client won't hand over is said
+     honestly — no POSTing guesses.
+   - *Watched sync* (`sync_watched`, default on): a successful resolve
+     fires `/next` + `isVideoWatched` in the background — idempotent,
+     deduped per video per 6 h, and silent by design: its failure never
+     reaches the play or the answer.
 * **Seek**: the relay stitches from any Range offset, so a player that
   seeks natively (ExoPlayer, ffmpeg, the browser) just re-opens with
   `Range: bytes=N-` and lands where it asked. A dumb device without a seek
@@ -206,10 +230,13 @@ form on the plugin card):
   `android_vr` client. Live is the exception: its HLS master goes up to
   1080p with audio.
 * Personal/domestic use: the optional login reads your own feeds
-  (subscriptions, uploads, watch-later, history, recommended) — no
-  downloads, no DRM, no uploads. The one write is the owner's explicit
-  `POST /unsubscribe` (0.10.0): leaving a channel, only when asked, with
-  the verification above. Nothing else ever touches the account.
+  (subscriptions, home feed, watch-later, history, liked, half-watched) —
+  no downloads, no DRM, no uploads. The writes are the owner's explicit
+  ones: `POST /unsubscribe` (leaving a channel), `POST /section/mutate`
+  (quitar de Ver más tarde, unlike — only when the core's row button is
+  pressed) and the watched-sync the `sync_watched` setting turns on. Each
+  one carries the verification above; nothing else ever touches the
+  account.
 * Age-restricted videos may fail without a logged-in account; with the TV-code
   login they start working — that is YouTube's, not the plugin's.
 
@@ -224,7 +251,8 @@ form on the plugin card):
 | `GET /hls/{vid}/{tok}/master.m3u8` + `/seg` | the live relay (only Google's video hosts; the token is minted by `resolve`). `?q=<height>` on a VOD master lifts the entry point of the ladder: the first variant becomes the lowest one at or above that height — the core's oven maps the master's first variant. The default floor is **360** (the Show-5 trial, December 2026: the little Show digests 360 without blinking; `?q=240` stays the honest retreat) |
 | `GET /vod/{vid}/{tok}/media.{ext}` | the VOD relay: re-proxies the googlevideo file with the Range normalized (open-ended → bounded) and the UA/Referer applied; `?start=N` answers the cut version (TS, copy) for devices that can't jump |
 | `GET /vod/{vid}/{tok}/subs/N.vtt` | one subtitle track as WebVTT, re-proxied (the timedtext origin needs the same headers as the media) |
-| `POST /unsubscribe` | **the one mutation** (owner's 18-dic lot): `{"channel": "ch:UC…", "dry_run": bool?}` unsubscribes the active account from that channel through innertube (the browser's own endpoint, the TV token as auth). Strict contract: the channel must be in the subscription list (404 otherwise), and the answer carries `verified` — the list re-read from YouTube after the call, the channel gone. `dry_run` proves the wiring without sending a byte. Errors: 400 no session/bad ref, 404 not subscribed, 502 YouTube refused |
+| `POST /unsubscribe` | **a mutation** (owner's 18-dic lot): `{"channel": "ch:UC…", "dry_run": bool?}` unsubscribes the active account from that channel through innertube (the browser's own endpoint, the TV token as auth). Strict contract: the channel must be in the subscription list (404 otherwise), and the answer carries `verified` — the list re-read from YouTube after the call, the channel gone. `dry_run` proves the wiring without sending a byte. Errors: 400 no session/bad ref, 404 not subscribed, 502 YouTube refused |
+| `POST /section/mutate` | **the row actions** (the core's mutation contract): `{"section": "ver-mas-tarde"|"me-gustan", "ref": "yt:<id>", "action": "remove"|"unlike", "dry_run": bool?}`. One route for every declared mutation, same discipline as the unsubscribe: the browser's own innertube action (`like/removelike`, `browse/edit_playlist` with the row's own setVideoId), `verified` from a fresh re-read of YouTube (only `true` removes the row from the grid), `dry_run` sends not even a read. Errors: 400 no session / section doesn't declare the action / bad ref, 404 the row isn't in the section, 502 YouTube refused or won't hand the setVideoId |
 
 ## Installing
 

@@ -1,8 +1,8 @@
 {
   "domain": "vass-youtube",
   "name": "YouTube",
-  "description": "YouTube without a Google API key: video search, the live streams of the channels you add (24/7 radios, events), and — with an optional Google login by TV code — your subscriptions, watch-later and history as sections (uploads and recommended need browser cookies). Personal/domestic use — no downloads. If YouTube tightens extraction, the answer is updating yt-dlp.",
-  "version": "0.11.1",
+  "description": "YouTube without a Google API key: video search, the live streams of the channels you add (24/7 radios, events), and — with an optional Google login by TV code — your recommended home feed, subscriptions, watch-later, history, liked and half-watched videos as sections, with row actions (quitar de Ver más tarde, unlike) and an optional watched-sync. Personal/domestic use — no downloads. If YouTube tightens extraction, the answer is updating yt-dlp.",
+  "version": "0.12.0",
   "icon": "icon.png",
   "provides": [
     "search"
@@ -25,6 +25,13 @@
       "label": "Safe search (on / off)",
       "required": false,
       "help": "'on' applies YouTube's restricted mode to searches (best effort, cookie-based)."
+    },
+    {
+      "key": "sync_watched",
+      "type": "text",
+      "label": "Marcar como vistos en YouTube (on / off)",
+      "required": false,
+      "help": "'on' (default): videos played through Video Assistant are marked watched on your YouTube account. 'off' keeps plays out of the account."
     },
     {
       "key": "channels",
