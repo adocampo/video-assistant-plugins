@@ -48,6 +48,8 @@ def clean_state(monkeypatch):
     va._cache.clear()
     va._hls_sessions.clear()
     va._vod_sessions.clear()
+    va._tv_walks.clear()
+    va._tv_walk_locks.clear()
     va._api = None
     va._login_flow = None
     va._login_error = ""
@@ -1463,6 +1465,158 @@ async def test_paged_section_walks_past_the_first_page(monkeypatch):
     monkeypatch.setattr(va, "_http", lambda: TvFeed())
     items = await va.YoutubeWatchLaterProvider().browse(None, 5, 15)
     assert [it["ref"] for it in items] == [f"yt:vid{p:04d}2" for p in range(5)]
+
+
+# ---- the deep walk: the Historial's real bottom (18-dic bug) -------------------------
+
+async def test_history_walk_pages_past_the_old_ceiling(monkeypatch):
+    """The 18-dic bug: Historial stopped at ~181 — the 8-page ceiling.
+    The history has a real bottom (the last page answers without a
+    token), so the section walks to it: a deep offset costs one request
+    per new page and brings its rows instead of an empty page."""
+    va._api = FakeApi({"yt_tokens": {"access_token": "AT",
+                                     "expires": time.time() + 3600}})
+    asks = []
+
+    class DeepFeed:
+        async def post(self, url, json=None, headers=None):
+            if "continuation" not in json:
+                asks.append(0)
+                return OAuthResp(json_data=_tv_payload(
+                    [_tv_tile(f"v{n:04d}0") for n in range(15)], "T0"))
+            n = int(json["continuation"][1:]) + 1
+            asks.append(n)
+            tiles = [_tv_tile(f"v{p:04d}{n}") for p in range(15)]
+            tok = f"T{n}" if n < 20 else None    # then the feed says stop
+            return OAuthResp(json_data=_tv_payload(tiles, tok))
+
+        async def get(self, url, params=None, headers=None):
+            raise AssertionError(url)
+    monkeypatch.setattr(va, "_http", lambda: DeepFeed())
+    items = await va.YoutubeHistoryProvider().browse(None, 60, 150)
+    assert len(items) == 60                       # the window is filled…
+    assert items[0]["ref"] == "yt:v000010"        # …with the real deep rows
+    assert max(asks) >= 10                        # the old ceiling was 8
+
+
+async def test_tv_feed_walk_dedups_keeping_the_most_recent(monkeypatch):
+    """YouTube's history repeats a video per viewing session: the walk
+    keeps ONE row per video — the first occurrence, which in a newest-
+    first feed is the most recent watch — and stops when the last page
+    answers without a token (the feed's real bottom)."""
+    va._api = FakeApi({"yt_tokens": {"access_token": "AT",
+                                     "expires": time.time() + 3600}})
+
+    class DupFeed:
+        async def post(self, url, json=None, headers=None):
+            if "continuation" not in json:
+                return OAuthResp(json_data=_tv_payload(
+                    [_tv_tile("dup0000001", title="hoy"),
+                     _tv_tile("vid00000002")], "T1"))
+            if json["continuation"] == "T1":
+                return OAuthResp(json_data=_tv_payload(
+                    [_tv_tile("dup0000001", title="ayer"),   # older repeat
+                     _tv_tile("vid00000003")]))             # no token: bottom
+            raise AssertionError(json)
+
+        async def get(self, url, params=None, headers=None):
+            raise AssertionError(url)
+    monkeypatch.setattr(va, "_http", lambda: DupFeed())
+    items = await va._tv_feed_walk("FEhistory", 100)   # need > what exists
+    assert [it["ref"] for it in items] == ["yt:dup0000001", "yt:vid00000002",
+                                           "yt:vid00000003"]
+    assert items[0]["title"] == "hoy"    # the most recent watch wins
+
+
+async def test_tv_feed_walk_continues_from_the_cursor(monkeypatch):
+    """Deep pages are slow, so the scroll must not re-walk from zero:
+    the walk is cumulative — each call fetches only the pages missing to
+    fill its window (the tokens ride the per-page cache like the channel
+    tab's), and a window already in hand costs nothing at all."""
+    va._api = FakeApi({"yt_tokens": {"access_token": "AT",
+                                     "expires": time.time() + 3600}})
+    asks = []
+
+    class CursorFeed:
+        async def post(self, url, json=None, headers=None):
+            if "continuation" not in json:
+                asks.append(0)
+                return OAuthResp(json_data=_tv_payload(
+                    [_tv_tile(f"w{n:04d}0") for n in range(10)], "T0"))
+            n = int(json["continuation"][1:]) + 1
+            asks.append(n)
+            return OAuthResp(json_data=_tv_payload(
+                [_tv_tile(f"w{p:04d}{n}") for p in range(10)], f"T{n}"))
+
+        async def get(self, url, params=None, headers=None):
+            raise AssertionError(url)
+    monkeypatch.setattr(va, "_http", lambda: CursorFeed())
+    first = await va._tv_feed_walk("FEhistory", 15)     # 2 pages to fill 15
+    assert len(first) == 20 and asks == [0, 1]
+    second = await va._tv_feed_walk("FEhistory", 25)    # continues at page 2
+    assert len(second) == 30 and asks == [0, 1, 2]
+    again = await va._tv_feed_walk("FEhistory", 25)     # window in hand: 0 asks
+    assert [it["ref"] for it in again] == [it["ref"] for it in second]
+    assert asks == [0, 1, 2]
+
+
+async def test_tv_feed_walk_rebuilds_when_the_scroll_ages_out(monkeypatch):
+    """Short TTL on purpose: when the scroll session dies the next call
+    rebuilds from page 0 — the honest moment for freshly watched videos
+    to ride at the head of the history."""
+    va._api = FakeApi({"yt_tokens": {"access_token": "AT",
+                                     "expires": time.time() + 3600}})
+    asks = []
+
+    class AgingFeed:
+        async def post(self, url, json=None, headers=None):
+            if "continuation" not in json:
+                asks.append(0)
+                return OAuthResp(json_data=_tv_payload(
+                    [_tv_tile(f"a{n:04d}0") for n in range(10)], "T0"))
+            n = int(json["continuation"][1:]) + 1
+            asks.append(n)
+            return OAuthResp(json_data=_tv_payload(
+                [_tv_tile(f"a{p:04d}{n}") for p in range(10)], f"T{n}"))
+
+        async def get(self, url, params=None, headers=None):
+            raise AssertionError(url)
+    monkeypatch.setattr(va, "_http", lambda: AgingFeed())
+    assert len(await va._tv_feed_walk("FEhistory", 10)) == 10
+    assert asks == [0]
+    for st in va._tv_walks.values():       # the scroll session dies
+        st["ts"] -= va.TV_WALK_TTL + 1
+    va._cache.clear()                      # the page cache ages with it
+    assert len(await va._tv_feed_walk("FEhistory", 10)) == 10
+    assert asks == [0, 0]                   # rebuilt from page 0, fresh view
+
+
+async def test_tv_feed_walk_ceiling_stops_honest(monkeypatch):
+    """A feed that never says stop would fan out forever: the ceiling
+    ends the walk with a warning instead of hammering innertube."""
+    monkeypatch.setattr(va, "_TV_WALK_CEILING", 2)
+    va._api = FakeApi({"yt_tokens": {"access_token": "AT",
+                                     "expires": time.time() + 3600}})
+    asks = []
+
+    class EndlessFeed:
+        async def post(self, url, json=None, headers=None):
+            if "continuation" not in json:
+                asks.append(0)
+                return OAuthResp(json_data=_tv_payload(
+                    [_tv_tile(f"e{n:04d}0") for n in range(10)], "T0"))
+            n = int(json["continuation"][1:]) + 1
+            asks.append(n)
+            return OAuthResp(json_data=_tv_payload(
+                [_tv_tile(f"e{p:04d}{n}") for p in range(10)], f"T{n}"))
+
+        async def get(self, url, params=None, headers=None):
+            raise AssertionError(url)
+    monkeypatch.setattr(va, "_http", lambda: EndlessFeed())
+    items = await va._tv_feed_walk("FEhistory", 1000)
+    assert len(items) == 20                    # exactly the ceiling's pages
+    assert await va._tv_feed_walk("FEhistory", 1000) is not None
+    assert asks == [0, 1]                      # done: the walk stopped for good
 
 
 def _pl_tile(bid, title):

@@ -118,7 +118,7 @@ from urllib.parse import quote, unquote, urljoin, urlparse
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 
-__version__ = "0.10.0"
+__version__ = "0.11.0"
 
 log = logging.getLogger("va.yt")
 
@@ -478,7 +478,8 @@ async def _complete_login(tokens: dict) -> None:
     accts.append(acct)
     _save_accounts(accts, acct["id"])
     _login_error = ""
-    _cache.clear()      # the account changes what the feeds and sections see
+    _cache.clear()       # the account changes what the feeds and sections see
+    _tv_walks.clear()
 
 
 async def _access_token() -> str:
@@ -1742,6 +1743,72 @@ async def _tv_feed_pages(bid: str, pages: int) -> list[dict]:
     return out
 
 
+# ---- the deep walk (the history's real bottom) --------------------------------
+# A capped walk was the Historial bug (18-dic): the owner has thousands of
+# watched videos and the 8-page ceiling stopped the section dead at ~181.
+# The feed has a real bottom — when the history runs out, the last page
+# answers WITHOUT a continuation token — so the honest walk is page by page
+# until the feed itself says stop, or until the caller's window is filled.
+#
+# The walk is cumulative and cached (per account, short TTL): «cargar más»
+# continues from the stored cursor — one request per new page, the tokens
+# riding the per-page cache like the channel tab's — and never re-walks
+# from zero while the scroll is alive. When the cache ages out the next
+# call rebuilds from page 0: that is also the honest moment for freshly
+# watched videos to ride at the head of the list.
+#
+# Dedup is GLOBAL over the walk and keeps the FIRST occurrence: the feed
+# is newest-first, so a video's first appearance is its most recent watch.
+# YouTube's history repeats a video per viewing session; the owner asked
+# for «mi historial», a useful list — the repeats collapse into that one
+# most-recent row (per-page dedup would show the same video again deeper
+# down, which is what the owner does NOT want).
+
+TV_WALK_TTL = 300.0        # the scroll session: fresh while the owner scrolls
+_TV_WALK_CEILING = 400     # pages per walk: a tripwire, not a real limit
+                           # (400 pages × 15 ≈ 6000 rows — no history scrolls
+                           # past this; if one ever does, stop honest, log it)
+
+_tv_walks: dict[str, dict] = {}      # bid:account → walk state
+_tv_walk_locks: dict[str, asyncio.Lock] = {}
+
+
+async def _tv_feed_walk(bid: str, need: int) -> list[dict]:
+    """The feed's videos, deduplicated, walked page by page through the
+    continuation chain until `need` unique ones are in hand or the feed
+    says stop. Cumulative across calls (see the block above): a page that
+    won't answer ends the walk as honestly as a missing token does."""
+    key = f"{bid}:{(_active_account() or {}).get('id') or '-'}"
+    lock = _tv_walk_locks.setdefault(key, asyncio.Lock())
+    async with lock:
+        st = _tv_walks.get(key)
+        if not st or st["ts"] + TV_WALK_TTL < time.monotonic():
+            st = {"items": [], "seen": set(), "page": 0, "done": False}
+            _tv_walks[key] = st
+        st["ts"] = time.monotonic()   # scrolling keeps the walk alive
+        while not st["done"] and len(st["items"]) < max(1, need):
+            if st["page"] >= _TV_WALK_CEILING:
+                log.warning("va-yt: %s hit the %d-page walk ceiling — the "
+                            "feed still had more; stopping honest", bid,
+                            _TV_WALK_CEILING)
+                st["done"] = True
+                break
+            try:
+                pg = await _tv_feed_page(bid, st["page"])
+            except LookupError as e:
+                log.debug("va-yt: tv walk %s page %d: %s", bid, st["page"], e)
+                st["done"] = True     # no deeper page: the feed said stop
+                break
+            for it in pg["items"]:
+                if it["ref"] not in st["seen"]:
+                    st["seen"].add(it["ref"])
+                    st["items"].append(it)
+            st["page"] += 1
+            if not pg.get("token"):
+                st["done"] = True     # the last page answers without token
+        return list(st["items"])
+
+
 def _uc_from_params(params: str) -> str:
     """The channel id hides (as always with innertube) inside a URL-encoded
     base64 protobuf: fish the UC out of the decoded bytes."""
@@ -2596,8 +2663,14 @@ class _TvPagedProvider(_AccountFeedProvider):
     cookie path stays as the fallback when innertube comes back dry."""
     browse_id = ""
     max_pages = 8     # a hard ceiling: deep paging must never fan out wildly
+    deep = False      # True: no ceiling — walk to the feed's real bottom
 
     async def _pages(self, need: int) -> list[dict]:
+        if self.deep:
+            # the feed has more rows than any ceiling (the owner's history
+            # is in the thousands): walk until the window is filled or the
+            # feed itself says stop (see _tv_feed_walk)
+            return await _tv_feed_walk(self.browse_id, need)
         # TV feed pages carry 15 tiles: enough pages to cover `need` items
         return await _tv_feed_pages(self.browse_id,
                                     min(self.max_pages, (need + 14) // 15))
@@ -2688,13 +2761,21 @@ class YoutubeWatchLaterProvider(_TvPagedProvider):
 class YoutubeHistoryProvider(_TvPagedProvider):
     """What the account has been watching — YouTube's own «Historial»
     (the hub used to call it «A media», our invention: YouTube never says
-    that). Paged like the rest. The TV feed's rows say channel and views
-    but no date — YouTube's own TV history doesn't date them either, so
-    the rows honestly carry none."""
+    that). The TV feed's rows say channel and views but no date —
+    YouTube's own TV history doesn't date them either, so the rows
+    honestly carry none.
+
+    Deep: the owner's history is in the thousands and the 8-page ceiling
+    stopped the section at ~181 (18-dic bug). This feed walks to its real
+    bottom — the last page answers without a token — deduplicating the
+    per-session repeats globally and keeping each video's most recent
+    row, so «cargar más» keeps going as long as YouTube remembers
+    watching."""
     id = "youtube_history"
     title = "YouTube · Historial"
     browse_id = "FEhistory"
     feed_url = "https://www.youtube.com/feed/history"
+    deep = True
 
 
 class YoutubePlaylistsProvider(_AccountFeedProvider):
@@ -3298,6 +3379,7 @@ async def accounts_active(request: Request):
     if _api:
         _api.set_config({"yt_active": aid})
     _cache.clear()       # every personal feed changes with the account
+    _tv_walks.clear()
     return await accounts_list()
 
 
@@ -3313,6 +3395,7 @@ async def accounts_remove(request: Request):
         active = accts[0]["id"] if accts else ""
     _save_accounts(accts, active)
     _cache.clear()
+    _tv_walks.clear()
     return await accounts_list()
 
 
@@ -3328,6 +3411,7 @@ async def logout():
                          "yt_user": "", "yt_tokens": {}, "yt_cookies_ts": 0,
                          "yt_channel": ""})
     _cache.clear()
+    _tv_walks.clear()
     return {"logged": False}
 
 
