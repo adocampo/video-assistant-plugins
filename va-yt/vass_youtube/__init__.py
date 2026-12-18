@@ -118,7 +118,7 @@ from urllib.parse import quote, unquote, urljoin, urlparse
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 
-__version__ = "0.9.0"
+__version__ = "0.10.0"
 
 log = logging.getLogger("va.yt")
 
@@ -718,6 +718,21 @@ def _is_live(entry: dict) -> bool:
     return not entry.get("duration")   # flat entries without duration: live
 
 
+def _channel_announce(info: dict) -> dict:
+    """The uploader as the core's channel entity: ``channel_ref`` (``ch:UC…``,
+    the same ref the Suscripciones grid mints) and ``channel_name``. The core
+    paints the name clickable in the ficha and opens that card (owner's
+    18-dic lot); what the extractor doesn't know is not announced — a name
+    without a ref simply stays plain text."""
+    out: dict = {}
+    uc = str(info.get("channel_id") or "")
+    if re.fullmatch(r"UC[\w-]{22}", uc):
+        out["channel_ref"] = f"ch:{uc}"
+    if name := (info.get("channel") or info.get("uploader")):
+        out["channel_name"] = str(name)
+    return out
+
+
 def _video_item(e: dict) -> dict:
     vid = e["id"]
     dur = e.get("duration")
@@ -734,6 +749,11 @@ def _video_item(e: dict) -> dict:
         "live": _is_live(e),
         "html_url": f"https://www.youtube.com/watch?v={vid}",
     }
+    # flat rows that already know their UC travel with the ref too: the core
+    # can decorate the channel line without paying a resolve per row
+    uc = str(e.get("channel_id") or "")
+    if re.fullmatch(r"UC[\w-]{22}", uc):
+        item["channel_ref"] = f"ch:{uc}"
     # when the row was born with a date or a view count, it travels: the
     # core paints «hace X» without paying an extraction per row. Flat tabs
     # rarely carry either — the channel card reads its tab through innertube,
@@ -839,6 +859,10 @@ async def _video_detail(ref: str) -> dict:
                 "description": (info.get("description") or "")[:4000] or None,
                 "duration_ms": dur * 1000 or None,
                 "channel": info.get("channel") or info.get("uploader"),
+                # the clickable channel of the ficha (owner's 18-dic lot):
+                # the core grafts the resolve's announcement, but a detail
+                # that already knows the UC says it itself
+                **_channel_announce(info),
                 "live": _is_live(info),
                 "html_url": f"https://www.youtube.com/watch?v={vid}"}
 
@@ -901,25 +925,94 @@ def _vod_master(info: dict) -> str | None:
     return None
 
 
-async def _master_qualities(master: str) -> list[dict]:
-    """The heights the relay's master actually offers (avc1 variants ≤720).
-    The core hangs its resolution selector on this announcement and rides
-    the choice back as ?q= on the master URL — the relay picks the lowest
-    variant that clears it. Honest absence when the master won't answer:
-    no selector beats a lying one."""
+# Codec families, normalized for humans: the core's «Detalles del archivo»
+# paints these labels, not the four-dot ids. Cheap: they come free with the
+# formats the extraction already fetched (no probe, no extra request).
+_CODEC_LABELS = {
+    "avc1": "H.264", "hvc1": "H.265", "hev1": "H.265", "mp4v": "MPEG-4",
+    "vp9": "VP9", "vp09": "VP9", "av01": "AV1",
+    "mp4a": "AAC", "opus": "Opus", "vorbis": "Vorbis",
+    "ac-3": "AC-3", "ec-3": "E-AC-3",
+}
+_AUDIO_CODECS = frozenset(("mp4a", "opus", "vorbis", "ac-3", "ec-3"))
+
+
+def _codec_label(raw) -> str | None:
+    """``'avc1.4d401f'`` → ``'H.264'``; unknown families pass through as
+    their own prefix, uppercased. ``none``/empty (a video-only format's
+    audio slot) is no codec at all: None."""
+    raw = str(raw or "").strip().lower()
+    if not raw or raw == "none":
+        return None
+    base = raw.split(".")[0]
+    return _CODEC_LABELS.get(base, base.upper())
+
+
+def _file_info(info: dict, *, master_facts: dict | None = None,
+               fmt: dict | None = None) -> dict:
+    """What the core's «Detalles del archivo» paints (owner's 18-dic lot):
+    the file's real shape — duration, the resolutions actually offered,
+    the codec families, container and size when known. Every key is
+    optional and nothing is invented: an empty answer means the key is not
+    announced and the core hides the section."""
+    out: dict = {}
+    if dur := int(info.get("duration") or 0):
+        out["duration"] = dur
+    if master_facts:
+        if heights := master_facts.get("resolutions"):
+            out["resolutions"] = sorted(heights, reverse=True)
+        if vids := master_facts.get("video_codecs"):
+            out["video_codec"] = " / ".join(vids)
+        if auds := master_facts.get("audio_codecs"):
+            out["audio_codec"] = " / ".join(auds)
+        out["container"] = "hls"
+    elif fmt:
+        if fmt.get("height"):
+            out["resolutions"] = [int(fmt["height"])]
+        if vc := _codec_label(fmt.get("vcodec")):
+            out["video_codec"] = vc
+        if ac := _codec_label(fmt.get("acodec")):
+            out["audio_codec"] = ac
+        if ext := str(fmt.get("ext") or "").lower():
+            out["container"] = ext
+        size = fmt.get("filesize") or fmt.get("filesize_approx")
+        if size:
+            out["size_mb"] = round(int(size) / 1e6, 1)
+    return out
+
+
+async def _master_facts(master: str) -> dict:
+    """What the relay's master actually offers: the ladder of heights
+    (avc1 variants ≤720 — the core hangs its resolution selector on this
+    and rides the choice back as ?q=) plus the codec families the served
+    variants' CODECS= attributes name (the same avc1 variants the relay
+    keeps, so the labels match what the device receives). Honest absence
+    when the master won't answer: {} — no selector beats a lying one."""
     try:
         r = await _http().get(master, headers=STREAM_HEADERS)
         r.raise_for_status()
     except Exception:  # noqa: BLE001
-        return []
-    heights = set()
+        return {}
+    heights: set[int] = set()
+    vids: set[str] = set()
+    auds: set[str] = set()
     for ln in r.text.splitlines():
         s = ln.strip()
-        if s.startswith("#EXT-X-STREAM-INF:") and "avc1" in s:
-            m = re.search(r"RESOLUTION=(\d+)x(\d+)", s)
-            if m and int(m.group(2)) <= 720:
+        if not s.startswith("#EXT-X-STREAM-INF:") or "avc1" not in s:
+            continue
+        if m := re.search(r"RESOLUTION=(\d+)x(\d+)", s):
+            if int(m.group(2)) <= 720:
                 heights.add(int(m.group(2)))
-    return [{"q": h, "label": f"{h}p"} for h in sorted(heights)]
+        for group in re.findall(r'CODECS="([^"]+)"', s):
+            for one in group.split(","):
+                base = one.strip().lower().split(".")[0]
+                if not base:
+                    continue
+                (auds if base in _AUDIO_CODECS else vids).add(
+                    _CODEC_LABELS.get(base, base.upper()))
+    return {"qualities": [{"q": h, "label": f"{h}p"} for h in sorted(heights)],
+            "resolutions": sorted(heights),
+            "video_codecs": sorted(vids), "audio_codecs": sorted(auds)}
 
 
 def _filter_master_avc1(text: str, floor: int = 0) -> str:
@@ -1263,14 +1356,22 @@ async def resolve_ref(ref: str) -> dict:
                 # the core paints it in the ficha (owner's lot-2 ask): the
                 # watch page's own description, capped so a mega-essay
                 # doesn't bloat the play answer.
-                "description": (info.get("description") or "")[:4000] or None}
+                "description": (info.get("description") or "")[:4000] or None,
+                # the uploader as a clickable channel (owner's 18-dic lot):
+                # the UC is in the extraction, so every video — search,
+                # section, suggested, trailer — can open its channel card
+                **_channel_announce(info)}
         if _is_live(info) or info.get("is_live"):
             master = _live_master(info)
             if master:
                 # the live's own title and poster: the TV row and the device
                 # show what is actually on air, not a bare "yt:…"
                 res = _own_master_url(vid, master)
-                return {"url": res["url"], "headers": {}, **meta}
+                # a live has no duration and its ladder stays unread (the
+                # master is not fetched here): the honest file card says
+                # what it is — a live HLS stream — and nothing more
+                return {"url": res["url"], "headers": {}, **meta,
+                        "file": {"live": True, "container": "hls"}}
         if os.environ.get("VASS_PUBLIC_URL"):
             # VOD goes HLS-first when the extractor hands out a master:
             # short segments at browser pace, which is the shape Google
@@ -1281,10 +1382,13 @@ async def resolve_ref(ref: str) -> dict:
                 res = _own_master_url(vid, master, vod=True,
                                       subs=_subs_of(info),
                                       orig=_original_lang(info))
-                quals = await _master_qualities(master)
+                facts = await _master_facts(master)
+                quals = facts.get("qualities") or []
+                file_info = _file_info(info, master_facts=facts)
                 return {"url": res["url"], "headers": {},
                         "subs": res["subs"], **meta,
-                        **({"qualities": quals} if quals else {})}
+                        **({"qualities": quals} if quals else {}),
+                        **({"file": file_info} if file_info else {})}
         f = _pick_muxed(info)
         if f is None:
             # the default clients stopped giving progressive formats for
@@ -1303,7 +1407,9 @@ async def resolve_ref(ref: str) -> dict:
             res["audio"] = [{"index": 0, "name": "Original", "lang": "",
                              "default": True}]
             res["subs"] = res.get("subs") or []
-            return {**res, **meta}
+            file_info = _file_info(info, fmt=f)
+            return {**res, **meta,
+                    **({"file": file_info} if file_info else {})}
         raise LookupError(f"yt:{vid} has no playable single stream")
 
     try:
@@ -1717,6 +1823,93 @@ async def _channel_list() -> list[dict]:
         except Exception as e:  # noqa: BLE001
             raise LookupError(f"no se pudo leer la lista de canales: {e}")
     return []
+
+
+# ---- unsubscribe (the owner's 18-dic lot: leaving a channel for real) -----------------
+# The same innertube the feeds ride, on the mutation side: the browser's own
+# endpoint, with the legacy params YouTube has always asked for. This MUTATES
+# the account — the endpoint is deliberately narrow: one channel, the active
+# session, and a verification that reads the subscription list fresh.
+
+_INNERTUBE_UNSUBSCRIBE = ("https://www.youtube.com/youtubei/v1/"
+                          "subscription/unsubscribe_endpoint")
+_UNSUB_PARAMS = "CgIIAhgA"    # the legacy unsubscribe params (web wire)
+
+
+def _channel_id_of(ref: str) -> str:
+    """``ch:UC…`` (or a bare ``UC…``) → the channel id. Anything else is a
+    bad request, not a silent miss: the caller must know what it pointed at."""
+    s = (ref or "").strip()
+    if s.startswith("ch:"):
+        s = s[3:]
+    if not re.fullmatch(r"UC[\w-]{22}", s):
+        raise ValueError("channel debe ser un ref de canal (ch:UC… o UC…)")
+    return s
+
+
+async def _innertube_unsubscribe(uc: str) -> tuple[bool, str]:
+    """One real unsubscribe through the TV client + bearer (the same auth
+    the feeds ride). Returns (ok, detail): YouTube answers 200 with a
+    ``status`` on success and hides refusals in an ``error`` object with
+    HTTP 200, so both faces are checked."""
+    at = await _access_token()
+    if not at:
+        raise LookupError("sin sesión de YouTube: " + LOGIN_HINT)
+    client = dict(_TV_CLIENT)
+    if hl := _yt_lang():
+        client["hl"] = hl
+    r = await _http().post(
+        _INNERTUBE_UNSUBSCRIBE,
+        json={"context": {"client": client}, "channelIds": [uc],
+              "params": _UNSUB_PARAMS},
+        headers={"Authorization": f"Bearer {at}",
+                 "X-Youtube-Client-Name": "7",
+                 "X-Youtube-Client-Version": _TV_CLIENT["clientVersion"],
+                 "Content-Type": "application/json", "User-Agent": UA})
+    try:
+        data = r.json() or {}
+    except Exception:  # noqa: BLE001 — a non-JSON answer is still an answer
+        data = {}
+    if err := data.get("error"):
+        return False, str((err or {}).get("message")
+                          or f"HTTP {r.status_code}")
+    if r.status_code != 200:
+        return False, f"HTTP {r.status_code}: {(r.text or '')[:160]}"
+    status = str(data.get("status") or "")
+    if status and status != "STATUS_SUCCEEDED":
+        return False, f"YouTube respondió {status}"
+    return True, status or "STATUS_SUCCEEDED"
+
+
+async def _unsubscribe_channel(uc: str, dry_run: bool = False) -> dict:
+    """Unsubscribe from one channel, with verification. The pre-check reads
+    the subscription list (so an unknown channel is a clean 404, never a
+    POST into the void); after a real unsubscribe the cached lists are
+    purged and the list is re-read from YouTube — the channel must be gone
+    for the answer to say so. ``verified`` is None when YouTube wouldn't
+    answer the re-check: honest uncertainty, never a fake success."""
+    chans = await _channel_list()
+    ent = next((c for c in chans if c.get("ref") == f"ch:{uc}"), None)
+    if ent is None:
+        raise LookupError(f"el canal {uc} no está entre tus suscripciones")
+    out = {"channel": f"ch:{uc}", "name": ent.get("title") or ""}
+    if dry_run:
+        return {"ok": True, "dry_run": True, "sent": False,
+                "endpoint": _INNERTUBE_UNSUBSCRIBE,
+                "note": "dry-run: no se ha enviado nada a YouTube", **out}
+    ok, detail = await _innertube_unsubscribe(uc)
+    # the verification must read YouTube, not our own cache
+    _cache.pop("itube:FEsubscriptions", None)
+    _cache.pop("feed:channels", None)
+    verified: bool | None = None
+    if ok:
+        try:
+            verified = all(c.get("ref") != f"ch:{uc}"
+                           for c in await _channel_list())
+        except LookupError:
+            verified = None
+    return {"ok": ok, "dry_run": False, "sent": True, "detail": detail,
+            "verified": verified, **out}
 
 
 # ---- channel card: metadata, dates, real pages ---------------------------------------
@@ -3130,6 +3323,38 @@ async def logout():
                          "yt_channel": ""})
     _cache.clear()
     return {"logged": False}
+
+
+@router.post("/unsubscribe")
+async def unsubscribe(request: Request):
+    """Unsubscribe the active account from one channel (body:
+    ``{"channel": "ch:UC…", "dry_run": bool?}``). This MUTATES the owner's
+    YouTube account, so the contract is deliberately strict: the channel
+    must be in the subscription list (404 otherwise), the answer carries
+    ``verified`` — the list re-read from YouTube after the call, the
+    channel gone — and ``dry_run`` proves the wiring without sending a
+    byte. Errors: 400 no session or bad ref, 404 not subscribed (or the
+    list unreadable), 502 YouTube refused the mutation."""
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001 — no body: nothing to act on
+        body = {}
+    ref = str((body or {}).get("channel") or "")
+    dry = bool((body or {}).get("dry_run"))
+    if not _logged_in():
+        raise HTTPException(400, LOGIN_HINT)
+    try:
+        uc = _channel_id_of(ref)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    try:
+        res = await _unsubscribe_channel(uc, dry)
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from e
+    if not res["ok"] and not res["dry_run"]:
+        raise HTTPException(502, f"YouTube no ha completado la baja: "
+                                 f"{res.get('detail')}")
+    return res
 
 
 @router.get("/status")

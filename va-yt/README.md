@@ -139,6 +139,18 @@ form on the plugin card):
   (`[{"q": 240, "label": "240p"}, …]` — only the heights the relay really
   offers): the core hangs its resolution selector on that list and rides
   the choice back as `?q=` on the master URL.
+* **The ficha knows its channel and its file (0.10.0)**: every resolve (and
+  the video detail) announces `channel_ref` (`ch:UC…`, the same ref the
+  Suscripciones grid mints) and `channel_name` when the extraction knows
+  them — the core paints the uploader's name clickable and opens that
+  channel's card (owner's 18-dic lot). And `file` carries what the file
+  really is for «Detalles del archivo»: `duration`, `resolutions` (the
+  heights actually offered, best first), `video_codec`/`audio_codec`
+  (normalized labels — `H.264`, `AAC` — free from the formats already
+  fetched), `container` (`hls`/`mp4`/…), `size_mb` when the format knows
+  it, and `live: true` for a live. Every key is optional and nothing is
+  invented: what the extraction doesn't know isn't announced, and the core
+  hides what isn't there.
 * **Channel dates (0.8.4)**: every row carries the date YouTube's own words
    say for it — the owner's rule, twice on 17-dic. The words are buckets
    («hace 1 mes» is a 30-day window, «hace 1 año» a whole year: Charisteas
@@ -193,9 +205,11 @@ form on the plugin card):
   progressive formats for some videos, the resolver retries with the
   `android_vr` client. Live is the exception: its HLS master goes up to
   1080p with audio.
-* Personal/domestic use: the optional login is read-only on your own feeds
-  (subscriptions, uploads, watch-later, history, recommended) — no downloads,
-  no DRM, no uploads, nothing is ever written to your account.
+* Personal/domestic use: the optional login reads your own feeds
+  (subscriptions, uploads, watch-later, history, recommended) — no
+  downloads, no DRM, no uploads. The one write is the owner's explicit
+  `POST /unsubscribe` (0.10.0): leaving a channel, only when asked, with
+  the verification above. Nothing else ever touches the account.
 * Age-restricted videos may fail without a logged-in account; with the TV-code
   login they start working — that is YouTube's, not the plugin's.
 
@@ -210,6 +224,7 @@ form on the plugin card):
 | `GET /hls/{vid}/{tok}/master.m3u8` + `/seg` | the live relay (only Google's video hosts; the token is minted by `resolve`). `?q=<height>` on a VOD master lifts the entry point of the ladder: the first variant becomes the lowest one at or above that height — the core's oven maps the master's first variant. The default floor is **360** (the Show-5 trial, December 2026: the little Show digests 360 without blinking; `?q=240` stays the honest retreat) |
 | `GET /vod/{vid}/{tok}/media.{ext}` | the VOD relay: re-proxies the googlevideo file with the Range normalized (open-ended → bounded) and the UA/Referer applied; `?start=N` answers the cut version (TS, copy) for devices that can't jump |
 | `GET /vod/{vid}/{tok}/subs/N.vtt` | one subtitle track as WebVTT, re-proxied (the timedtext origin needs the same headers as the media) |
+| `POST /unsubscribe` | **the one mutation** (owner's 18-dic lot): `{"channel": "ch:UC…", "dry_run": bool?}` unsubscribes the active account from that channel through innertube (the browser's own endpoint, the TV token as auth). Strict contract: the channel must be in the subscription list (404 otherwise), and the answer carries `verified` — the list re-read from YouTube after the call, the channel gone. `dry_run` proves the wiring without sending a byte. Errors: 400 no session/bad ref, 404 not subscribed, 502 YouTube refused |
 
 ## Installing
 

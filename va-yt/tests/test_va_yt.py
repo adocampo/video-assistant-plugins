@@ -2665,3 +2665,256 @@ def test_shipped_manifest_matches_the_shipped_code():
     honest load look stale."""
     manifest = Path(va.__file__).with_name("manifest.json")
     assert va._stale_module(str(manifest), va.__version__) is None
+
+
+# ---- 18-dic lot: clickable channel, file details, real unsubscribe --------------------
+
+WATCH_INFO = {
+    "id": "qdfXYN5kMBY", "title": "Dune: trailer", "duration": 169,
+    "channel": "Warner Bros. Pictures España",
+    "channel_id": "UCp68Fl3Nba3cH4cCrUUC-Rw",
+    "live_status": "not_live",
+    "formats": [{"format_id": "18", "ext": "mp4", "vcodec": "avc1.4d401f",
+                 "acodec": "mp4a.40.2", "height": 360, "tbr": 411,
+                 "filesize": 9_200_000, "url": "https://g/x.mp4"}],
+}
+
+
+async def test_resolve_announces_the_uploader_channel(monkeypatch):
+    """The core paints the channel name clickable in the ficha (owner's
+    18-dic lot): the UC is in the extraction, so every resolve — search,
+    section, suggested, trailer — can open its channel card."""
+    va._api = FakeApi()
+    patch_extract(monkeypatch, lambda url, extra: WATCH_INFO)
+    r = await va.resolve_ref("yt:qdfXYN5kMBY")
+    assert r["channel_ref"] == "ch:UCp68Fl3Nba3cH4cCrUUC-Rw"
+    assert r["channel_name"] == "Warner Bros. Pictures España"
+
+
+async def test_resolve_channel_announce_is_honest_about_the_unknown(monkeypatch):
+    """A video whose extraction doesn't name a UC announces no ref: the
+    core keeps the name plain text rather than a dead link."""
+    va._api = FakeApi()
+    info = {k: v for k, v in WATCH_INFO.items()
+            if k not in ("channel_id", "channel")}
+    info["uploader"] = "Alguien"
+    patch_extract(monkeypatch, lambda url, extra: info)
+    r = await va.resolve_ref("yt:qdfXYN5kMBY")
+    assert "channel_ref" not in r
+    assert r["channel_name"] == "Alguien"
+
+
+async def test_video_detail_announces_channel_ref(monkeypatch):
+    va._api = FakeApi()
+    patch_extract(monkeypatch, lambda url, extra: WATCH_INFO)
+    d = await va._video_detail("yt:qdfXYN5kMBY")
+    assert d["channel_ref"] == "ch:UCp68Fl3Nba3cH4cCrUUC-Rw"
+    assert d["channel_name"] == "Warner Bros. Pictures España"
+
+
+def test_video_item_carries_channel_ref_when_the_row_knows_it():
+    e = dict(FLAT_SEARCH["entries"][0], channel_id="UCp68Fl3Nba3cH4cCrUUC-Rw")
+    assert va._video_item(e)["channel_ref"] == "ch:UCp68Fl3Nba3cH4cCrUUC-Rw"
+    assert "channel_ref" not in va._video_item(FLAT_SEARCH["entries"][0])
+
+
+def test_codec_label_normalizes_without_lying():
+    assert va._codec_label("avc1.4d401f") == "H.264"
+    assert va._codec_label("mp4a.40.2") == "AAC"
+    assert va._codec_label("opus") == "Opus"
+    assert va._codec_label("hvc1.1.6.L153") == "H.265"
+    assert va._codec_label("av01.0.14M.08") == "AV1"
+    assert va._codec_label("none") is None          # a video-only slot
+    assert va._codec_label(None) is None
+    assert va._codec_label("fancy.1.2") == "FANCY"  # unknown: its own name
+
+
+# a master with the RESOLUTION attributes the real ones carry (the shared
+# MASTER_TEXT above predates them: it only feeds the avc1 filter test)
+MASTER_FACTS_TEXT = """#EXTM3U
+#EXT-X-STREAM-INF:BANDWIDTH=500000,RESOLUTION=640x360,CODECS="avc1.4d401e,mp4a.40.2",AUDIO="a"
+https://m/v360.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=2500000,RESOLUTION=1280x720,CODECS="avc1.4d401f,mp4a.40.2",AUDIO="a"
+https://m/v720.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=9000000,RESOLUTION=1920x1080,CODECS="vp09.00.40.08,opus",AUDIO="a"
+https://m/v1080vp9.m3u8
+"""
+
+
+async def test_master_facts_reads_ladder_and_codecs(monkeypatch):
+    """The file card's codecs come from the served (avc1) variants only:
+    the VP9 line the relay filters out must not announce VP9."""
+    class MasterClient:
+        async def get(self, url, headers=None):
+            return FakeUp(200, {}, text=MASTER_FACTS_TEXT)
+    monkeypatch.setattr(va, "_http", lambda: MasterClient())
+    facts = await va._master_facts("https://m/master.m3u8")
+    assert [q["q"] for q in facts["qualities"]] == [360, 720]
+    assert facts["resolutions"] == [360, 720]
+    assert facts["video_codecs"] == ["H.264"]
+    assert facts["audio_codecs"] == ["AAC"]
+
+
+async def test_resolve_file_block_progressive(monkeypatch):
+    """'Detalles del archivo' wants content (owner's 18-dic lot): the
+    progressive answer carries duration, height, codecs, container and
+    size — all free from the extraction."""
+    va._api = FakeApi()
+    patch_extract(monkeypatch, lambda url, extra: WATCH_INFO)
+    r = await va.resolve_ref("yt:qdfXYN5kMBY")
+    assert r["file"] == {"duration": 169, "resolutions": [360],
+                         "video_codec": "H.264", "audio_codec": "AAC",
+                         "container": "mp4", "size_mb": 9.2}
+
+
+async def test_resolve_file_block_hls(monkeypatch):
+    va._api = FakeApi()
+    monkeypatch.setenv("VASS_PUBLIC_URL", "http://srv:8099")
+    patch_extract(monkeypatch, lambda url, extra: dict(HLS_INFO))
+
+    class MasterClient:
+        async def get(self, url, headers=None):
+            return FakeUp(200, {}, text=MASTER_FACTS_TEXT)
+    monkeypatch.setattr(va, "_http", lambda: MasterClient())
+    r = await va.resolve_ref("yt:vidhls")
+    f = r["file"]
+    assert f["duration"] == 600
+    assert f["resolutions"] == [720, 360]      # top-down: the card reads best first
+    assert f["video_codec"] == "H.264" and f["audio_codec"] == "AAC"
+    assert f["container"] == "hls"
+    assert "size_mb" not in f                  # HLS: nobody knows the size
+
+
+async def test_resolve_live_file_block_is_minimal_and_honest(monkeypatch):
+    monkeypatch.setenv("VASS_PUBLIC_URL", "http://va.test:8099")
+    patch_extract(monkeypatch, lambda url, extra: LIVE_INFO)
+    r = await va.resolve_ref("yt:rFZHOHl-L8A")
+    assert r["file"] == {"live": True, "container": "hls"}
+
+
+# ---- unsubscribe ------------------------------------------------------------------------
+
+import base64 as _b64
+
+CHAN_TAB_B = {"tabRenderer": {
+    "endpoint": {"browseEndpoint": {
+        "browseId": "FEsubscriptions",
+        "params": _b64.b64encode(b"UC" + b"y" * 22).decode()}},
+    "title": "Segundo Canal",
+    "thumbnail": {"thumbnails": [{"url": "//yt3/otro.jpg"}]}}}
+
+
+class UnsubClient:
+    """The TV browse (subscription list) plus the unsubscribe POST; the
+    list is mutable so a test can script what YouTube says afterwards."""
+
+    def __init__(self, chans):
+        self.chans = list(chans)
+        self.posts = []
+        self.unsub_status = 200
+        self.unsub_json = {"status": "STATUS_SUCCEEDED"}
+
+    async def post(self, url, json=None, headers=None):
+        self.posts.append((url, json, headers))
+        if url == va._INNERTUBE_UNSUBSCRIBE:
+            self.chans = [c for c in self.chans
+                          if c.get("tabRenderer", {}).get("title")
+                          != "Alán Barroso"]
+            return OAuthResp(status=self.unsub_status, json_data=self.unsub_json)
+        return OAuthResp(json_data={"contents": {"nav": list(self.chans)}})
+
+    async def get(self, url, params=None, headers=None):
+        raise AssertionError(url)
+
+
+def _session():
+    va._api = FakeApi({"yt_tokens": {"access_token": "AT",
+                                     "expires": time.time() + 3600}})
+
+
+async def test_unsubscribe_dry_run_sends_nothing(monkeypatch):
+    """The documented dry-run: everything up to the wire. Proves the wiring
+    (session, list, ref) without mutating the owner's account."""
+    _session()
+    client = UnsubClient([CHAN_TAB, CHAN_TAB_B])
+    monkeypatch.setattr(va, "_http", lambda: client)
+    res = await va.unsubscribe(FakeRequest(
+        {"channel": "ch:UC-szrWWIUhm8Imy9s8fWHng", "dry_run": True}))
+    assert res["ok"] and res["dry_run"] and res["sent"] is False
+    assert res["name"] == "Alán Barroso"
+    assert all(url != va._INNERTUBE_UNSUBSCRIBE for url, _, _ in client.posts)
+
+
+async def test_unsubscribe_real_is_verified_against_the_fresh_list(monkeypatch):
+    """The verification the owner asked for: after the POST the list is
+    re-read from YouTube (cache purged) and the channel must be gone."""
+    _session()
+    client = UnsubClient([CHAN_TAB, CHAN_TAB_B])
+    monkeypatch.setattr(va, "_http", lambda: client)
+    res = await va.unsubscribe(FakeRequest(
+        {"channel": "ch:UC-szrWWIUhm8Imy9s8fWHng"}))
+    assert res["ok"] and res["sent"] and res["verified"] is True
+    unsubs = [p for p in client.posts if p[0] == va._INNERTUBE_UNSUBSCRIBE]
+    assert len(unsubs) == 1                    # exactly one mutation
+    _, body, headers = unsubs[0]
+    assert body["channelIds"] == ["UC-szrWWIUhm8Imy9s8fWHng"]
+    assert body["params"] == "CgIIAhgA"
+    assert headers["Authorization"] == "Bearer AT"
+    # the cache is re-banked with the fresh list: the purge worked and the
+    # re-read is what YouTube now says — the unsubscribed channel is gone
+    assert "Alán Barroso" not in str(va._cache["itube:FEsubscriptions"][1])
+
+
+async def test_unsubscribe_verified_false_when_the_channel_stays(monkeypatch):
+    """YouTube says SUCCEEDED but the channel is still in the list: the
+    answer must not claim a success the list contradicts."""
+    _session()
+    client = UnsubClient([CHAN_TAB, CHAN_TAB_B])
+
+    async def no_op_post(url, json=None, headers=None):
+        client.posts.append((url, json, headers))
+        if url == va._INNERTUBE_UNSUBSCRIBE:
+            return OAuthResp(json_data={"status": "STATUS_SUCCEEDED"})
+        return OAuthResp(json_data={"contents": {"nav": list(client.chans)}})
+    client.post = no_op_post
+    monkeypatch.setattr(va, "_http", lambda: client)
+    res = await va.unsubscribe(FakeRequest(
+        {"channel": "ch:UC-szrWWIUhm8Imy9s8fWHng"}))
+    assert res["ok"] and res["verified"] is False
+
+
+async def test_unsubscribe_unknown_channel_is_404_before_any_post(monkeypatch):
+    _session()
+    client = UnsubClient([CHAN_TAB_B])
+    monkeypatch.setattr(va, "_http", lambda: client)
+    with pytest.raises(HTTPException) as ei:
+        await va.unsubscribe(FakeRequest({"channel": "ch:UC" + "z" * 22}))
+    assert ei.value.status_code == 404
+    assert all(url != va._INNERTUBE_UNSUBSCRIBE for url, _, _ in client.posts)
+
+
+async def test_unsubscribe_refusal_is_502(monkeypatch):
+    """innertube hides refusals in an error object with HTTP 200: the
+    endpoint must surface them, not report success."""
+    _session()
+    client = UnsubClient([CHAN_TAB, CHAN_TAB_B])
+    client.unsub_json = {"error": {"code": 401, "message": "Login Required"}}
+    monkeypatch.setattr(va, "_http", lambda: client)
+    with pytest.raises(HTTPException) as ei:
+        await va.unsubscribe(FakeRequest({"channel": "ch:UC-szrWWIUhm8Imy9s8fWHng"}))
+    assert ei.value.status_code == 502
+    assert "Login Required" in ei.value.detail
+
+
+async def test_unsubscribe_input_guards(monkeypatch):
+    """No session → 400 with the login hint; a ref that is not a channel →
+    400 saying so. Nothing reaches YouTube either way."""
+    va._api = FakeApi()
+    with pytest.raises(HTTPException) as ei:
+        await va.unsubscribe(FakeRequest({"channel": "ch:UC" + "z" * 22}))
+    assert ei.value.status_code == 400
+    _session()
+    for bad in ("yt:qdfXYN5kMBY", "", "pl:VL123", "ch:notachannelid"):
+        with pytest.raises(HTTPException) as ei:
+            await va.unsubscribe(FakeRequest({"channel": bad}))
+        assert ei.value.status_code == 400
