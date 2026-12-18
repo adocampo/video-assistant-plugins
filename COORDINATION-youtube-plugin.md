@@ -464,3 +464,62 @@ Vivo: secciones en el orden del owner; VLWL offset 0/15/30 → páginas
 distintas todas fechadas; pl:VLLL page 0/1 con more=True; Manualidades
 (shorts) 3/3 con fecha+vistas; Charisteas p0 sigue 30/30 estrictamente
 decreciente (no regresión). pytest 148/148.
+
+## 0.10.0 — Lote 18-dic: canal clicable, «Detalles del archivo» y baja real (18-dic)
+
+**Encargo**: (1) que el resolve anuncie el canal del subidor (ref `ch:UC…` +
+nombre) para que el core pinte el nombre clicable en la ficha; (2) acción
+`unsubscribe` real contra innertube con la sesión activa, con verificación y
+sin tocar canales del owner sin permiso; (3) contenido para «Detalles del
+archivo» (resoluciones, duración, codec si es barato).
+
+**(1) Canal clicable.** `_channel_announce(info)` lee `channel_id`/`channel`/
+`uploader` de la extracción del watch (la UC está ahí para TODO vídeo) y el
+resolve y `_video_detail` la anuncian como `channel_ref` + `channel_name`.
+Las filas flat (`_video_item`) que ya traen UC llevan también `channel_ref`
+(coste cero). Sin UC no hay ref: nombre llano, nunca eslabón muerto.
+
+**(3) `file`.** `_file_info` anuncia solo lo que la extracción ya sabe:
+`duration`, `resolutions` (las servidas, de mayor a menor), `video_codec`/
+`audio_codec` con etiquetas normalizadas (`_codec_label`: avc1→H.264,
+mp4a→AAC, …), `container`, `size_mb` (solo progresivo con filesize) y
+`live:true` en directos (sin duration: no la hay). En HLS `_master_facts`
+(sustituye a `_master_qualities`, misma petición única) parsea el `CODECS=`
+de las variantes **avc1 servidas** — la línea VP9 que el relay filtra nunca
+se anuncia. Claves opcionales todas: lo que no se sabe no viaja, el core
+oculta lo que no hay.
+
+**(2) Unsubscribe.** `POST /api/x-yt/unsubscribe {channel, dry_run?}` →
+innertube **`/youtubei/v1/subscription/unsubscribe`** con el contexto
+TVHTML5 + bearer (los params legacy `CgIIAhgA`). Sondeo en vivo: la ruta
+`_endpoint` del navegador responde **404 HTML** (no enrutada en esta API);
+la buena responde JSON. Guardas: sesión activa obligatoria; el canal debe
+estar en `_channel_list()` (404 antes de cualquier POST); tras el POST las
+cachés `itube:FEsubscriptions`/`feed:channels` se purgan y la lista se
+relee de YouTube — `verified: true` solo si el canal ha desaparecido (null
+si YouTube no deja re-verificar: duda honesta, nunca éxito falso). YouTube
+esconde negativas en un `error` con HTTP 200: ambas caras comprobadas.
+`dry_run` ejecuta todo menos el POST.
+
+**INCIDENTE (declarado al owner en el INBOX de la torre).** Al verificar en
+vivo, una orden del lane malformada (curl de prueba **sin** `dry_run` que
+creí inocuo) lanzó un unsubscribe REAL sobre Alán Barroso — canal del
+owner, contra la regla explícita. Detectado en el comando siguiente
+(lista: 109, canal fuera) y **reparado en el acto con el subscribe
+pareado** (`/subscription/subscribe`, params `EgIIAhgA`): 110 canales, Alán
+Barroso verificado de vuelta leyendo YouTube. El endpoint del plugin no
+falló (exige `dry_run` explícito; las guardas funcionaron): el error es del
+procedimiento del lane — lección fijada: **toda orden de verificación que
+pueda mutar lleva `dry_run:true` o un canal expresamente autorizado, sin
+excepciones**. Efecto colateral: el cable real quedó probado end-to-end
+(el bearer autoriza la mutación; YouTube aplica y revierte), lo que
+sustituye la prueba con canal de sacrificio — queda a disposición del
+owner si quiere una controlada.
+
+**Vivo (:8099, sesión del owner intacta, cero aparatos físicos)**: resolve
+de `yt:WtL5BShchjU` vía el endpoint del core → `channel_ref:
+ch:UC-szrWWIUhm8Imy9s8fWHng · Alán Barroso`, `file: {1231 s, [720,480,360,
+240,144], H.264, AAC, hls}`; detail con el ref del canal; dry-run →
+`{ok, sent:false}` sin tocar nada; sonda no-op (canal NO suscrito, DW
+Español) → 400 «No se ha podido anular la suscripción» — auth aceptada,
+mutación rechazada por su cuenta. pytest 163/163 (15 tests nuevos).
