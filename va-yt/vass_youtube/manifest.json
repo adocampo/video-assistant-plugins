@@ -1,8 +1,8 @@
 {
   "domain": "vass-youtube",
   "name": "YouTube",
-  "description": "YouTube without a Google API key: video search, the live streams of the channels you add (24/7 radios, events), and — with an optional Google login by TV code — your recommended home feed, subscriptions, watch-later, history, liked and half-watched videos as sections, with row actions (quitar de Ver más tarde, unlike) and an optional watched-sync. Personal/domestic use — no downloads. If YouTube tightens extraction, the answer is updating yt-dlp.",
-  "version": "0.12.0",
+  "description": "YouTube without a Google API key: video search, the live streams of the channels you add (24/7 radios, events), and — with an optional Google login by TV code — your recommended home feed, subscriptions, watch-later, history, liked and continue-watching videos as sections, with row actions (quitar de Ver más tarde, unlike) and an optional watched-sync. Personal/domestic use — no downloads. If YouTube tightens extraction, the answer is updating yt-dlp.",
+  "version": "0.13.0",
   "icon": "icon.png",
   "provides": [
     "search"
@@ -32,6 +32,13 @@
       "label": "Marcar como vistos en YouTube (on / off)",
       "required": false,
       "help": "'on' (default): videos played through Video Assistant are marked watched on your YouTube account. 'off' keeps plays out of the account."
+    },
+    {
+      "key": "discover_continue",
+      "type": "text",
+      "label": "Aparecer en el «Continuar viendo» de Discover (on / off)",
+      "required": false,
+      "help": "'off' (default): your half-watched list stays in the plugin's own tabs. 'on': the 'Continuar viendo' section declares itself to the core so those videos also ride Discover's continue-watching row (needs a logged-in session)."
     },
     {
       "key": "channels",

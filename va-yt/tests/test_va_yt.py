@@ -2154,15 +2154,16 @@ def test_manifest_opts_out_of_navegar():
 async def test_hub_sections_list_the_apartados():
     """The owner's 18-dic order, tab by tab: Sugeridos first and landing
     (main: true — the core opens what declares main), then Suscripciones,
-    Ver más tarde, Historial, Vídeos que me gustan and A media. Podcasts
-    and Tus vídeos are gone without a trace."""
+    Ver más tarde, Historial, Vídeos que me gustan and Continuar viendo
+    (YouTube's own name for the half-watched rows — the 18-dic rename).
+    Podcasts and Tus vídeos are gone without a trace."""
     secs = await va.YoutubeProvider().sections()
     assert [s["id"] for s in secs] == [
         "sugeridos", "suscripciones", "ver-mas-tarde", "historial",
-        "me-gustan", "a-media"]
+        "me-gustan", "continuar-viendo"]
     assert [s["title"] for s in secs] == [
         "Sugeridos", "Suscripciones", "Ver más tarde", "Historial",
-        "Vídeos que me gustan", "A media"]
+        "Vídeos que me gustan", "Continuar viendo"]
     assert [s["id"] for s in secs if s.get("main")] == ["sugeridos"]
 
 
@@ -2177,7 +2178,7 @@ async def test_hub_sections_declare_their_row_actions():
     assert secs["me-gustan"]["mutations"] == [
         {"action": "unlike", "label": "Quitar «me gusta»",
          "icon": "mdi-thumb-down-outline"}]
-    for sid in ("sugeridos", "suscripciones", "historial", "a-media"):
+    for sid in ("sugeridos", "suscripciones", "historial", "continuar-viendo"):
         assert "mutations" not in secs[sid]
     # every declared (section, action) is one the route accepts
     for sid, ms in va._SECTION_MUTATIONS.items():
@@ -3191,14 +3192,18 @@ async def test_unsubscribe_input_guards(monkeypatch):
 
 # ---- the 0.12 hub: A media, Sugeridos on the TV home, mutations, watched-sync --------
 
-def _hist_tile(vid, pct=None, set_vid=None):
-    """One TV history/watch-later tile: optional resume mark (the «A media»
-    signal) and optional playlist setVideoId (what edit_playlist removes
-    by), both in the shapes the live TV payloads carry (probed 18-dic)."""
+def _hist_tile(vid, pct=None, set_vid=None, dur=None):
+    """One TV history/watch-later tile: optional resume mark (the
+    «Continuar viendo» signal), optional duration overlay and optional
+    playlist setVideoId (what edit_playlist removes by), all in the shapes
+    the live TV payloads carry (probed 18-dic)."""
     overlays = []
     if pct is not None:
         overlays.append({"thumbnailOverlayResumePlaybackRenderer":
                          {"percentDurationWatched": pct}})
+    if dur is not None:
+        overlays.append({"thumbnailOverlayTimeStatusRenderer":
+                         {"text": {"simpleText": dur}}})
     ep = {"watchEndpoint": {"videoId": vid}}
     if set_vid:
         ep["watchEndpoint"]["playlistSetVideoId"] = set_vid
@@ -3223,33 +3228,99 @@ def test_tile_set_video_ids_finds_the_row_ids():
     assert va._tile_set_video_ids(payload) == {"aaa111aaa111": "SV-A"}
 
 
-async def test_a_media_is_the_half_watched_history(monkeypatch):
-    """A media = the history rows YouTube itself marks as resumable: no
-    mark (untouched) and 100 % (finished) stay out; the walk keeps going
-    while the feed has pages."""
+async def test_continuar_viendo_is_the_half_watched_history(monkeypatch):
+    """Continuar viendo = the history rows YouTube itself marks as
+    resumable: no mark (untouched) and 100 % (finished) stay out; the walk
+    keeps going while the feed has pages, and every row that carries the
+    mark announces it (progress_pct verbatim from the tile)."""
     _session()
 
     async def fake_page(bid, page):
         assert bid == "FEhistory"
         if page == 0:
-            return {"items": [{"ref": "yt:aaa111aaa111", "title": "a"},
-                              {"ref": "yt:bbb222bbb222", "title": "b"},
-                              {"ref": "yt:ccc333ccc333", "title": "c"}],
-                    "token": "t1",
-                    "progress": {"yt:aaa111aaa111": 10,
-                                 "yt:ccc333ccc333": 100},
-                    "promo": None}
-        return {"items": [{"ref": "yt:ddd444ddd444", "title": "d"}],
+            return {"items": [
+                {"ref": "yt:aaa111aaa111", "title": "a", "progress_pct": 10},
+                {"ref": "yt:bbb222bbb222", "title": "b"},
+                {"ref": "yt:ccc333ccc333", "title": "c", "progress_pct": 100}],
+                "token": "t1",
+                "progress": {"yt:aaa111aaa111": 10,
+                             "yt:ccc333ccc333": 100},
+                "promo": None}
+        return {"items": [{"ref": "yt:ddd444ddd444", "title": "d",
+                           "progress_pct": 5}],
                 "token": None, "progress": {"yt:ddd444ddd444": 5},
                 "promo": None}
     monkeypatch.setattr(va, "_tv_feed_page", fake_page)
     items = await va.YoutubeContinueProvider().browse(None, 20)
     assert [it["ref"] for it in items] == ["yt:aaa111aaa111",
                                            "yt:ddd444ddd444"]
+    assert [it["progress_pct"] for it in items] == [10, 5]
     # the hub apartado rides the same feed
-    hub_items = await va.YoutubeProvider().section("a-media", 20)
+    hub_items = await va.YoutubeProvider().section("continuar-viendo", 20)
     assert [it["ref"] for it in hub_items] == ["yt:aaa111aaa111",
                                                "yt:ddd444ddd444"]
+
+
+def test_announce_progress_marks_only_what_youtube_says():
+    """progress_pct is the tile's own percentDurationWatched, verbatim;
+    resume_seconds rides only when the tile also states the duration
+    (pct × duration is where YouTube itself resumes — a restatement, not
+    an invention). A row without the mark gets nothing: nothing is invented."""
+    items = [{"ref": "yt:a", "duration_ms": 600_000},   # 10 min, marked
+             {"ref": "yt:b"},                           # marked, no duration
+             {"ref": "yt:c", "duration_ms": 120_000}]   # unmarked
+    va._announce_progress(items, {"yt:a": 25, "yt:b": 40})
+    assert items[0]["progress_pct"] == 25
+    assert items[0]["resume_seconds"] == 150            # 25 % of 600 s
+    assert items[1]["progress_pct"] == 40
+    assert "resume_seconds" not in items[1]             # duration unknown
+    assert "progress_pct" not in items[2]               # no mark, no field
+    assert "resume_seconds" not in items[2]
+
+
+async def test_tv_feed_page_announces_progress_on_rows(monkeypatch):
+    """The annotation is not the resume section's private trick: every TV
+    feed page puts YouTube's own marks on its rows as they are built, so
+    Historial rows carry the bar too where the tile carries it."""
+    _session()
+    payload = {"tiles": [_hist_tile("aaa111aaa111", 30, dur="10:00"),
+                         _hist_tile("bbb222bbb222")]}
+
+    class C:
+        async def post(self, url, json=None, headers=None):
+            return OAuthResp(json_data=payload)
+    monkeypatch.setattr(va, "_http", lambda: C())
+    pg = await va._tv_feed_page("FEhistory", 0)
+    by_ref = {it["ref"]: it for it in pg["items"]}
+    assert by_ref["yt:aaa111aaa111"]["progress_pct"] == 30
+    assert by_ref["yt:aaa111aaa111"]["resume_seconds"] == 180  # 30 % of 600
+    assert "progress_pct" not in by_ref["yt:bbb222bbb222"]
+
+
+async def test_discover_flag_off_by_default_on_with_session(monkeypatch):
+    """The Discover opt-in (owner's 18-dic): OFF by default — the flag
+    simply doesn't exist; ON with a live session, the Continuar viendo
+    section declares discover: true; ON without a session, no flag (the
+    rows wouldn't exist to mount)."""
+    va._api = FakeApi()                       # no config, no session
+    secs = {s["id"]: s for s in await va.YoutubeProvider().sections()}
+    assert "discover" not in secs["continuar-viendo"]
+
+    va._api = FakeApi({"discover_continue": "on"})    # ON, still no session
+    secs = {s["id"]: s for s in await va.YoutubeProvider().sections()}
+    assert "discover" not in secs["continuar-viendo"]
+
+    _session()                                        # session, config off
+    va._api = FakeApi({"yt_tokens": {"access_token": "AT",
+                                     "expires": time.time() + 3600}})
+    secs = {s["id"]: s for s in await va.YoutubeProvider().sections()}
+    assert "discover" not in secs["continuar-viendo"]
+
+    va._api.cfg["discover_continue"] = "on"           # ON + session: flag
+    secs = {s["id"]: s for s in await va.YoutubeProvider().sections()}
+    assert secs["continuar-viendo"]["discover"] is True
+    # and only that section asks for Discover
+    assert sum(1 for s in secs.values() if s.get("discover")) == 1
 
 
 async def test_sugeridos_rides_the_tv_home_and_skips_ads(monkeypatch):
@@ -3477,29 +3548,70 @@ def test_sync_watched_defaults_on_and_off():
     assert va._sync_watched_on() is True
 
 
-async def test_mark_watched_rides_the_next_endpoint(monkeypatch):
-    """The browser's own mark-watched call (probed live: /next +
-    isVideoWatched answers 200 with the TV bearer), fire-and-forget; a
-    replay inside the window does not re-mark."""
+async def test_mark_watched_mints_a_tv_session_and_pings(monkeypatch):
+    """The TV app's own bookkeeping (proven live 18-dic: a history tile
+    moved 10 %→100 %): /player with the downgraded TV client mints the
+    account-bound session (ei/vm/of), then playback (must come first) and
+    watchtime final=1 record the view. A replay inside the window is quiet."""
     _session()
-    posts = []
+    calls = []
 
     class C:
         async def post(self, url, json=None, headers=None):
-            posts.append((url, json, headers))
-            return OAuthResp(json_data={})
+            calls.append(("post", url, json, headers))
+            return OAuthResp(json_data={
+                "playbackTracking": {
+                    "videostatsPlaybackUrl": {"baseUrl":
+                        "https://s.youtube.com/api/stats/playback"
+                        "?ei=EI&vm=VM&of=OF"},
+                    "videostatsWatchtimeUrl": {"baseUrl":
+                        "https://s.youtube.com/api/stats/watchtime"
+                        "?ei=EI&vm=VM&of=OF"}},
+                "videoDetails": {"lengthSeconds": "600"},
+                "responseContext": {"visitorData": "VD"}})
+
+        async def get(self, url, params=None, headers=None):
+            calls.append(("get", url, params, headers))
+            return OAuthResp(status=204)
     monkeypatch.setattr(va, "_http", lambda: C())
     va._sync_mark_watched("aaa111aaa111")
     await asyncio.sleep(0.05)
-    assert len(posts) == 1
-    url, body, headers = posts[0]
-    assert url == va._INNERTUBE_NEXT
-    assert body["isVideoWatched"] is True
-    assert body["watchEndpoint"] == {"videoId": "aaa111aaa111"}
-    assert headers["Authorization"] == "Bearer AT"
+    assert [c[0:2] for c in calls] == [
+        ("post", va._INNERTUBE_PLAYER),
+        ("get", "https://www.youtube.com/api/stats/playback"),
+        ("get", "https://www.youtube.com/api/stats/watchtime")]
+    body = calls[0][2]
+    assert body["videoId"] == "aaa111aaa111" and body["cpn"]
+    pb_params, wt_params = calls[1][2], calls[2][2]
+    # the session the server minted rides every ping, same cpn throughout
+    for p in (pb_params, wt_params):
+        assert p["ei"] == "EI" and p["vm"] == "VM" and p["of"] == "OF"
+        assert p["cpn"] == body["cpn"]
+        assert p["docid"] == "aaa111aaa111"
+    assert wt_params["final"] == "1" and wt_params["len"] == "600.000"
+    assert calls[1][3]["Authorization"] == "Bearer AT"
     va._sync_mark_watched("aaa111aaa111")      # replay: quiet
     await asyncio.sleep(0.05)
-    assert len(posts) == 1
+    assert len(calls) == 3
+
+
+async def test_mark_watched_without_tracking_session_pings_nothing(monkeypatch):
+    """A /player answer with no ei/vm/of: the stats server would silently
+    swallow the ping, so nothing is pinged. The play never notices."""
+    _session()
+    gets = []
+
+    class C:
+        async def post(self, url, json=None, headers=None):
+            return OAuthResp(json_data={"playbackTracking": {}})
+
+        async def get(self, url, params=None, headers=None):
+            gets.append(url)
+            return OAuthResp(status=204)
+    monkeypatch.setattr(va, "_http", lambda: C())
+    va._sync_mark_watched("aaa111aaa111")
+    await asyncio.sleep(0.05)
+    assert gets == []
 
 
 async def test_mark_watched_off_sends_nothing(monkeypatch):

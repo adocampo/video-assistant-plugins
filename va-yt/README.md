@@ -14,7 +14,7 @@ which is the package's only extraction dependency.
 | `youtube_wlater` | **Ver más tarde**: the whole playlist, paged through YouTube's own continuation tokens (login required) |
 | `youtube_history` | **Historial**: what the account has been watching, paged. The TV feed's rows say channel and views but no date, so they honestly carry none (login required) |
 | `youtube_liked` | **Vídeos que me gustan**: the liked feed, paged (login required) |
-| `youtube_continue` | **A media**: the videos left half-watched — the history rows YouTube itself marks with a resume progress (login required) |
+| `youtube_continue` | **Continuar viendo**: the videos left half-watched — the history rows YouTube itself marks with a resume progress; each row announces `progress_pct` (YouTube's own number) and `resume_seconds` when the tile states the duration (login required) |
 | `youtube_playlists` | the account's playlists as entities (ref `pl:<browseId>`); each opens its card, whose videos page through the playlist's own continuation (login required; a source, not a hub tab) |
 
 The ref `yt:<video_id>` is the plugin's stable interface with the rest of the
@@ -28,11 +28,24 @@ The `youtube` provider declares the core's hub contract (`sections()` +
 `section(id, limit, offset=0)`), so the Plugins tab shows a YouTube card
 whose tabs are, in order: **Sugeridos** (the landing page — it declares
 `main: true`), **Suscripciones**, **Ver más tarde**, **Historial**, **Vídeos
-que me gustan** and **A media**. Each rides the same account feed as its
+que me gustan** and **Continuar viendo**. Each rides the same account feed as its
 provider twin — one cache, one session — and without a login each shows the
 same honest `yt:login` row. An apartado that can't be read answers with the
 reason (the core turns it into a clear 404) — never a grid padded with loose
 videos.
+
+Rows that carry YouTube's own resume mark announce **`progress_pct`** (the
+tile's `percentDurationWatched`, verbatim) and, when the tile also states
+the duration, **`resume_seconds`** (pct × duration — where YouTube itself
+would resume). A row without the mark announces nothing: the core paints no
+bar and plays from zero. The core paints the bar and resumes through the
+`start=` the relay already honors (contract in the core's INBOX, 18-dic).
+
+With the **`discover_continue`** checkbox ON (default **off**) and a live
+session, the Continuar viendo section declares `"discover": true` in
+`sections()` — the signal for the core to mount those rows in Discover's
+continue-watching row. Off (the default) the flag doesn't exist and
+Discover never sees the plugin.
 
 Two sections declare **per-row actions** (the core's mutation contract): Ver
 más tarde offers *Quitar de Ver más tarde* and Vídeos que me gustan offers
@@ -95,14 +108,15 @@ and cookies intact, no re-login.
 
 ## Configuration
 
-All three keys are optional (`PUT /api/plugins/vass-youtube/config`, or the
+All keys are optional (`PUT /api/plugins/vass-youtube/config`, or the
 form on the plugin card):
 
 | Key | What it does |
 |---|---|
 | `search_language` | locale hint sent to YouTube (`hl` in the `PREF` cookie + `Accept-Language`), e.g. `es`. Empty = YouTube default. Best effort: it nudges the results, it doesn't translate them. |
 | `safe_search` | `on` applies YouTube's restricted mode to searches. yt-dlp's default search *forces* censorship off, so the plugin requests the results page itself (`sp=EgIQAQ==`) with the `PREF=f2=8000000` cookie — verified to actually drop results. |
-| `sync_watched` | `on` (**default**): every video played through VA is marked watched on the YouTube account (the browser's own `/next` + `isVideoWatched` call, fire-and-forget — a sync failure never touches the play). `off` keeps plays private from the account. |
+| `sync_watched` | `on` (**default**): every video played through VA is marked watched on the YouTube account (the TV app's own bookkeeping: a downgraded-TV-client `/player` mints the account session, then the playback + watchtime pings with `final=1` record it — fire-and-forget, a sync failure never touches the play). `off` keeps plays private from the account. |
+| `discover_continue` | `off` (**default**): the half-watched list stays inside the plugin's tabs. `on`: the Continuar viendo section declares `discover: true` so the core can mount those rows in Discover's continue-watching row (needs a logged-in session; without it the flag doesn't appear). |
 | `channels` | comma-separated channel URLs or `@handles` for the live provider, e.g. `@LofiGirl, https://www.youtube.com/@NHK`. |
 
 ## How it works (December 2026)
@@ -210,7 +224,31 @@ form on the plugin card):
    - *Watched sync* (`sync_watched`, default on): a successful resolve
      fires `/next` + `isVideoWatched` in the background — idempotent,
      deduped per video per 6 h, and silent by design: its failure never
-     reaches the play or the answer.
+     reaches the play or the answer. (Honest correction, same 18-dic:
+     the re-check proved this wire dead — the TV bearer's `/next` answers
+     200 but never marks. Replaced in 0.13.0, see below.)
+* **Continuar viendo (0.13.0, owner's 18-dic refinement)**: the apartado
+   «A media» — our words — becomes **Continuar viendo**, YouTube's own
+   name for the surface it mirrors (id `continuar-viendo`). Every row the
+   TV tile marks now announces its progress: `progress_pct` is the tile's
+   `percentDurationWatched` verbatim and `resume_seconds` (pct × duration,
+   where the tile states the duration) is exactly where YouTube resumes —
+   a row without the mark announces nothing. The same marks now ride every
+   TV feed page as it's built, so Historial rows carry them where the tile
+   carries them. The **`discover_continue`** checkbox (default off) lets
+   the owner opt the section into the core's Discover continue-watching
+   row via `"discover": true` on the section declaration — off, the flag
+   doesn't exist. And the watched-sync got the verification it was
+   missing: it **failed and got fixed**. The 0.12.0 `/next` ping answers
+   200 but never marks (the TV bearer's `/next` is a read in practice).
+   The wire is now the TV app's own bookkeeping: `/player` with the
+   *downgraded* TV client (TVHTML5 5.x + old Cobalt UA — the only TV
+   client that hands out `playbackTracking` without a BotGuard poToken)
+   mints the account session (`ei`/`vm`/`of`), then a playback ping (a
+   lone watchtime ping is silently ignored) and a watchtime ping with
+   `final=1` record the view. Proven live 18-dic through the plugin's
+   own `_mark_watched`: history tiles moved 10 %→100 % and 93 %→100 %,
+   and the marked video leaves the continue-watching feed.
 * **Seek**: the relay stitches from any Range offset, so a player that
   seeks natively (ExoPlayer, ffmpeg, the browser) just re-opens with
   `Range: bytes=N-` and lands where it asked. A dumb device without a seek

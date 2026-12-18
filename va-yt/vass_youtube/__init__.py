@@ -70,20 +70,23 @@ session powers the personal sections: ``youtube_subs`` (the subscribed
 channels), ``youtube_sugeridos`` (the account's own home feed),
 ``youtube_wlater`` (watch-later), ``youtube_history`` (history),
 ``youtube_liked`` (liked videos) and ``youtube_continue`` (half-watched
-videos — «A media»). Without a session every section answers with one
+videos — «Continuar viendo», YouTube's own resume marks). Without a
+session every section answers with one
 honest row pointing at the login button. Endpoints:
 ``POST /api/x-yt/login/start``, ``GET /api/x-yt/login/status``,
 ``POST /api/x-yt/login/finish``, ``POST /api/x-yt/logout`` — plus the core's
 generic ``POST <router>/login`` / ``GET <router>/status`` convention.
 
-Row actions and watched-sync (0.12.0): the hub's sections declare per-row
-mutations (quitar de Ver más tarde, quitar «me gusta») that ride ONE route,
-``POST /api/x-yt/section/mutate``, with the unsubscribe's discipline — the
-browser's own innertube action, verification by re-reading YouTube, and a
-``dry_run`` that never sends a byte. And anything played through VA marks
-itself watched on YouTube (setting ``sync_watched``, default on): the
-browser's own ``/next`` + ``isVideoWatched`` call, fire-and-forget — a sync
-failure never touches the play.
+Row actions and watched-sync (0.12.0, wire fixed in 0.13.0): the hub's
+sections declare per-row mutations (quitar de Ver más tarde, quitar «me
+gusta») that ride ONE route, ``POST /api/x-yt/section/mutate``, with the
+unsubscribe's discipline — the browser's own innertube action,
+verification by re-reading YouTube, and a ``dry_run`` that never sends a
+byte. And anything played through VA marks itself watched on YouTube
+(setting ``sync_watched``, default on) through the TV app's own playback
+bookkeeping — a downgraded-TV-client ``/player`` mints the account
+session, then the playback + watchtime pings with ``final=1`` record it;
+fire-and-forget, a sync failure never touches the play.
 
 Language and tracks (0.8.0): every extraction asks YouTube in the house
 language (the ``lang`` extractor arg — yt-dlp forces hl=en otherwise, which
@@ -124,12 +127,12 @@ import tempfile
 import time
 import uuid
 import xml.etree.ElementTree as ET
-from urllib.parse import quote, unquote, urljoin, urlparse
+from urllib.parse import parse_qs, quote, unquote, urljoin, urlparse
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 
-__version__ = "0.12.0"
+__version__ = "0.13.0"
 
 log = logging.getLogger("va.yt")
 
@@ -1338,9 +1341,15 @@ def _guard_one_stream(vid: str) -> None:
 
 # ---- mark as watched (the owner's 18-dic lot: what VA plays, YouTube knows) ---------
 # The setting rides the plugin config (manifest: sync_watched, default on).
-# The wire is the browser's own mark-watched call — POST /next with
-# isVideoWatched + watchEndpoint (probed live 2026-12-18 with the TV
-# bearer: 200 JSON). It is idempotent (re-marking a watched video is a
+# The wire is the TV app's own playback bookkeeping, proven live 2026-12-18
+# (a 10 % history tile moved to 100 %): /player with the DOWNGRADED TV client
+# (TVHTML5 5.x + old Cobalt UA — the only TV client that answers with
+# playbackTracking without a living-room BotGuard poToken; the 7.x one goes
+# UNPLAYABLE and keeps it home) mints the account-bound session (ei/vm/of),
+# then a playback ping (a lone watchtime ping is silently ignored) and a
+# watchtime ping with final=1 record the view. The stats server answers 204
+# whether the ping was credited or dropped, so the history itself is the
+# only honest proof. It is idempotent (re-marking a watched video is a
 # no-op) and it is fire-and-forget: a sync failure must never break a play,
 # so every path here is silent by design — the play answer never waits for
 # it and never carries its failure.
@@ -1348,6 +1357,17 @@ def _guard_one_stream(vid: str) -> None:
 _WATCHED_TTL = 6 * 3600.0    # one mark per video per window (replays repeat)
 _recent_watched: dict[str, float] = {}
 _watched_tasks: set = set()   # keep task refs alive (GC drops pending tasks)
+
+# TVHTML5 5.x "downgraded" (shape from SmartTubeIOS's watch-history client):
+# needs no poToken and its /player answer carries playbackTracking.
+_TV_DOWNGRADED = {"clientName": "TVHTML5", "clientVersion": "5.20260901"}
+_TV_DOWNGRADED_UA = ("Mozilla/5.0 (DirectFB; Linux x86_64) Cobalt/4.13031-qa"
+                     " (unlike Gecko) Starboard/1")
+_TV_COBALT_UA = ("Mozilla/5.0 (ChromiumStylePlatform) Cobalt/25.lts.30.1034943"
+                 "-gold (unlike Gecko), Unknown_TV_Unknown_0/Unknown "
+                 "(Unknown, Unknown)")
+_CPN_ALPHABET = ("abcdefghijklmnopqrstuvwxyz"
+                 "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
 
 
 def _sync_watched_on() -> bool:
@@ -1361,18 +1381,59 @@ async def _mark_watched(vid: str) -> None:
     at = await _access_token()
     if not at:
         return
-    client = dict(_TV_CLIENT)
+    nonce = "".join(secrets.choice(_CPN_ALPHABET) for _ in range(16))
+    client = dict(_TV_DOWNGRADED, clientScreen="WATCH",
+                  userAgent=_TV_DOWNGRADED_UA)
     if hl := _yt_lang():
         client["hl"] = hl
-    r = await _http().post(
-        _INNERTUBE_NEXT,
-        json={"context": {"client": client}, "isVideoWatched": True,
-              "watchEndpoint": {"videoId": vid}},
-        headers={"Authorization": f"Bearer {at}",
-                 "X-Youtube-Client-Name": "7",
-                 "X-Youtube-Client-Version": _TV_CLIENT["clientVersion"],
-                 "Content-Type": "application/json", "User-Agent": UA})
-    log.debug("va-yt: mark-watched yt:%s → HTTP %d", vid, r.status_code)
+    body = {"context": {"client": client}, "videoId": vid,
+            "racyCheckOk": True, "contentCheckOk": True, "cpn": nonce,
+            "playbackContext": {"contentPlaybackContext": {
+                "html5Preference": "HTML5_PREF_WANTS",
+                "signatureTimestamp": int(time.strftime("%Y%m%d"))}}}
+    hdr = {"Authorization": f"Bearer {at}",
+           "X-Youtube-Client-Name": "7",
+           "X-Youtube-Client-Version": _TV_DOWNGRADED["clientVersion"],
+           "Content-Type": "application/json",
+           "User-Agent": _TV_DOWNGRADED_UA,
+           "Referer": "https://www.youtube.com/tv"}
+    r = await _http().post(_INNERTUBE_PLAYER, json=body, headers=hdr)
+    data = r.json() if r.status_code == 200 else {}
+    pt = data.get("playbackTracking") or {}
+    vd = (data.get("responseContext") or {}).get("visitorData") or ""
+    if not pt and vd:
+        # the visitor session the first answer handed out is what binds the
+        # tracking to the account: ask once more carrying it
+        client["visitorData"] = vd
+        hdr["X-Goog-Visitor-Id"] = vd
+        r = await _http().post(_INNERTUBE_PLAYER, json=body, headers=hdr)
+        data = r.json() if r.status_code == 200 else {}
+        pt = data.get("playbackTracking") or {}
+    q = parse_qs(urlparse(((pt.get("videostatsWatchtimeUrl") or {})
+                           .get("baseUrl") or "")).query)
+    trio = {k: (q.get(k) or [""])[0] for k in ("ei", "vm", "of")}
+    if not all(trio.values()):
+        # no session in the answer: the stats server would swallow the ping
+        log.debug("va-yt: mark-watched yt:%s → player answer carries no "
+                  "session, mark skipped", vid)
+        return
+    raw = (data.get("videoDetails") or {}).get("lengthSeconds") or ""
+    dur = float(raw) if str(raw).isdigit() else 1.5   # yt-dlp's honest dummy
+    end = f"{max(dur - 1.0, 0.0):.3f}"
+    ping = {"ns": "yt", "ver": "2", "docid": vid, "cpn": nonce,
+            "len": f"{dur:.3f}", **trio}
+    phdr = {"Authorization": f"Bearer {at}", "User-Agent": _TV_COBALT_UA,
+            "Referer": "https://www.youtube.com/tv",
+            "X-Goog-Visitor-Id": vd}
+    # playback first: a lone watchtime ping is silently ignored
+    await _http().get("https://www.youtube.com/api/stats/playback",
+                      params={**ping, "cmt": end, "final": "1"},
+                      headers=phdr)
+    r = await _http().get("https://www.youtube.com/api/stats/watchtime",
+                          params={**ping, "st": end, "et": end,
+                                  "cmt": end, "final": "1"},
+                          headers=phdr)
+    log.debug("va-yt: mark-watched yt:%s → stats %d", vid, r.status_code)
 
 
 def _watched_done(task) -> None:
@@ -1597,10 +1658,12 @@ async def _feed_items(url: str) -> list[dict]:
 # their own browser cookies.
 
 _INNERTUBE_BROWSE = "https://www.youtube.com/youtubei/v1/browse"
-# The watch-page endpoint: reads the like button, and — probed live
-# 2026-12-18 with the TV bearer (200 JSON) — takes the browser's own
-# mark-watched call (isVideoWatched + watchEndpoint).
+# The watch-page endpoint: reads the like button (and the unlike
+# verification). The mark-watched it pretends to take (isVideoWatched)
+# is a read in practice with the TV bearer — the real wire is below
+# _mark_watched: /player + the stats pings.
 _INNERTUBE_NEXT = "https://www.youtube.com/youtubei/v1/next"
+_INNERTUBE_PLAYER = "https://www.youtube.com/youtubei/v1/player"
 # The unlike action the TV client itself uses (probed 18-dic: 200 JSON with
 # a {target:{videoId}} body; a fake id is an idempotent no-op).
 _INNERTUBE_REMOVELIKE = "https://www.youtube.com/youtubei/v1/like/removelike"
@@ -1700,8 +1763,8 @@ def _innertube_tiles(payload) -> list[dict]:
 def _tile_progress(payload) -> dict:
     """ref → percentDurationWatched for every tile carrying the TV client's
     resume overlay (probed live 18-dic: FEhistory tiles say e.g. 10 — the
-    video is half-watched). This is the «A media» signal: YouTube itself
-    marks which rows it would resume."""
+    video is half-watched). This is the «Continuar viendo» signal: YouTube
+    itself marks which rows it would resume — and how far in they are."""
     out: dict = {}
 
     def walk(o):
@@ -1726,6 +1789,24 @@ def _tile_progress(payload) -> dict:
 
     walk(payload)
     return out
+
+
+def _announce_progress(items: list[dict], prog: dict) -> None:
+    """Put YouTube's own resume mark on the rows that carry it (in place).
+    ``progress_pct`` is the tile's percentDurationWatched verbatim — the
+    number YouTube itself would paint on its resume bar, never our math.
+    ``resume_seconds`` rides along only when the tile also states the
+    duration: pct × duration is exactly where YouTube resumes, so it is a
+    restatement, not an invention. A row without the mark gets nothing:
+    no progress known, no mark — the core paints no bar and plays from 0."""
+    for it in items:
+        pct = prog.get(it["ref"])
+        if pct is None:
+            continue
+        it["progress_pct"] = pct
+        dur_ms = it.get("duration_ms")
+        if dur_ms:
+            it["resume_seconds"] = round(pct / 100.0 * dur_ms / 1000.0)
 
 
 def _tile_set_video_ids(payload) -> dict:
@@ -1848,8 +1929,11 @@ async def _tv_feed_page(bid: str, page: int) -> dict:
         _walk_key(payload, "nextContinuationData", conts)
         token = next((str(c["continuation"]) for c in conts
                       if isinstance(c, dict) and c.get("continuation")), None)
-        return {"items": _innertube_tiles(payload), "token": token,
-                "progress": _tile_progress(payload),
+        items = _innertube_tiles(payload)
+        prog = _tile_progress(payload)
+        _announce_progress(items, prog)
+        return {"items": items, "token": token,
+                "progress": prog,
                 "setvids": _tile_set_video_ids(payload),
                 "promo": _tv_promo_text(payload) if page == 0 else None}
 
@@ -1943,14 +2027,14 @@ async def _tv_feed_walk(bid: str, need: int) -> list[dict]:
         return list(st["items"])
 
 
-# «A media» is the history filtered by YouTube's own resume marks: the TV
-# history tiles carry percentDurationWatched on the half-watched rows
-# (probed live 18-dic), so the section is the honest continue-watching list
-# — no browseId for one exists on the TV client (every candidate answered
-# 400 the same day). The walk shares the history's per-page cache: reading
-# the marks costs nothing extra when Historial is open. The ceiling is a
-# scan window, not a feed limit: the resume marks live near the top of the
-# history anyway.
+# «Continuar viendo» is the history filtered by YouTube's own resume marks:
+# the TV history tiles carry percentDurationWatched on the half-watched
+# rows (probed live 18-dic), so the section is the honest continue-watching
+# list — no browseId for one exists on the TV client (every candidate
+# answered 400 the same day). The walk shares the history's per-page cache:
+# reading the marks costs nothing extra when Historial is open. The ceiling
+# is a scan window, not a feed limit: the resume marks live near the top of
+# the history anyway.
 
 _RESUME_PAGES = 20    # history pages scanned for resume marks (~500 rows)
 
@@ -3078,8 +3162,8 @@ class YoutubeWatchLaterProvider(_TvPagedProvider):
 class YoutubeHistoryProvider(_TvPagedProvider):
     """What the account has been watching — YouTube's own «Historial»,
     everything, dated nothing because the TV feed dates nothing (it says
-    so honestly). The half-watched rows ride their own apartado, «A
-    media», filtered by YouTube's own resume marks (see
+    so honestly). The half-watched rows ride their own apartado,
+    «Continuar viendo», filtered by YouTube's own resume marks (see
     YoutubeContinueProvider).
 
     Deep: the owner's history is in the thousands and the 8-page ceiling
@@ -3131,13 +3215,15 @@ class YoutubeSuggestedProvider(_TvPagedProvider):
 
 
 class YoutubeContinueProvider(_TvPagedProvider):
-    """A media — what the account left half-watched. YouTube's TV client
-    marks the resumable rows of the history with a progress overlay
+    """Continuar viendo — what the account left half-watched. YouTube's TV
+    client marks the resumable rows of the history with a progress overlay
     (percentDurationWatched), and this section is exactly those rows: the
-    honest «continuar viendo» (no continue-watching browseId exists on the
-    TV client — every candidate answered 400, probed 18-dic)."""
+    honest «continuar viendo» under YouTube's own name (no continue-watching
+    browseId exists on the TV client — every candidate answered 400, probed
+    18-dic). Every row announces its progress (progress_pct, and
+    resume_seconds when the tile states the duration)."""
     id = "youtube_continue"
-    title = "YouTube · A media"
+    title = "YouTube · Continuar viendo"
     browse_id = "FEhistory"
 
     async def _pages(self, need: int) -> list[dict]:
@@ -3159,16 +3245,17 @@ _FEED_PROVIDERS = {p.id: p for p in (
 # the owner's 18-dic order, and every name is YouTube's own word for the
 # surface it mirrors. Sugeridos is the landing page (main: true — the core's
 # tab contract: order is list position, nobody reorders) and the TV home
-# feed; A media is back as its own apartado, this time with YouTube's own
-# signal (the resume marks on the history tiles) instead of our invention.
-# Podcasts and Tus vídeos are gone without a trace (owner's 18-dic lot).
+# feed; the half-watched rows ride their own apartado under YouTube's own
+# name, «Continuar viendo» — with YouTube's own signal (the resume marks on
+# the history tiles) instead of our invention. Podcasts and Tus vídeos are
+# gone without a trace (owner's 18-dic lot).
 _HUB_SECTIONS = [
     ("sugeridos", "Sugeridos", "youtube_sugeridos"),
     ("suscripciones", "Suscripciones", "youtube_subs"),
     ("ver-mas-tarde", "Ver más tarde", "youtube_wlater"),
     ("historial", "Historial", "youtube_history"),
     ("me-gustan", "Vídeos que me gustan", "youtube_liked"),
-    ("a-media", "A media", "youtube_continue"),
+    ("continuar-viendo", "Continuar viendo", "youtube_continue"),
 ]
 
 # The hub's landing tab (the core opens the section that declares main).
@@ -3185,6 +3272,21 @@ _SECTION_MUTATIONS = {
     "me-gustan": [{"action": "unlike", "label": "Quitar «me gusta»",
                    "icon": "mdi-thumb-down-outline"}],
 }
+
+# The Discover opt-in (owner's 18-dic refinement): the plugin's Continuar
+# viendo rows can ride the core's Discover on-the-go row, but only if the
+# owner asks — the checkbox is OFF by default and a play through VA never
+# volunteers the account's half-watched list to the home screen. When ON
+# (and a session is actually logged in, so the rows exist), the section
+# declares `discover: true` in sections() and the core mounts them there
+# (contract sent to the core's INBOX 18-dic).
+
+
+def _discover_on() -> bool:
+    """Default OFF: the owner's half-watched list stays out of Discover
+    until the checkbox says otherwise."""
+    v = str(_cfg().get("discover_continue") or "").strip().lower()
+    return v in ("on", "1", "true", "yes", "si", "sí")
 
 
 # ---- providers ---------------------------------------------------------------------------
@@ -3214,11 +3316,15 @@ class YoutubeProvider:
 
     async def sections(self) -> list[dict]:
         """The hub apartados this provider fills (contract: sections() ->
-        [{id, title, main?, mutations?}]). The core shows the card only
-        because section() is here too — a listed apartado nobody can fill
-        is no apartado. The list position is the tab order (the core never
-        reorders) and `main` marks the landing tab; `mutations` declares
-        the per-row actions this plugin's /section/mutate route honors."""
+        [{id, title, main?, mutations?, discover?}]). The core shows the
+        card only because section() is here too — a listed apartado nobody
+        can fill is no apartado. The list position is the tab order (the
+        core never reorders) and `main` marks the landing tab; `mutations`
+        declares the per-row actions this plugin's /section/mutate route
+        honors. `discover: true` on Continuar viendo (checkbox
+        `discover_continue` ON and a live session) asks the core to mount
+        those rows in its Discover continue-watching row — without the
+        checkbox, or without a session, the flag simply doesn't exist."""
         out = []
         for sid, title, _ in _HUB_SECTIONS:
             d: dict = {"id": sid, "title": title}
@@ -3226,6 +3332,9 @@ class YoutubeProvider:
                 d["main"] = True
             if ms := _SECTION_MUTATIONS.get(sid):
                 d["mutations"] = [dict(m) for m in ms]
+            if (sid == "continuar-viendo" and _discover_on()
+                    and _logged_in()):
+                d["discover"] = True
             out.append(d)
         return out
 
