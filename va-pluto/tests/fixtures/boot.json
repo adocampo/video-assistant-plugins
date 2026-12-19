@@ -1,0 +1,11 @@
+{
+ "sessionToken": "eyJhbGciOiAiSFMyNTYiLCAia2lkIjogInRlc3QifQ.eyJzdWIiOiAicHJpOnYxOnBsdXRvOmRldmljZXM6RVM6dGVzdCIsICJjb3VudHJ5IjogIkVTIiwgImV4cCI6IDE3OTc3NjQ3NDd9.sig",
+ "session": {
+  "sessionID": "test-session",
+  "countryCode": "ES"
+ },
+ "servers": {
+  "stitcher": "https://cfd-v4-service-channel-stitcher-use1-1.prd.pluto.tv"
+ },
+ "stitcherParams": "advertisingId=&appName=web&appVersion=12.55.0&app_name=web&clientDeviceType=0&clientID=aec5cec8-b333-4b38-b294-5cff90280b3f&clientModelNumber=web&country=ES&deviceDNT=false&deviceId=aec5cec8-b333-4b38-b294-5cff90280b3f&deviceLat=40.4100&deviceLon=-3.6700&deviceMake=Chrome&deviceModel=web&deviceType=web&deviceVersion=131.0.0.0&marketingRegion=ES&serverSideAds=false&sessionID=f74ba554-fb98-11f1-b5fb-6a1600a7e74b&sid=f74ba554-fb98-11f1-b5fb-6a1600a7e74b&userId="
+}

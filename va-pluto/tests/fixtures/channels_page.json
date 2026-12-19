@@ -1,0 +1,210 @@
+{
+ "channels": {
+  "__typename": "ChannelResponseMany",
+  "start": 0,
+  "total": 3,
+  "success": true,
+  "channels": [
+   {
+    "id": 14184,
+    "originId": 32691,
+    "slug": "ncis-es",
+    "href": "/es/watch/live-tv/32691/",
+    "channelName": "NCIS",
+    "description": "NCIS (Servicio de Investigación Criminal Naval) es mucho más que un drama de acción. La serie combina humor y suspenso mientras muestra las tensiones y dinámicas de un equipo obligado a trabajar en conjunto en casos de alto riesgo.",
+    "resolvedfilePathLogo": "https://wwwimage-us.plutostatic.tv/thumbnails/photos/w400-q80/ptv/channels/67b4aff37d8025b161069365/solidLogoPNG.png?format=webp&trim=true",
+    "resolvedfilepathDefaultBackground": "https://wwwimage-us.plutostatic.tv/thumbnails/photos/w1200-q90/ptv/channels/67b4aff37d8025b161069365/featuredImage_1794322988936.jpg?format=webp",
+    "videoContentId": "67b4aff37d8025b161069365",
+    "streamType": "stitcher",
+    "channelCategorySlugs": [
+     "policiacas-es"
+    ],
+    "displayOrder": 1,
+    "currentListing": [
+     {
+      "id": 42503679,
+      "title": "NCIS",
+      "description": "Cuando llega al NCIS una carta sellada con un beso, Tony da por hecho que es para él y la abre, liberando un polvo misterioso que se esparce por toda la sala.",
+      "resolvedfilePathThumb": "https://wwwimage-us.plutostatic.tv/thumbnails/photos/w400-q80/ptv/episodes/6ac67ec9ed186c2c85089d49/screenshot16_9_1791393482718.jpg?format=webp",
+      "startTimestamp": 1797674643000,
+      "endTimestamp": 1797677647000,
+      "videoContentId": "67b4aff37d8025b161069365",
+      "movieId": null,
+      "showId": "970008239",
+      "episodeTitle": "Muac",
+      "seasonNumber": 2,
+      "episodeNumber": 22,
+      "durationMins": 50,
+      "isListingLive": true
+     }
+    ],
+    "upcomingListing": [
+     {
+      "id": 42503683,
+      "title": "NCIS",
+      "startTimestamp": 1797677647000,
+      "endTimestamp": 1797680599000
+     },
+     {
+      "id": 42503716,
+      "title": "NCIS",
+      "startTimestamp": 1797680599000,
+      "endTimestamp": 1797683602000
+     },
+     {
+      "id": 42503685,
+      "title": "NCIS",
+      "startTimestamp": 1797683602000,
+      "endTimestamp": 1797686607000
+     },
+     {
+      "id": 42503773,
+      "title": "NCIS",
+      "startTimestamp": 1797686607000,
+      "endTimestamp": 1797689614000
+     },
+     {
+      "id": 42503689,
+      "title": "NCIS",
+      "startTimestamp": 1797689614000,
+      "endTimestamp": 1797692584000
+     }
+    ]
+   },
+   {
+    "id": 12436,
+    "originId": 30370,
+    "slug": "archivos-forenses-es",
+    "href": "/es/watch/live-tv/30370/",
+    "channelName": "Archivos Forenses",
+    "description": "El crimen perfecto no existe. Descubre por qué en Archivos forenses, el programa en el que expertos criminólogos muestran cómo reúnen las pruebas necesarias para resolver los casos reales más espeluznantes.",
+    "resolvedfilePathLogo": "https://wwwimage-us.plutostatic.tv/thumbnails/photos/w400-q80/ptv/channels/5f984f4a09e92d0007d74647/solidLogoPNG_1763542909507.png?format=webp&trim=true",
+    "resolvedfilepathDefaultBackground": "https://wwwimage-us.plutostatic.tv/thumbnails/photos/w1200-q90/ptv/channels/5f984f4a09e92d0007d74647/featuredImage_1763542907955.jpg?format=webp",
+    "videoContentId": "5f984f4a09e92d0007d74647",
+    "streamType": "stitcher",
+    "channelCategorySlugs": [
+     "crimen-misterio-es",
+     "featured"
+    ],
+    "displayOrder": 3,
+    "currentListing": [
+     {
+      "id": 42464475,
+      "title": "Archivos Forenses",
+      "description": "Tres homicidios en dos continentes parecían ejecuciones profesionales. Los investigadores de ambos lados del Atlántico necesitaban averiguar si estaban relacionados.",
+      "resolvedfilePathThumb": "https://wwwimage-us.plutostatic.tv/thumbnails/photos/w400-q80/ptv/episodes/61ae3a2a37f2a80013d6c51b/screenshot16_9.jpg?format=webp",
+      "startTimestamp": 1797676622000,
+      "endTimestamp": 1797678422000,
+      "videoContentId": "5f984f4a09e92d0007d74647",
+      "movieId": null,
+      "showId": "2950371",
+      "episodeTitle": "Viktorioso",
+      "seasonNumber": 10,
+      "episodeNumber": 39,
+      "durationMins": 30,
+      "isListingLive": true
+     }
+    ],
+    "upcomingListing": [
+     {
+      "id": 42464583,
+      "title": "Archivos Forenses",
+      "startTimestamp": 1797678422000,
+      "endTimestamp": 1797680222000
+     },
+     {
+      "id": 42464674,
+      "title": "Archivos Forenses",
+      "startTimestamp": 1797680222000,
+      "endTimestamp": 1797682022000
+     },
+     {
+      "id": 42464416,
+      "title": "Archivos Forenses",
+      "startTimestamp": 1797682022000,
+      "endTimestamp": 1797683522000
+     },
+     {
+      "id": 42464367,
+      "title": "Archivos Forenses",
+      "startTimestamp": 1797683522000,
+      "endTimestamp": 1797685022000
+     },
+     {
+      "id": 42464446,
+      "title": "Archivos Forenses",
+      "startTimestamp": 1797685022000,
+      "endTimestamp": 1797686522000
+     }
+    ]
+   },
+   {
+    "id": 11460,
+    "originId": 29394,
+    "slug": "south-park-es",
+    "href": "/es/watch/live-tv/29394/",
+    "channelName": "South Park",
+    "description": "South Park, la icónica serie animada que marcó un antes y un después en la TV, llega a Pluto TV. Para que te rías a carcajadas con Kyle, Stan, Kenny y Cartman. Disfruta de los legendarios episodios que marcaron una era, gratis en el canal South Park.",
+    "resolvedfilePathLogo": "https://wwwimage-us.plutostatic.tv/thumbnails/photos/w400-q80/ptv/channels/628751bb7154a40007168843/solidLogoPNG_1748431640297.png?format=webp&trim=true",
+    "resolvedfilepathDefaultBackground": "https://wwwimage-us.plutostatic.tv/thumbnails/photos/w1200-q90/ptv/channels/628751bb7154a40007168843/featuredImage_1755153575393.jpg?format=webp",
+    "videoContentId": "628751bb7154a40007168843",
+    "streamType": "stitcher",
+    "channelCategorySlugs": [
+     "comedia-es",
+     "featured"
+    ],
+    "displayOrder": 4,
+    "currentListing": [
+     {
+      "id": 42510787,
+      "title": "South Park",
+      "description": "Un grave escándalo de dopaje sacude la fe que tiene todo el mundo en un icono muy querido. Todos los que apoyaron una vez al héroe caído están cortando sus simbólicas pulseras amarillas.",
+      "resolvedfilePathThumb": "https://wwwimage-us.plutostatic.tv/thumbnails/photos/w400-q80/ptv/episodes/633aea9d0eb13d0013a17378/screenshot16_9.jpg?format=webp",
+      "startTimestamp": 1797676891000,
+      "endTimestamp": 1797678391000,
+      "videoContentId": "628751bb7154a40007168843",
+      "movieId": null,
+      "showId": "3010223",
+      "episodeTitle": "Una scausa para aplaudir",
+      "seasonNumber": 16,
+      "episodeNumber": 1613,
+      "durationMins": 25,
+      "isListingLive": true
+     }
+    ],
+    "upcomingListing": [
+     {
+      "id": 42510903,
+      "title": "South Park",
+      "startTimestamp": 1797678391000,
+      "endTimestamp": 1797679891000
+     },
+     {
+      "id": 42510843,
+      "title": "South Park",
+      "startTimestamp": 1797679891000,
+      "endTimestamp": 1797681391000
+     },
+     {
+      "id": 42510915,
+      "title": "South Park",
+      "startTimestamp": 1797681391000,
+      "endTimestamp": 1797682891000
+     },
+     {
+      "id": 42510880,
+      "title": "South Park",
+      "startTimestamp": 1797682891000,
+      "endTimestamp": 1797684391000
+     },
+     {
+      "id": 42510868,
+      "title": "South Park",
+      "startTimestamp": 1797684391000,
+      "endTimestamp": 1797685891000
+     }
+    ]
+   }
+  ]
+ }
+}

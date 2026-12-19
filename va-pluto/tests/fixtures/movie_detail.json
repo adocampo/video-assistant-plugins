@@ -1,0 +1,53 @@
+{
+ "data": {
+  "movieDetail": {
+   "movie": {
+    "id": "6995bc0c4c119e5b3fd70840",
+    "contentId": "6995bc0c4c119e5b3fd70840",
+    "title": "Amenazados",
+    "description": "Tres dispositivos nucleares son instalados por un terrorista en diferentes puntos de los Estados Unidos. Un agente de operaciones secretas hará todo lo posible para combatir la amenaza y descubrir dónde están escondidas las bombas antes de que sea demasiado tarde. Pero ante la fuerte resistencia del detenido y la gran presión por conseguir la información, el interrogador llegará hasta donde sea necesario, aunque para ello deba saltarse algunas reglas.",
+    "shortDescription": "Thriller psicológico que gira en torno al interrogatorio, por parte de un agente del FBI, a un sospechoso de terrorismo para que confiese la ubicación de tres bombas nucleares preparadas para detonar en los Estados Unidos.",
+    "longDescription": "Tres dispositivos nucleares son instalados por un terrorista en diferentes puntos de los Estados Unidos. Un agente de operaciones secretas hará todo lo posible para combatir la amenaza y descubrir dónde están escondidas las bombas antes de que sea demasiado tarde. Pero ante la fuerte resistencia del detenido y la gran presión por conseguir la información, el interrogador llegará hasta donde sea necesario, aunque para ello deba saltarse algunas reglas.",
+    "genre": "Thriller",
+    "category": "PlutoTV/Amenazados",
+    "premiereDate": "2009-10-19T17:00:00-07:00",
+    "pubDate": "2026-05-11T01:53:36-07:00",
+    "directors": [
+     "Gregor Jordan"
+    ],
+    "regionalRatings": [
+     {
+      "rating": "+16"
+     }
+    ],
+    "movieAssets": {
+     "filepath_movie_poster": "files/pplcrn/ptvm/episodes/6995bc0c4c119e5b3fd70840/poster_1772635167843.jpg"
+    }
+   },
+   "hero": {
+    "title": "Amenazados",
+    "description": "Thriller psicológico que gira en torno al interrogatorio, por parte de un agente del FBI, a un sospechoso de terrorismo para que confiese la ubicación de tres bombas nucleares preparadas para detonar en los Estados Unidos.",
+    "srcSetLandscape": "https://wwwimage-us.plutostatic.tv/thumbnails/photos/w1024-q80/pplcrn/ptvm/series/6995bc0b4c119e5b3fd70821/featuredImage_1771420684239.jpg?format=webp 1024w, https://wwwimage-us.plutostatic.tv/thumbnails/photos/w1440-q80/pplcrn/ptvm/series/6995bc0b4c119e5b3fd70821/featuredImage_1771420684239.jpg?format=webp 1440w, https://wwwimage-us.plutostatic.tv/thumbnails/photos/w1920-q80/pplcrn/ptvm/series/6995bc0b4c119e5b3fd70821/featuredImage_1771420684239.jpg?format=webp 1920w, https://wwwimage-us.plutostatic.tv/thumbnails/photos/w2880-q80/pplcrn/ptvm/series/6995bc0b4c119e5b3fd70821/featuredImage_1771420684239.jpg?format=webp 2880w, https://wwwimage-us.plutostatic.tv/thumbnails/photos/w3200-q80/pplcrn/ptvm/series/6995bc0b4c119e5b3fd70821/featuredImage_1771420684239.jpg?format=webp 3200w",
+    "standardImgForAllScreens": "https://wwwimage-us.plutostatic.tv/thumbnails/photos/w1920-q80/pplcrn/ptvm/series/6995bc0b4c119e5b3fd70821/featuredImage_1771420684239.jpg?format=webp",
+    "cast": [
+     "Carrie-Anne Moss",
+     "Michael Sheen. Samuel L. Jackson. Stephen Root",
+     "Michael Sheen",
+     "Stephen Root",
+     "Samuel L. Jackson",
+     "Lora Kojovic",
+     "Martin Donovan",
+     "Gil Bellows",
+     "Vincent Laresca",
+     "Brandon Routh",
+     "Joshua Harto"
+    ],
+    "airDate": null,
+    "duration": 5592,
+    "regionalRating": {
+     "rating": "+16"
+    }
+   }
+  }
+ }
+}

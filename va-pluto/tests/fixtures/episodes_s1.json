@@ -1,0 +1,47 @@
+{
+ "data": {
+  "fullEpisodes": {
+   "episodes": [
+    {
+     "title": "Cartman consigue una sonda anal",
+     "label": "Cartman consigue una sonda anal",
+     "seriesTitle": "South Park",
+     "seasonNum": "1",
+     "episodeNum": "101",
+     "airDateISO": "1997-01-01T00:00:00-08:00",
+     "thumb": "https://thumbnails.cbsig.net/_x/w300-q80/ptv/episodes/60f7cd71cd9d6f0013a5b09c/screenshot16_9.jpg",
+     "description": "Cartman sueña que ha sido abducido por un alien. Los demás están convencidos de que el sueño era real y de que Cartman ha sido víctima de la sonda anal de un alien.",
+     "shortDescription": "Cartman sueña que ha sido abducido por un alien. Los demás están convencidos de que el sueño era real y de que Cartman ha sido víctima de la sonda anal de un alien.",
+     "duration": 1305,
+     "contentId": "60f7cd71cd9d6f0013a5b09c"
+    },
+    {
+     "title": "Aumento de peso 4000",
+     "label": "Aumento de peso 4000",
+     "seriesTitle": "South Park",
+     "seasonNum": "1",
+     "episodeNum": "102",
+     "airDateISO": "1997-01-01T00:00:00-08:00",
+     "thumb": "https://thumbnails.cbsig.net/_x/w300-q80/ptv/episodes/60f7cd73cd9d6f0013a5b0e0/screenshot16_9.jpg",
+     "description": "Cartman gana un concurso de redacciones en el colegio haciendo trampas. Mientras, el señor Garrison planea matar a Kathy Lee Gifford, la encargada de presentar el concurso.",
+     "shortDescription": "Cartman gana un concurso de redacciones en el colegio haciendo trampas. Mientras, el señor Garrison planea matar a Kathy Lee Gifford, la encargada de presentar el concurso.",
+     "duration": 1305,
+     "contentId": "60f7cd73cd9d6f0013a5b0e0"
+    },
+    {
+     "title": "Volcán",
+     "label": "Volcán",
+     "seriesTitle": "South Park",
+     "seasonNum": "1",
+     "episodeNum": "103",
+     "airDateISO": "1997-01-01T00:00:00-08:00",
+     "thumb": "https://thumbnails.cbsig.net/_x/w300-q80/ptv/episodes/60f7cd72cd9d6f0013a5b0b9/screenshot4_3.jpg",
+     "description": "Los chicos van de cacería con el tío loco de Stan, Jimbo. Sin embargo, no son conscientes de que la montaña donde están cazando es un volcán en erupción.",
+     "shortDescription": "Los chicos van de cacería con el tío loco de Stan, Jimbo. Sin embargo, no son conscientes de que la montaña donde están cazando es un volcán en erupción.",
+     "duration": 1305,
+     "contentId": "60f7cd72cd9d6f0013a5b0b9"
+    }
+   ]
+  }
+ }
+}

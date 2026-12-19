@@ -1,0 +1,40 @@
+{
+ "data": {
+  "showHome": {
+   "show": {
+    "id": "3010223",
+    "slug": "south-park-es",
+    "title": "South Park",
+    "description": "¡Únete a Stan, Kyle, Eric y Kenny en South Park si quieres una buena dosis de mal vocabulario y humor negro y surrealista!",
+    "shortDescription": "¡Únete a Stan, Kyle, Eric y Kenny en South Park si quieres una buena dosis de mal vocabulario y humor negro y surrealista!",
+    "longDescription": "¡Únete a Stan, Kyle, Eric y Kenny en South Park si quieres una buena dosis de mal vocabulario y humor negro y surrealista!",
+    "genre": "Comedia",
+    "category": null,
+    "numSeasons": 2,
+    "premiereDate": "",
+    "regionalRatings": [
+     {
+      "rating": "+16"
+     }
+    ],
+    "seasons": [
+     {
+      "seasonNum": "1",
+      "totalCount": 12
+     },
+     {
+      "seasonNum": "2",
+      "totalCount": 16
+     }
+    ]
+   },
+   "hero": {
+    "title": "South Park",
+    "description": "¡Únete a Stan, Kyle, Eric y Kenny en South Park si quieres una buena dosis de mal vocabulario y humor negro y surrealista!",
+    "standardImgForAllScreens": "https://wwwimage-us.plutostatic.tv/thumbnails/photos/w1920-q80/pplcrn/ptvm/series/60f7cd29cd9d6f0013a55912/featuredImage_1788555601201.jpg?format=webp",
+    "cast": [],
+    "airDate": 852105600000
+   }
+  }
+ }
+}

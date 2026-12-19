@@ -1,0 +1,62 @@
+{
+ "data": {
+  "channelCategories": {
+   "start": 0,
+   "total": 4,
+   "rows": 19,
+   "channelCategories": [
+    {
+     "id": 0,
+     "slug": "all",
+     "href": "/watch/live-tv/category/all/",
+     "title": "Todo",
+     "description": "",
+     "displayOrder": -1,
+     "cbsPackages": []
+    },
+    {
+     "id": 337,
+     "slug": "featured",
+     "href": "/watch/live-tv/category/featured/",
+     "title": "Destacado",
+     "description": "",
+     "displayOrder": -1,
+     "cbsPackages": [
+      "FREE_PACKAGE",
+      "NEW_FREE_PACKAGE",
+      "NEW_FREE_REGISTERED_PACKAGE",
+      "CBS_ALL_ACCESS_LOW_COST_PACKAGE"
+     ]
+    },
+    {
+     "id": 305,
+     "slug": "nuevo-en-pluto-tv-es",
+     "href": "/watch/live-tv/category/nuevo-en-pluto-tv-es/",
+     "title": "Nuevo en Pluto TV",
+     "description": "",
+     "displayOrder": 10,
+     "cbsPackages": [
+      "FREE_PACKAGE",
+      "NEW_FREE_PACKAGE",
+      "NEW_FREE_REGISTERED_PACKAGE",
+      "CBS_ALL_ACCESS_LOW_COST_PACKAGE"
+     ]
+    },
+    {
+     "id": 465,
+     "slug": "p-dcasts-es",
+     "href": "/watch/live-tv/category/p-dcasts-es/",
+     "title": "Pódcasts",
+     "description": "",
+     "displayOrder": 20,
+     "cbsPackages": [
+      "FREE_PACKAGE",
+      "NEW_FREE_PACKAGE",
+      "CBS_ALL_ACCESS_LOW_COST_PACKAGE",
+      "NEW_FREE_REGISTERED_PACKAGE"
+     ]
+    }
+   ]
+  }
+ }
+}
