@@ -77,18 +77,22 @@ honest row pointing at the login button. Endpoints:
 ``POST /api/x-yt/login/finish``, ``POST /api/x-yt/logout`` — plus the core's
 generic ``POST <router>/login`` / ``GET <router>/status`` convention.
 
-Row actions and watched-sync (0.12.0, wire fixed in 0.13.0, grown in
-0.14.0): the hub's sections declare per-row mutations — quitar de Ver más
-tarde, quitar «me gusta», quitar del historial (the tile's own
+Row actions and watched-sync (0.12.0, wires fixed in 0.13.0 and 0.14.1,
+grown in 0.14.0): the hub's sections declare per-row mutations — quitar de
+Ver más tarde, quitar «me gusta», quitar del historial (the tile's own
 feedbackEndpoint → /feedback), quitar de «Continuar viendo» (the TV
 watchtime bookkeeping finishing the video: the section is the 0<pct<100
 tiles) and the two ADDs — Me gusta and Añadir a Ver más tarde (also
 announced by the video card as ``actions``, section ``detalle``) — that
 ride ONE route, ``POST /api/x-yt/section/mutate``, with the unsubscribe's
 discipline — the browser's own innertube action, verification by re-reading
-YouTube through no cache (one invalidate-and-retry before admitting a miss),
-and a ``dry_run`` that never sends a byte. And anything played through VA
-marks itself watched on YouTube (setting ``sync_watched``, default on)
+the SECTION'S OWN LIST (VLLL/Ver más tarde/history) through no cache, with
+retries before admitting a miss, and a ``dry_run`` that never sends a
+byte. Every wire is live-proven end-to-end (19-dic round-trips on the
+owner's account, state restored): the ADD field is ``addedVideoId`` (with
+``videoId`` YouTube says SUCCEEDED and adds nothing). And anything played
+through VA marks itself watched on YouTube (setting ``sync_watched``,
+default on)
 through the TV app's own playback bookkeeping — a downgraded-TV-client
 ``/player`` mints the account session, then the playback + watchtime pings
 with ``final=1`` record it; fire-and-forget, a sync failure never touches
@@ -148,7 +152,7 @@ from urllib.parse import parse_qs, quote, unquote, urljoin, urlparse
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 
-__version__ = "0.14.0"
+__version__ = "0.14.1"
 
 log = logging.getLogger("va.yt")
 
@@ -1728,10 +1732,12 @@ _INNERTUBE_LIKE = "https://www.youtube.com/youtubei/v1/like/like"
 _INNERTUBE_FEEDBACK = "https://www.youtube.com/youtubei/v1/feedback"
 # The playlist editor (probed 18-dic: the route answers JSON on this API —
 # a fake setVideoId is a 400 on its merits, not a 404 dead path). Removing
-# from watch-later is ACTION_REMOVE_VIDEO with the row's own setVideoId;
-# adding is ACTION_ADD_VIDEO with the plain videoId (19-dic: the TV history
-# tiles' own menu carries exactly that playlistEditEndpoint — WL /
-# ACTION_ADD_VIDEO is YouTube's own «Añadir a Ver más tarde»).
+# from watch-later is ACTION_REMOVE_VIDEO with the row's own setVideoId
+# (live round-trip 19-dic: STATUS_SUCCEEDED and the row gone from VLWL);
+# adding is ACTION_ADD_VIDEO with **addedVideoId** — the exact payload the
+# TV history tiles' own menu carries (19-dic: with ``videoId`` the endpoint
+# answers STATUS_SUCCEEDED and adds nothing — a silent no-op; with
+# ``addedVideoId`` the video enters WL, live-proven round-trip).
 _INNERTUBE_EDIT_PLAYLIST = ("https://www.youtube.com/youtubei/v1/"
                             "browse/edit_playlist")
 _TV_CLIENT = {"clientName": "TVHTML5", "clientVersion": "7.20250110.00.00"}
@@ -2347,7 +2353,10 @@ async def _unsubscribe_channel(uc: str, dry_run: bool = False) -> dict:
 
 _WL_SCAN_PAGES = 40   # watch-later pages scanned for a row (≈1000 videos)
 _HIST_SCAN_PAGES = 40  # history pages scanned for a row (same budget)
-VERIFY_RETRY_PAUSE = 1.5  # Google's own lag between a write and its reads
+VERIFY_RETRY_PAUSE = 2.5  # Google's own lag between a write and its reads
+                          # (live 19-dic: VLLL/VLWL/FEhistory flip 2-5 s
+                          # after a landed write — 1.5 s was too short)
+VERIFY_RETRIES = 2        # the owner's 19-dic: «con reintentos», plural
 
 
 def _video_id_of(ref: str) -> str:
@@ -2376,13 +2385,16 @@ def _purge_tv_cache(bid: str) -> None:
 
 async def _verify_fresh(check) -> bool | None:
     """Run a mutation's verification; when it says the change did NOT land,
-    wait a beat and run it again before admitting defeat (owner's 19-dic:
-    "invalidar + reintentar una vez antes de dimitir"). ``check`` must
-    always read YouTube fresh itself (purge first); this adds the one
-    retry for Google's own write/read lag. None (couldn't read) is honest
-    uncertainty and never retries into a fake answer."""
+    wait a beat and run it again — VERIFY_RETRIES times — before admitting
+    defeat (owner's 19-dic: "re-lectura tras un sleep corto, con
+    reintentos"). ``check`` must always read YouTube fresh itself (purge
+    first); this adds the retries for Google's own write/read lag. None
+    (couldn't read) is honest uncertainty and never retries into a fake
+    answer."""
     v = await check()
-    if v is False:
+    for _ in range(VERIFY_RETRIES):
+        if v is not False:
+            break
         await asyncio.sleep(VERIFY_RETRY_PAUSE)
         v = await check()
     return v
@@ -2439,19 +2451,42 @@ async def _like_status(vid: str) -> bool | None:
     return None
 
 
+async def _liked_has(vid: str) -> bool | None:
+    """Fresh re-read of Vídeos que me gustan (VLLL — the section's own
+    source): is the video in the list? None when not even page 0 answered:
+    honest uncertainty. The owner's 19-dic evidence killed the /next-only
+    verification: the button flipping is not the list — the reload showed
+    the unliked video back because the section's cached pages were never
+    purged. The list itself is what gets verified."""
+    ref = f"yt:{vid}"
+    answered = False
+    for p in range(_WL_SCAN_PAGES):
+        try:
+            pg = await _tv_feed_page("VLLL", p)
+        except LookupError:
+            break
+        answered = True
+        if any(it["ref"] == ref for it in pg["items"]):
+            return True
+        if not pg.get("token"):
+            return False
+    return False if answered else None
+
+
 async def _unlike_video(vid: str) -> dict:
-    """Take the «me gusta» off one video, with verification: after the POST
-    the like button is re-read from YouTube — it must no longer say LIKE.
-    The re-read is a live /next (nothing of ours caches it) and gets the
-    one retry anyway: the unlike bug of the 19-dic was a single stale read
-    doubting a change that had landed."""
+    """Take the «me gusta» off one video. Verification (the owner's 19-dic
+    rule): VLLL purged and re-scanned — the video GONE from the list is
+    what makes verified true, with the standard retries. The /next button
+    alone is a read, not the section: the unlike bug was an honest button
+    over a stale cached list."""
     status, data = await _innertube_mutation(_INNERTUBE_REMOVELIKE,
                                              {"target": {"videoId": vid}})
     if err := data.get("error"):
         return {"ok": False, "detail": str(err)}
 
     async def check() -> bool | None:
-        liked = await _like_status(vid)
+        _purge_tv_cache("VLLL")     # the verification reads YouTube, never us
+        liked = await _liked_has(vid)
         return None if liked is None else not liked
 
     return {"ok": True, "sent": True, "detail": "like/removelike 200",
@@ -2460,10 +2495,11 @@ async def _unlike_video(vid: str) -> dict:
 
 async def _like_video(vid: str) -> dict:
     """Give the «me gusta» to one video (the owner's 19-dic lot: an ADD
-    action). Already liked is an honest no-op — verified true, nothing
-    sent (the action is idempotent from the UI's point of view). After a
-    real like the button is re-read from YouTube and must say LIKE, with
-    the standard one retry."""
+    action, live-proven 19-dic: like/like lands — VLLL gained the video
+    within seconds). Already liked is an honest no-op — verified true,
+    nothing sent (the action is idempotent from the UI's point of view).
+    After a real like the verification is the section's own source: VLLL
+    purged and re-scanned, the video THERE is what makes verified true."""
     if await _like_status(vid):
         return {"ok": True, "sent": False, "verified": True,
                 "detail": "ya tenía «me gusta»"}
@@ -2471,8 +2507,13 @@ async def _like_video(vid: str) -> dict:
                                              {"target": {"videoId": vid}})
     if err := data.get("error"):
         return {"ok": False, "detail": str(err)}
+
+    async def check() -> bool | None:
+        _purge_tv_cache("VLLL")
+        return await _liked_has(vid)
+
     return {"ok": True, "sent": True, "detail": "like/like 200",
-            "verified": await _verify_fresh(lambda: _like_status(vid))}
+            "verified": await _verify_fresh(check)}
 
 
 async def _watch_later_scan(vid: str) -> tuple[bool, str]:
@@ -2548,18 +2589,23 @@ async def _watch_later_remove(vid: str) -> dict:
 
 async def _watch_later_add(vid: str) -> dict:
     """Add one video to Ver más tarde (the owner's 19-dic lot: an ADD
-    action). The wire is the TV's own menu action — the history tiles
-    carry exactly playlistEditEndpoint {WL, ACTION_ADD_VIDEO} (probed
-    live 19-dic). Already there is an honest no-op; after a real add the
-    cached pages are purged and the list re-read: the video must be there
-    for verified to be true."""
+    action). The wire is the TV's own menu action with its own field:
+    playlistEditEndpoint {WL, [{addedVideoId, ACTION_ADD_VIDEO}]} — the
+    history tiles carry exactly that (probed live 19-dic). The field name
+    is the whole story: with ``videoId`` YouTube answers STATUS_SUCCEEDED
+    and adds NOTHING (the silent no-op the owner caught in the street);
+    with ``addedVideoId`` the video enters the list (live-proven 19-dic:
+    round-trip add→verify→remove→verify). And the TV's VLWL is NOT sorted
+    by add date — a fresh row can sit pages deep — so the verification
+    scans the whole list, purged first: the video THERE is what makes
+    verified true. Already there is an honest no-op."""
     if await _watch_later_has(vid):
         return {"ok": True, "sent": False, "verified": True,
                 "detail": "ya estaba en Ver más tarde"}
     status, data = await _innertube_mutation(
         _INNERTUBE_EDIT_PLAYLIST,
         {"playlistId": "WL",
-         "actions": [{"action": "ACTION_ADD_VIDEO", "videoId": vid}]})
+         "actions": [{"addedVideoId": vid, "action": "ACTION_ADD_VIDEO"}]})
     if err := data.get("error"):
         return {"ok": False, "detail": str(err)}
 

@@ -277,6 +277,22 @@ form on the plugin card):
   for a change that HAD landed — now every mutation's verification purges
   the feed's pages and walks before re-reading, and gets one
   invalidate-and-retry before admitting a miss.
+* **The 19-dic street evidence (0.14.1)**: the owner tested in the hot and
+  caught what endpoint-existence probes cannot: a 200 that changes nothing.
+  Live round-trips on the real account (state restored after each) found
+  the two real bugs. *The WL ADD field*: `edit_playlist` ACTION_ADD_VIDEO
+  with `videoId` answers STATUS_SUCCEEDED and adds **nothing** — the TV
+  tiles' own menu uses **`addedVideoId`**, and with it the video enters the
+  list (live-proven add→verify→remove→verify). *The unlike's verification
+  source*: the `/next` button flipped honestly while the section's cached
+  VLLL pages served the old list on reload — the video «came back». Now
+  every mutation verifies against the section's own list (VLLL for
+  like/unlike, VLWL for watch-later, FEhistory for history/continue):
+  purge pages and walks, re-scan, and YouTube's own 2–5 s write lag gets
+  two retries before a false. Also proven live: `/feedback` with a real
+  tile token (isProcessed:true, tile gone), removelike/like landing in
+  VLLL, and the TV's VLWL NOT being sorted by add date (a fresh row can
+  sit pages deep — the verification scans the whole list).
 * **Seek**: the relay stitches from any Range offset, so a player that
   seeks natively (ExoPlayer, ffmpeg, the browser) just re-opens with
   `Range: bytes=N-` and lands where it asked. A dumb device without a seek
@@ -318,7 +334,7 @@ form on the plugin card):
 | `GET /vod/{vid}/{tok}/media.{ext}` | the VOD relay: re-proxies the googlevideo file with the Range normalized (open-ended → bounded) and the UA/Referer applied; `?start=N` answers the cut version (TS, copy) for devices that can't jump |
 | `GET /vod/{vid}/{tok}/subs/N.vtt` | one subtitle track as WebVTT, re-proxied (the timedtext origin needs the same headers as the media) |
 | `POST /unsubscribe` | **a mutation** (owner's 18-dic lot): `{"channel": "ch:UC…", "dry_run": bool?}` unsubscribes the active account from that channel through innertube (the browser's own endpoint, the TV token as auth). Strict contract: the channel must be in the subscription list (404 otherwise), and the answer carries `verified` — the list re-read from YouTube after the call, the channel gone. `dry_run` proves the wiring without sending a byte. Errors: 400 no session/bad ref, 404 not subscribed, 502 YouTube refused |
-| `POST /section/mutate` | **the row actions** (the core's mutation contract): `{"section": "ver-mas-tarde"|"me-gustan"|"historial"|"continuar-viendo"|"sugeridos"|"detalle", "ref": "yt:<id>", "action": "remove"|"unlike"|"like"|"watch-later", "dry_run": bool?}` — the section declares which actions it offers (see the per-row actions above). One route for every declared mutation, same discipline as the unsubscribe: the browser's own innertube action (`like/removelike`, `like/like`, `browse/edit_playlist` with the row's own setVideoId, `/feedback` with the history tile's own token, the watchtime bookkeeping for continue-watching), `verified` from a fresh re-read of YouTube through **no cache** (pages and walks purged first, one invalidate-and-retry before a false; only `true` removes the row from the grid), `dry_run` sends not even a read. The ADDs (`like`, `watch-later`) are idempotent: already there answers verified `true` with `sent: false`. Errors: 400 no session / section doesn't declare the action / bad ref, 404 the row isn't in the section, 502 YouTube refused or won't hand the row's own id |
+| `POST /section/mutate` | **the row actions** (the core's mutation contract): `{"section": "ver-mas-tarde"|"me-gustan"|"historial"|"continuar-viendo"|"sugeridos"|"detalle", "ref": "yt:<id>", "action": "remove"|"unlike"|"like"|"watch-later", "dry_run": bool?}` — the section declares which actions it offers (see the per-row actions above). One route for every declared mutation, same discipline as the unsubscribe: the browser's own innertube action (`like/removelike`, `like/like`, `browse/edit_playlist` with the row's own setVideoId, `/feedback` with the history tile's own token, the watchtime bookkeeping for continue-watching), `verified` from a fresh re-read of the **section's own list** (VLLL / Ver más tarde / history) through **no cache** — pages and walks purged first, YouTube's own 2–5 s write lag gets two retries before a false; only `true` removes the row from the grid, `dry_run` sends not even a read. The ADDs (`like`, `watch-later`) are idempotent: already there answers verified `true` with `sent: false`. Errors: 400 no session / section doesn't declare the action / bad ref, 404 the row isn't in the section, 502 YouTube refused or won't hand the row's own id |
 
 ## Installing
 

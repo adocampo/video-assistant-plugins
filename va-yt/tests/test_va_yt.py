@@ -3475,21 +3475,33 @@ async def test_mutate_dry_run_sends_nothing(monkeypatch):
     assert posts == []
 
 
-async def test_mutate_unlike_is_verified_against_the_like_button(monkeypatch):
-    """The unlike rides like/removelike (the TV client's own action) and
-    the verification re-reads the like button from /next: INDIFFERENT is
-    the only answer that says the row may leave the grid."""
+def _vlll_payload(vids):
+    """A VLLL (liked-videos) page in the shape the live TV browse answers:
+    one tile per video, in list order."""
+    return {"contents": {"tiles": [_hist_tile(v) for v in vids]}}
+
+
+async def test_mutate_unlike_is_verified_against_the_liked_list(monkeypatch):
+    """The unlike rides like/removelike (the TV client's own action —
+    live-proven 19-dic: the write lands and VLLL loses the row within
+    seconds) and the verification re-reads the section's own source: VLLL
+    purged and re-scanned, the video GONE is what verifies. The button
+    alone is not the list — the owner's 19-dic reload bug was an honest
+    button over our stale cached pages."""
     _session()
     posts = []
+    state = {"gone": False}
 
     class C:
         async def post(self, url, json=None, headers=None):
             posts.append((url, json, headers))
             if url == va._INNERTUBE_REMOVELIKE:
+                state["gone"] = True
                 return OAuthResp(json_data={})
-            if url == va._INNERTUBE_NEXT:
-                return OAuthResp(json_data={"x": {"likeButtonRenderer":
-                                                  {"likeStatus": "INDIFFERENT"}}})
+            if url == va._INNERTUBE_BROWSE:
+                vids = (["bbb222bbb222"] if state["gone"]
+                        else ["aaa111aaa111", "bbb222bbb222"])
+                return OAuthResp(json_data=_vlll_payload(vids))
             raise AssertionError(url)
     monkeypatch.setattr(va, "_http", lambda: C())
     res = await va.section_mutate(FakeRequest(
@@ -3501,21 +3513,46 @@ async def test_mutate_unlike_is_verified_against_the_like_button(monkeypatch):
     assert unsubs[0][2]["Authorization"] == "Bearer AT"
 
 
-async def test_mutate_unlike_verified_false_when_the_like_stays(monkeypatch):
-    """removelike answered 200 but the button still says LIKE: the answer
-    must not claim what the re-read contradicts."""
+async def test_mutate_unlike_verified_false_when_the_list_keeps_it(monkeypatch):
+    """removelike answered 200 but VLLL still lists the video after every
+    retry: the answer must not claim what the re-read contradicts."""
     _session()
+    monkeypatch.setattr(va, "VERIFY_RETRY_PAUSE", 0)
 
     class C:
         async def post(self, url, json=None, headers=None):
             if url == va._INNERTUBE_REMOVELIKE:
                 return OAuthResp(json_data={})
-            return OAuthResp(json_data={"x": {"likeButtonRenderer":
-                                              {"likeStatus": "LIKE"}}})
+            return OAuthResp(json_data=_vlll_payload(
+                ["aaa111aaa111", "bbb222bbb222"]))
     monkeypatch.setattr(va, "_http", lambda: C())
     res = await va.section_mutate(FakeRequest(
         {"section": "me-gustan", "action": "unlike", "ref": "yt:aaa111aaa111"}))
     assert res["ok"] and res["verified"] is False
+
+
+async def test_mutate_unlike_purges_the_sections_cached_pages(monkeypatch):
+    """The owner's reload bug itself: the unlike landed but the section
+    served its cached VLLL pages, so the video came back on reload. Every
+    unlike throws those pages (and the deep walks) away — the core's next
+    read of the section is the truth, not our 5-minute-old copy."""
+    _session()
+    va._cache["tvfeed:VLLL:0"] = (time.monotonic() + 99, "stale page")
+    va._tv_walks["VLLL:acct-legacy"] = {"items": ["stale walk"]}
+
+    class C:
+        async def post(self, url, json=None, headers=None):
+            if url == va._INNERTUBE_REMOVELIKE:
+                return OAuthResp(json_data={})
+            return OAuthResp(json_data=_vlll_payload(["bbb222bbb222"]))
+    monkeypatch.setattr(va, "_http", lambda: C())
+    res = await va.section_mutate(FakeRequest(
+        {"section": "me-gustan", "action": "unlike", "ref": "yt:aaa111aaa111"}))
+    assert res["ok"] and res["verified"] is True
+    # the stale page is gone — what the cache holds now is the fresh read
+    # the verification itself made (the core's next read is the truth)
+    assert va._cache["tvfeed:VLLL:0"][1] != "stale page"
+    assert "VLLL:acct-legacy" not in va._tv_walks
 
 
 async def test_mutate_unlike_refusal_is_502(monkeypatch):
@@ -3647,10 +3684,11 @@ def test_purge_tv_cache_clears_pages_and_walks():
     assert "res:zzz" in va._cache
 
 
-async def test_verify_fresh_retries_once_before_admitting_defeat(monkeypatch):
+async def test_verify_fresh_retries_before_admitting_defeat(monkeypatch):
     """The rule the 19-dic unlike bug taught: one stale read must not call
-    a landed change a failure — invalidate and retry once before giving
-    up. Honest uncertainty (None) never retries into a fake answer."""
+    a landed change a failure — invalidate and retry (VERIFY_RETRIES times,
+    the owner's «con reintentos») before giving up. Honest uncertainty
+    (None) never retries into a fake answer."""
     monkeypatch.setattr(va, "VERIFY_RETRY_PAUSE", 0)
     reads = {"n": 0}
 
@@ -3666,7 +3704,7 @@ async def test_verify_fresh_retries_once_before_admitting_defeat(monkeypatch):
         stuck["n"] += 1
         return False
     assert await va._verify_fresh(never) is False
-    assert stuck["n"] == 2              # exactly one retry, then honest false
+    assert stuck["n"] == va.VERIFY_RETRIES + 1   # the retries, then honest false
 
     mute = {"n": 0}
 
@@ -3677,12 +3715,11 @@ async def test_verify_fresh_retries_once_before_admitting_defeat(monkeypatch):
     assert mute["n"] == 1
 
 
-async def test_mutate_unlike_second_read_lands_after_the_retry(monkeypatch):
-    """The 19-dic bug itself: the first unlike verified, the second
-    answered "sent but the list still shows it" — one stale read of the
-    like button doubted a change that HAD landed. Now the first read says
-    LIKE, the retry says INDIFFERENT, and the answer is verified; the
-    mutation itself is still sent exactly once."""
+async def test_mutate_unlike_lag_gets_the_retries(monkeypatch):
+    """The 19-dic bug itself: the write HAD landed but YouTube's own list
+    takes seconds to flip. The first fresh read still shows the video, the
+    retry sees the truth, and the answer is verified — the mutation itself
+    is still sent exactly once (no re-POST on a lagging read)."""
     _session()
     monkeypatch.setattr(va, "VERIFY_RETRY_PAUSE", 0)
     posts = []
@@ -3694,9 +3731,9 @@ async def test_mutate_unlike_second_read_lands_after_the_retry(monkeypatch):
             if url == va._INNERTUBE_REMOVELIKE:
                 return OAuthResp(json_data={})
             reads["n"] += 1
-            status = "LIKE" if reads["n"] == 1 else "INDIFFERENT"
-            return OAuthResp(json_data={"x": {"likeButtonRenderer":
-                                              {"likeStatus": status}}})
+            vids = (["aaa111aaa111", "bbb222bbb222"] if reads["n"] == 1
+                    else ["bbb222bbb222"])
+            return OAuthResp(json_data=_vlll_payload(vids))
     monkeypatch.setattr(va, "_http", lambda: C())
     res = await va.section_mutate(FakeRequest(
         {"section": "me-gustan", "action": "unlike", "ref": "yt:aaa111aaa111"}))
@@ -3711,23 +3748,29 @@ def _wl_add_payload(added=False):
     return {"contents": {"tiles": tiles}}
 
 
-async def test_mutate_like_sends_and_verifies_the_button(monkeypatch):
-    """The like rides like/like (the counterpart of removelike — probed
-    19-dic: a fake id is a 400, the endpoint validates) and the button is
-    re-read from /next: LIKE is what makes verified true."""
+async def test_mutate_like_sends_and_verifies_the_liked_list(monkeypatch):
+    """The like rides like/like (the counterpart of removelike — live-
+    proven 19-dic: the write lands and VLLL gains the video within
+    seconds). The button pre-check says it is not liked yet; the
+    verification is the list itself: the video THERE is what verifies."""
     _session()
     posts = []
-    reads = {"n": 0}
+    state = {"liked": False}
 
     class C:
         async def post(self, url, json=None, headers=None):
             posts.append((url, json))
             if url == va._INNERTUBE_LIKE:
+                state["liked"] = True
                 return OAuthResp(json_data={})
-            reads["n"] += 1
-            status = "INDIFFERENT" if reads["n"] == 1 else "LIKE"
-            return OAuthResp(json_data={"x": {"likeButtonRenderer":
-                                              {"likeStatus": status}}})
+            if url == va._INNERTUBE_NEXT:
+                return OAuthResp(json_data={"x": {"likeButtonRenderer":
+                                                  {"likeStatus": "INDIFFERENT"}}})
+            if url == va._INNERTUBE_BROWSE:
+                vids = (["aaa111aaa111", "bbb222bbb222"] if state["liked"]
+                        else ["bbb222bbb222"])
+                return OAuthResp(json_data=_vlll_payload(vids))
+            raise AssertionError(url)
     monkeypatch.setattr(va, "_http", lambda: C())
     res = await va.section_mutate(FakeRequest(
         {"section": "sugeridos", "action": "like", "ref": "yt:aaa111aaa111"}))
@@ -3772,8 +3815,11 @@ async def test_mutate_watch_later_add_is_verified_against_the_list(monkeypatch):
                 return OAuthResp(json_data=_wl_add_payload(state["added"]))
             if url == va._INNERTUBE_EDIT_PLAYLIST:
                 assert json["playlistId"] == "WL"
-                assert json["actions"] == [{"action": "ACTION_ADD_VIDEO",
-                                             "videoId": "aaa111aaa111"}]
+                # the field the TV's own menu uses: addedVideoId. With
+                # videoId YouTube answers SUCCEEDED and adds NOTHING —
+                # the live-proven 19-dic no-op the owner caught.
+                assert json["actions"] == [{"addedVideoId": "aaa111aaa111",
+                                             "action": "ACTION_ADD_VIDEO"}]
                 state["added"] = True
                 return OAuthResp(json_data={})
             raise AssertionError(url)

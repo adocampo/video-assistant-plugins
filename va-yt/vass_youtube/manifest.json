@@ -2,7 +2,7 @@
   "domain": "vass-youtube",
   "name": "YouTube",
   "description": "YouTube without a Google API key: video search, the live streams of the channels you add (24/7 radios, events), and — with an optional Google login by TV code — your recommended home feed, subscriptions, watch-later, history, liked and continue-watching videos as sections, with row actions (quitar de Ver más tarde, unlike) and an optional watched-sync. Personal/domestic use — no downloads. If YouTube tightens extraction, the answer is updating yt-dlp.",
-  "version": "0.14.0",
+  "version": "0.14.1",
   "icon": "icon.png",
   "provides": [
     "search"
