@@ -1,0 +1,92 @@
+{
+ "props": {
+  "pageProps": {
+   "dehydratedState": {
+    "queries": [
+     {
+      "queryKey": [
+       "poster-grid-data-es",
+       {
+        "token": "tok%2FenOpaque=tok%2FenOpaque=tok%2FenOpaque=",
+        "carouselParams": {
+         "position": "3",
+         "carouselPresentationStyle": "grid",
+         "isContentHighlightEnabled": true,
+         "title": "Comedia A-Z",
+         "model": "universalContent",
+         "carouselType": "grid",
+         "start": "0",
+         "rows": "2"
+        }
+       }
+      ],
+      "state": {
+       "data": {
+        "pageNumber": 0,
+        "items": [
+         {
+          "contentType": "movie",
+          "href": "/movies/6964f489262748e8585cc1ee/",
+          "id": "6964f489262748e8585cc1ee",
+          "thumb": "https://wwwimage-us.plutostatic.tv/thumbnails/photos/w300-q80/pplcrn/ptvm/episodes/6964f489262748e8585cc1ee/poster_1768223885101.jpg?format=webp",
+          "title": "3 Holiday Tails",
+          "description": "David and Lisa are meant to be together, but they haven't figured that out yet! With help from family, friends, and four lovable dogs, this couple will truly have a Christmas to remember.",
+          "genre": "Comedia",
+          "castNames": [
+           "Sarah Lancaster",
+           "Eric Johnson"
+          ],
+          "movieDuration": 5359,
+          "airDate": "2013-02-01T00:00:00.000Z",
+          "premiereDate": null,
+          "regionalRating": {
+           "consumerAdvice": null,
+           "disclaimer": null,
+           "rating": "TP",
+           "ratingIcon": "",
+           "region": "ES",
+           "secondaryDescriptors": null,
+           "subratings": null
+          }
+         },
+         {
+          "contentType": "movie",
+          "href": "/movies/5f6316c1ddf1b7001a80d277/",
+          "id": "5f6316c1ddf1b7001a80d277",
+          "thumb": "https://wwwimage-us.plutostatic.tv/thumbnails/photos/w300-q80/pplcrn/ptvm/episodes/5f6316c1ddf1b7001a80d277/poster.jpg?format=webp",
+          "title": "3 Times A Charm",
+          "description": "Emma siempre ha hecho lo correcto ... hasta que se enamaora de un flechazo y este le pide que le ayude a engañar con el fin de salvar su beca de fútbol.",
+          "genre": "Romántico",
+          "castNames": [
+           "Carlo Marks",
+           "Lexi Giovagnoli",
+           "Michelle Glavan",
+           "Noelle Perris"
+          ],
+          "movieDuration": 5220,
+          "airDate": "2011-02-01T00:00:00.000Z",
+          "premiereDate": null,
+          "regionalRating": {
+           "consumerAdvice": null,
+           "disclaimer": null,
+           "rating": "+7",
+           "ratingIcon": "",
+           "region": "ES",
+           "secondaryDescriptors": null,
+           "subratings": null
+          }
+         }
+        ],
+        "totalCount": 4,
+        "rowCount": 2,
+        "skippedCount": 0,
+        "title": "Comedia A-Z",
+        "pvrModel": null
+       }
+      }
+     }
+    ]
+   }
+  }
+ }
+}

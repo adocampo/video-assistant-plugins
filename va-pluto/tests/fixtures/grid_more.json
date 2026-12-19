@@ -1,0 +1,68 @@
+{
+ "carouselData": {
+  "result": {
+   "id": "poster-grid",
+   "total": 4,
+   "rows": 2,
+   "skipped": 0,
+   "hasMore": false,
+   "data": [
+    {
+     "contentType": "movie",
+     "href": "/movies/5f4948c261f1b1001afec84a/",
+     "id": "5f4948c261f1b1001afec84a",
+     "thumb": "https://wwwimage-us.plutostatic.tv/thumbnails/photos/w300-q80/pplcrn/ptvm/episodes/5f4948c261f1b1001afec84a/poster.jpg?format=webp",
+     "title": "4 Wedding Planners",
+     "description": "Miriam, una mujer que adora a su familia y tiene una agencia de organización de bodas, ayudará a su hija mayor a recuperarse tras una ruptura bastante difícil.",
+     "genre": "Romántico",
+     "castNames": [
+      "Illeana Douglas",
+      "Janel Parrish",
+      "Mia Riverton",
+      "Kimberly-Rose Wolter"
+     ],
+     "movieDuration": 4590,
+     "airDate": "2011-02-01T00:00:00.000Z",
+     "premiereDate": null,
+     "regionalRating": {
+      "consumerAdvice": null,
+      "disclaimer": null,
+      "rating": "+12",
+      "ratingIcon": "",
+      "region": "ES",
+      "secondaryDescriptors": null,
+      "subratings": null
+     }
+    },
+    {
+     "contentType": "movie",
+     "href": "/movies/67e113d1f456458f6cf34e75/",
+     "id": "67e113d1f456458f6cf34e75",
+     "thumb": "https://wwwimage-us.plutostatic.tv/thumbnails/photos/w300-q80/pplcrn/ptvm/series/67e113d0f456458f6cf34e50/standard2_3_1779315841910.jpg?format=webp",
+     "title": "50/50",
+     "description": "Adam, de 27 años, recibe un diagnóstico de cáncer y se recupera con el apoyo de su sincero mejor amigo, su autoritaria madre y una terapeuta novel. Inspirada en una conmovedora historia real y un relato hilarante del camino de un joven hacia la sanación.",
+     "genre": "Drama",
+     "castNames": [
+      "Seth Rogen",
+      "Joseph Gordon-Levitt",
+      "Anjelica Huston",
+      "Bryce Dallas Howard",
+      "Anna Kendrick"
+     ],
+     "movieDuration": 6002,
+     "airDate": "2011-02-01T00:00:00.000Z",
+     "premiereDate": null,
+     "regionalRating": {
+      "consumerAdvice": null,
+      "disclaimer": null,
+      "rating": "+12",
+      "ratingIcon": "",
+      "region": "ES",
+      "secondaryDescriptors": null,
+      "subratings": null
+     }
+    }
+   ]
+  }
+ }
+}

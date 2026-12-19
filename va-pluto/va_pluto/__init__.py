@@ -4,8 +4,14 @@ Exposes three providers:
 
   * ``pluto_live``   — live channels (160 in the ES market) with now/next EPG,
     grouped by the portal's own categories.
-  * ``pluto_movies`` — VOD movies (search + full detail).
-  * ``pluto_series`` — VOD series (search + detail + episodes per season).
+  * ``pluto_movies`` — VOD movies (real paginated showcase + search + detail).
+  * ``pluto_series`` — VOD series (real paginated showcase + search + detail +
+    episodes per season).
+
+The VOD showcase (``browse`` without a query) is the portal's own A-Z category
+grids — the same shelves pluto.tv renders on its on-demand pages — walked
+page by page and served at the exact ``[offset, offset+limit)`` the core's
+contract asks for (see RESEARCH-pluto-api.md §7 for the live evidence).
 
 Plus its own router (``/api/x-pluto``) with channel listing, EPG and status.
 
@@ -58,7 +64,7 @@ from zoneinfo import ZoneInfo
 import httpx
 from fastapi import APIRouter, HTTPException
 
-__version__ = "0.1.1"
+__version__ = "0.1.2"
 
 log = logging.getLogger("va.pluto")
 
@@ -88,6 +94,9 @@ TTL_CATEGORIES = 3600.0      # categories barely move
 TTL_SEARCH = 300.0           # search results: 5 min
 TTL_DETAIL = 3600.0          # a VOD ficha: 1 h
 TTL_EPISODES = 6 * 3600.0    # a season's episode list: it doesn't change
+TTL_GRID = 45 * 60.0         # the VOD showcase: rebuilt well before the
+                             # poster-grid tokens go stale (~1 h, measured)
+TTL_NAV = 6 * 3600.0         # browseNav categories: they barely move
 
 _MADRID = ZoneInfo("Europe/Madrid")
 
@@ -479,6 +488,177 @@ def _cast_list(v) -> list | None:
     return None
 
 
+# ---- the VOD showcase (browse without a query) --------------------------------
+#
+# The portal's on-demand pages (pluto.tv/{lang}/movies/category/{cat}/…) are
+# Next.js pages whose data arrives through the same GraphQL gateway. Each page
+# carries a poster-grid carousel («Comedia A-Z»…) with the whole category: the
+# SSR embeds its first page and an opaque token in __NEXT_DATA__, and the
+# client pages through the rest with GetHybridCarouselData — a *persisted*
+# document (the gateway only runs it by its bundle hash, never by full query;
+# verified live 19-dic-2026, RESEARCH-pluto-api.md §7). The token is used
+# as-is (URL-encoded — decoding it makes the resolver 500), rows are fixed by
+# the page, start advances by rows, and the walk ends on hasMore:false. The
+# order is the portal's A-Z: stable between calls, which is what the core's
+# offset contract needs.
+#
+# The hashes live in the portal's _app bundle; if a redeploy rotates them the
+# showcase degrades to the dehydrated first pages (search and playback are
+# untouched). Refresh them from the bundle when that happens.
+
+PERSISTED_HASHES = {
+    "GetHybridCarouselData":
+        "0a56f7811c0ccf92d504578cf6bf7178a0f18ac39752d6693a32b370269fdf36",
+    "browseNav":
+        "be59960ad0404c325e483ad10707728a54bb88256d38c33e8c4f94799b95db68",
+}
+
+# the hub of each kind inside the portal, and the ES categories to fall back
+# on when browseNav doesn't answer (the portal's own nav, 19-dic-2026)
+_GRID_HUB = {"movie": "movies", "show": "shows"}
+_GRID_NAV_KEY = {"movie": "movieBrowseNav", "show": "showBrowseNav"}
+_GRID_CATEGORIES = {
+    "movie": ["horror", "action-adventure", "drama", "sci-fi-fantasy",
+              "comedy", "thriller", "romance", "documentary"],
+    "show": ["crime", "reality", "comedy", "drama", "sci-fi-fantasy",
+             "kids-family", "documentary", "lifestyle"],
+}
+_GRID_MAX_PAGES = 40         # 960 tiles per category: no grid is that big
+
+
+async def _gql_persisted(op: str, variables: dict) -> dict:
+    """One POST to the gateway by persisted-document hash (anonymous)."""
+    r = await _http().post(GATEWAY,
+                           headers={"Content-Type": "application/json",
+                                    "Origin": "https://pluto.tv",
+                                    "Referer": "https://pluto.tv/"},
+                           json={"operationName": op, "variables": variables,
+                                 "extensions":
+                                     {"tnPersistedDocumentHash": PERSISTED_HASHES[op]}})
+    r.raise_for_status()
+    d = r.json()
+    if d.get("errors"):
+        codes = ",".join(sorted({(e.get("extensions") or {}).get("code") or "?"
+                                 for e in d["errors"]}))
+        raise RuntimeError(f"pluto graphql({op}): {codes}")
+    return d.get("data") or {}
+
+
+async def _next_data(url: str) -> dict:
+    """The __NEXT_DATA__ payload of a portal page: its dehydrated GraphQL."""
+    r = await _http().get(url)
+    r.raise_for_status()
+    m = re.search(r'<script id="__NEXT_DATA__" type="application/json">(.*?)</script>',
+                  r.text, re.S)
+    if not m:
+        raise RuntimeError(f"{url}: no __NEXT_DATA__")
+    return json.loads(m.group(1))
+
+
+async def _grid_categories(kind: str) -> list[str]:
+    """The category slugs of the hub as browseNav lists them (featured out)."""
+    async def fetch():
+        d = await _gql_persisted("browseNav", {"extraParams": _common_params()})
+        menu = ((d.get("browseNav") or {}).get("globalMenu")) or {}
+        prefix = _GRID_HUB[kind] + "-"
+        out = []
+        for item in menu.get(_GRID_NAV_KEY[kind]) or []:
+            slug = item.get("slug") or ""
+            if slug.startswith(prefix) and slug != prefix + "featured":
+                out.append(slug[len(prefix):])
+        if not out:
+            raise RuntimeError("browseNav answered no categories")
+        return out
+
+    try:
+        return await _cached(f"gridnav:{kind}", TTL_NAV, fetch)
+    except Exception as e:  # noqa: BLE001 — the ES nav is a fine fallback
+        log.warning("va-pluto: browseNav(%s) failed (%s), fallback categories", kind, e)
+        return list(_GRID_CATEGORIES[kind])
+
+
+def _grid_first_page(next_data: dict) -> tuple[str, dict, list]:
+    """(token, carouselParams, first-page tiles) of the page's poster-grid."""
+    queries = ((((next_data.get("props") or {}).get("pageProps") or {})
+                .get("dehydratedState") or {}).get("queries")) or []
+    for q in queries:
+        key = q.get("queryKey") or [""]
+        if key[0] != "poster-grid-data-es":
+            continue
+        kp = key[1] if len(key) > 1 else {}
+        token, params = kp.get("token") or "", kp.get("carouselParams") or {}
+        if not (token and params):
+            continue
+        items = (((q.get("state") or {}).get("data")) or {}).get("items") or []
+        return token, params, items
+    raise RuntimeError("no poster-grid in the page")
+
+
+async def _grid_page(token: str, params: dict, start: int) -> tuple[list, bool]:
+    """One page of a poster-grid: (tiles, hasMore). The gateway stumbles
+    occasionally (INTERNAL_SERVER_ERROR on a good token): two retries."""
+    p = dict(params)
+    p["start"] = str(start)
+    last: Exception | None = None
+    for attempt in range(3):
+        try:
+            d = await _gql_persisted("GetHybridCarouselData",
+                                     {"carouselParams": p, "token": token})
+            res = ((d.get("carouselData") or {}).get("result")) or {}
+            return (res.get("data")) or [], bool(res.get("hasMore"))
+        except Exception as e:  # noqa: BLE001 — retry, then give the page up
+            last = e
+            await asyncio.sleep(0.6 * (attempt + 1))
+    raise RuntimeError(f"grid page start={start}: {last}")
+
+
+async def _category_grid(kind: str, cat: str) -> list[dict]:
+    """All tiles of one category grid: the SSR's first page plus the pages
+    the portal itself walks behind its «Cargar más»."""
+    url = f"https://pluto.tv/{_language()}/{_GRID_HUB[kind]}/category/{cat}/"
+    token, params, tiles = _grid_first_page(await _next_data(url))
+    rows = int(params.get("rows") or 24)
+    start, pages = len(tiles), 1
+    while pages < _GRID_MAX_PAGES:
+        try:
+            got, has_more = await _grid_page(token, params, start)
+        except Exception as e:  # noqa: BLE001 — what's in hand is still the catalog
+            log.warning("va-pluto: grid %s/%s stops at %d: %s", kind, cat, start, e)
+            break
+        if not got:
+            break
+        tiles += got
+        start += rows
+        pages += 1
+        if not has_more:
+            break
+    return tiles
+
+
+async def vod_catalog(kind: str) -> list[dict]:
+    """The real on-demand catalog: every category grid of the hub, in the
+    portal's nav order (A-Z inside each category), deduped by ref. This is
+    what browse() without a query slices — the same shelves pluto.tv renders,
+    not a search slice."""
+    cats = await _grid_categories(kind)
+    groups = await asyncio.gather(*(_category_grid(kind, c) for c in cats),
+                                  return_exceptions=True)
+    out, seen = [], set()
+    for g in groups:
+        if isinstance(g, BaseException):
+            continue
+        for tile in g:
+            item = _vod_item(tile)
+            if item and item["ref"] not in seen:
+                seen.add(item["ref"])
+                out.append(item)
+    if not out:
+        raise RuntimeError("pluto returned no VOD catalog")
+    log.info("va-pluto: %s showcase built: %d titles (%d categories)",
+             kind, len(out), len(cats))
+    return out
+
+
 # ---- providers -------------------------------------------------------------------------------
 
 class PlutoLiveProvider:
@@ -559,12 +739,22 @@ class _PlutoVodProvider:
 
     async def browse(self, query: str | None, limit: int,
                      offset: int = 0) -> list[dict]:
-        # the plugin declares capabilities.browse=false (search-first, like
-        # va-yt): this only answers internal sampling with a query in hand.
-        if not (query or "").strip():
+        # With a query, the same as the search. Without one, the real catalog:
+        # the portal's category grids, sliced at the exact [offset, offset+limit)
+        # the core's paging contract asks for (stable A-Z order between calls).
+        if (query or "").strip():
+            items = await self.search(query, limit + offset)
+            return items[offset:]
+        try:
+            items = await self._catalog()
+        except Exception as e:  # noqa: BLE001 — empty showcase beats a 500
+            log.warning("va-pluto: %s showcase failed: %s", self.kind, e)
             return []
-        items = await self.search(query, limit + offset)
-        return items[offset:]
+        return items[offset:offset + limit]
+
+    async def _catalog(self) -> list[dict]:
+        return await _cached(f"vod:{self.kind}:catalog", TTL_GRID,
+                             lambda: vod_catalog(self.kind))
 
     async def resolve(self, ref: str) -> dict:
         kind, _, ident = ref.partition(":")

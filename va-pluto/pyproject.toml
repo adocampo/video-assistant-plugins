@@ -1,6 +1,6 @@
 [project]
 name = "va-pluto"
-version = "0.1.1"
+version = "0.1.2"
 description = "Video Assistant plugin: Pluto TV — live TV with EPG, movies and series (free, ad-supported; no login)"
 requires-python = ">=3.12"
 dependencies = ["httpx>=0.27"]

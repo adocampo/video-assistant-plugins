@@ -130,6 +130,104 @@ navegador real (playwright): flujo completo capturado — StreamingUrl GET con
   persisted-hash → playout master → segmentos AES desde siloh-ns1.plutotv.net
 ```
 
-Evidencia cruda (boot.json, masters, session.json, capturas del navegador) en
-`/tmp/opencode/pluto/` durante la sesión de trabajo; las respuestas recortadas
-viajan como fixtures de `va-pluto/tests/fixtures/`.
+## 7. El escaparate on-demand — las rejillas A-Z del portal (0.1.2, verificado 19-dic-2026)
+
+**Qué alimenta las páginas on-demand.** `pluto.tv/{lang}/movies/` y
+`pluto.tv/{lang}/shows/` (el path `/on-demand/…` del brief redirige a 404:
+los hubs reales son `/es/movies/` y `/es/shows/`) son páginas Next.js. Sus
+datos viajan por el mismo gateway GraphQL del §2, pero **desidratados en el
+SSR**: el HTML lleva un `__NEXT_DATA__` con el estado de React Query
+(`props.pageProps.dehydratedState.queries`). Cada estante es un *carousel*
+(`carousel-data-es`) y cada categoría lleva además una **rejilla A-Z completa**
+(`poster-grid-data-es`): p. ej. Comedia → «Comedia A-Z», `total: 133`.
+
+**El GraphQL de las rejillas solo se puede andar por documento persistido.**
+La operación es `GetHybridCarouselData($carouselParams: CarouselParams!,
+$token: String!) { carouselData(…) }`. Con `query` completo por POST (la vía
+del §2) el gateway responde `INTERNAL_SERVER_ERROR` **siempre** — incluso
+desde el propio contexto de la página con cookies: `carouselData` solo
+ejecuta el documento persistido, identificado por
+`extensions.tnPersistedDocumentHash`. El navegador manda GETs/POSTs con la
+hash; las hashes viven en el bundle `_app-*.js` del portal junto al AST del
+documento:
+
+```
+__meta__:{hash:"0a56f781…fdf36"},kind:"Document",definitions:[…GetHybridCarouselData…]
+```
+
+Se extraen del bundle con una regex sobre `__meta__:{hash:"([0-9a-f]{64})"},
+kind:"Document",definitions:[{kind:"OperationDefinition",…,value:"<Op>"`
+(192 operaciones en el bundle del 19-dic; `buildId` de la época:
+`Tgd-8vnt9cRWam1rDSCs4`). Las dos que usa el plugin:
+
+| Operación | hash | variables |
+|---|---|---|
+| `GetHybridCarouselData` | `0a56f7811c0ccf92d504578cf6bf7178a0f18ac39752d6693a32b370269fdf36` | `{carouselParams, token}` |
+| `browseNav` | `be59960ad0404c325e483ad10707728a54bb88256d38c33e8c4f94799b95db68` | `{extraParams: params comunes}` → `movieBrowseNav`/`showBrowseNav` (9 hubs ES cada uno; el primero es «Destacado», sin página de categoría) |
+
+**El ritual de la rejilla (todo anónimo, verificado en vivo):**
+
+1. `GET https://pluto.tv/es/movies/category/{cat}/` → en `__NEXT_DATA__`, la
+   entrada `poster-grid-data-es` del estado deshidratado: `token` opaco
+   (URL-encoded) + `carouselParams{position, carouselPresentationStyle:"grid",
+   title, model:"universalContent", carouselType:"grid", start:"0", rows:"24"}`
+   + los 24 items de la primera página (`state.data.items`, `totalCount`).
+2. Para la página 2+, POST al gateway con `{operationName:
+   "GetHybridCarouselData", variables: {carouselParams(start=str(n)), token},
+   extensions: {tnPersistedDocumentHash}}`. **El token se manda tal cual,
+   URL-encoded**: decodificarlo (`%2F`→`/`) hace al resolver 500. `rows` queda
+   clavado por el token (pedir `rows=100` → 500); `start` avanza de `rows` en
+   `rows`. La respuesta: `carouselData.result{total, hasMore, data[]}` con
+   teselas del mismo corte que `searchVODContent` (MovieCarouselItem /
+   ShowCarouselItem). El walk termina en `hasMore:false`.
+3. El token nace con el SSR de la página y caduca (≈1 h): cada construcción
+   del catálogo trae su página fresca. El gateway tropieza a veces con un
+   500 sobre un token bueno → dos reintentos antes de rendir la página.
+
+**Orden estable.** Dentro de cada categoría la rejilla es A-Z literal
+(«3 Holiday Tails», «3 Times A Charm», «4 Wedding Planners»…); las categorías
+van en el orden del `browseNav` del portal. Es el orden que sirve el
+`browse()` del plugin: cortable en ventanas `[offset, offset+limit)` exactas
+y estables entre llamadas, que es el contrato del core.
+
+**Trazas de la verificación (19-dic-2026, IP ES, anónimo):**
+
+```
+GET  pluto.tv/on-demand/movies            → 301 → /es/movies/ (404: el path viejo)
+GET  /es/movies/                          → 200, __NEXT_DATA__ con 17 queries
+     carousel-data-es «el-cine-mas-visto-de-2026» total 23 hasMore true
+GET  /es/movies/category/comedy/          → 200; poster-grid «Comedia A-Z» total 133
+POST gateway GetHybridCarouselData start=0/24/48/72/96/120 (rows 24)
+     → 24+24+24+24+24+13 = 133 únicos, hasMore:false al final — cero duplicados
+     token decodificado → INTERNAL_SERVER_ERROR (la trampa que costó dar con ella)
+     token del collection (hubCarousels) → también 500: solo vale el de
+     poster-grid-data-es; y el SSR consume el suyo, no hay replay del SSR
+POST gateway browseNav {extraParams}      → 200: movies(horror, action-adventure,
+     drama, sci-fi-fantasy, comedy, thriller, romance, documentary) ·
+     shows(crime, reality, comedy, drama, sci-fi-fantasy, kids-family,
+     documentary, lifestyle)
+GET  /es/shows/category/crime/            → 200; rejilla «Crimen A-Z» (teselas show
+     con href /shows/{slug}/ → refs show:{slug} del plugin)
+plugin vod_catalog("movie")               → 661 títulos · vod_catalog("show") → 560
+     ventanas browse(60,0)/browse(60,60)/browse(25,130) = cortes exactos, estables
+```
+
+**Lo que NO funcionó (registrado para nadie re-cave el túnel):** el
+`mediaBrowse(start,size)` del bundle no existe en el schema del gateway
+(GRAPHQL_VALIDATION_FAILED); los hosts del mapa de boot
+(`service-carousel-builder`, `service-hub-builder`, `service-vod`,
+`service-media-catalog`, `service-media-search`) responden 404 a todas las
+rutas viejas de la comunidad (`/carousel/v5/…`, `/v1/vod/surfaceId/…`,
+`/v4/hubs/…`); `searchVODContent` con query vacía no devuelve nada; y los
+chevrons/«Ver todo» de las páginas no disparan carouselData cliente — solo
+la rejilla con su «Cargar más».
+
+## 8. Dónde queda cada cosa
+
+* Evidencia cruda de la fase 0 (boot, masters, session.json, capturas):
+  `/tmp/opencode/pluto/` durante la sesión de trabajo; respuestas recortadas
+  viajan como fixtures de `va-pluto/tests/`.
+* Evidencia del escaparate (§7): `grid_comedy_evidence.json`,
+  `persisted_hashes.json` (las 192 ops del bundle), `evidence_movie_tiles.json`
+  y `evidence_show_tiles.json` en el mismo `/tmp/opencode/pluto/`; recortes
+  como fixtures `grid_page.json` / `grid_more.json` / `grid_shows_page.json`.

@@ -243,6 +243,116 @@ async def test_detail_unknown_raises(gateway):
         await prov.detail("bogus:123")
 
 
+# ---- showcase (browse without a query) ------------------------------------
+
+GRID_NAV = {"browseNav": {"globalMenu": {
+    "movieBrowseNav": [{"slug": "movies-featured"}, {"slug": "movies-comedy"}],
+    "showBrowseNav": [{"slug": "shows-featured"}, {"slug": "shows-crime"}]}}}
+
+
+@pytest.fixture
+def showcase(monkeypatch):
+    """The showcase seams: the category pages (500 KB Next.js pages in real
+    life) and the grid pages answered from trimmed live fixtures."""
+    calls = []
+
+    async def fake_next(url):
+        calls.append(("page", url))
+        return fix("grid_shows_page.json") if "/shows/" in url else fix("grid_page.json")
+
+    async def fake_persisted(op, variables):
+        calls.append(("gql", op, variables))
+        if op == "browseNav":
+            return GRID_NAV
+        if (variables.get("carouselParams") or {}).get("title") == "Crimen A-Z":
+            return {"carouselData": {"result": {"total": 2, "hasMore": False, "data": []}}}
+        return fix("grid_more.json")
+
+    monkeypatch.setattr(vp, "_next_data", fake_next)
+    monkeypatch.setattr(vp, "_gql_persisted", fake_persisted)
+    return calls
+
+
+async def test_next_data_parses_portal_page(monkeypatch):
+    payload = {"props": {"pageProps": {"dehydratedState": {"queries": []}}}}
+    class FakeResp:
+        text = ('<html><script id="__NEXT_DATA__" type="application/json">'
+                + json.dumps(payload) + "</script></html>")
+        def raise_for_status(self):
+            pass
+    class FakeClient:
+        async def get(self, url):
+            return FakeResp()
+    monkeypatch.setattr(vp, "_http", lambda: FakeClient())
+    assert await vp._next_data("https://pluto.tv/es/movies/") == payload
+
+
+async def test_movies_showcase_exact_offset_windows(showcase):
+    """The catalog is the grid walk; browse answers the exact [offset,
+    offset+limit) slice with no duplicates across pages."""
+    prov = vp.PlutoMoviesProvider()
+    p1 = await prov.browse(None, 3, 0)      # 2 dehydrated + the token page
+    assert [i["title"] for i in p1] == ["3 Holiday Tails", "3 Times A Charm",
+                                        "4 Wedding Planners"]
+    p2 = await prov.browse(None, 3, 3)
+    assert [i["title"] for i in p2] == ["50/50"]
+    assert not ({i["ref"] for i in p1} & {i["ref"] for i in p2})
+    # the walk continues after the SSR's first page, with the page's rows
+    walks = [c for c in showcase if c[0] == "gql" and c[1] == "GetHybridCarouselData"]
+    assert walks and walks[0][2]["carouselParams"]["start"] == "2"
+
+
+async def test_series_showcase_show_refs(showcase):
+    prov = vp.PlutoSeriesProvider()
+    items = await prov.browse("", 10, 0)
+    assert [i["ref"] for i in items] == ["show:acorralada-las-ptv2",
+                                         "show:agatha-christie-miss-marple-es"]
+
+
+async def test_showcase_walks_browsenav_categories(showcase):
+    await vp.PlutoMoviesProvider().browse(None, 1, 0)
+    pages = [c[1] for c in showcase if c[0] == "page"]
+    assert pages == ["https://pluto.tv/es/movies/category/comedy/"]   # featured out
+
+
+async def test_showcase_falls_back_to_es_categories(monkeypatch):
+    """browseNav down: the hardcoded ES nav still names the categories."""
+    async def broken_persisted(op, variables):
+        raise RuntimeError("pluto graphql(browseNav): INTERNAL_SERVER_ERROR")
+    monkeypatch.setattr(vp, "_gql_persisted", broken_persisted)
+    cats = await vp._grid_categories("movie")
+    assert cats == vp._GRID_CATEGORIES["movie"]
+
+
+async def test_browse_with_query_delegates_to_search(gateway):
+    prov = vp.PlutoMoviesProvider()
+    items = await prov.browse("south park", 2, 0)
+    assert items and all(i["ref"].startswith("movie:") for i in items)
+
+
+async def test_showcase_empty_when_pages_fail(monkeypatch):
+    """Portal and gateway down: an empty showcase, never an explosion."""
+    async def broken_next(url):
+        raise RuntimeError("portal down")
+    async def broken_persisted(op, variables):
+        raise RuntimeError("gateway down")
+    monkeypatch.setattr(vp, "_next_data", broken_next)
+    monkeypatch.setattr(vp, "_gql_persisted", broken_persisted)
+    assert await vp.PlutoMoviesProvider().browse(None, 10, 0) == []
+
+
+async def test_showcase_survives_grid_failure(showcase, monkeypatch):
+    """If the token pages die (stale hash, rotated bundle), the dehydrated
+    first pages are still a showcase."""
+    async def broken_pages(op, variables):
+        if op == "browseNav":
+            return GRID_NAV
+        raise RuntimeError("INTERNAL_SERVER_ERROR forever")
+    monkeypatch.setattr(vp, "_gql_persisted", broken_pages)
+    items = await vp.PlutoMoviesProvider().browse(None, 10, 0)
+    assert [i["title"] for i in items] == ["3 Holiday Tails", "3 Times A Charm"]
+
+
 # ---- session ----------------------------------------------------------------------
 
 def test_token_exp_reads_jwt():

@@ -7,8 +7,8 @@ ad-supported FAST service) into a content source for
 | Provider | What it lists |
 |---|---|
 | `pluto_live` | The live channels of the market (160 in ES) with now/next EPG, searchable by channel and by what's on right now |
-| `pluto_movies` | Movies on demand (search + full ficha: synopsis, cast, rating, poster) |
-| `pluto_series` | Series on demand (ficha + episodes per season; resolving the series plays its first episode) |
+| `pluto_movies` | Movies on demand: the portal's real catalog as a paginated showcase (661 titles in ES, 0.1.2) + search + full ficha (synopsis, cast, rating, poster) |
+| `pluto_series` | Series on demand: same real showcase (560 titles in ES) + search + ficha + episodes per season (resolving the series plays its first episode) |
 
 **No account, no password.** Everything — live, VOD, EPG, search, streams —
 works anonymously. That's the whole product: Pluto's free tier is ad-supported
@@ -44,14 +44,26 @@ config via `PUT /api/plugins/va_pluto/config`, or environment):
 | `GET /resolve?ref=live:…` / `movie:…` / `show:…` / `ep:…` | HLS URL for one of the plugin's refs |
 | `GET /detail?ref=movie:…` / `show:…` / `ep:…` | the ficha (`page=` picks a season for shows) |
 
-## A browsing source (0.1.1+)
+## A browsing source (0.1.1+, real catalog in 0.1.2)
 
 The providers implement `browse(query, limit, offset)` and declare `media`
 (`tv` / `movie` / `show`), so Pluto shows up as a source in Navegar and as a
 provider filter in Películas/Series — like va-tve. (0.1.0 shipped with
 `"capabilities": {"browse": false}` following the original brief; the owner
-asked for the sources on 19-dic, so the opt-out is gone.) Search, playback
-and Discover's live sampling work as before.
+asked for the sources on 19-dic, so the opt-out is gone.)
+
+**0.1.2 — `browse` without a query is the portal's own catalog, not a search
+slice.** Each on-demand category page of pluto.tv (Terror, Acción, Comedia…
+for movies; Crimen, Realities, Series… for shows) carries a poster-grid
+carousel («Comedia A-Z»…) with the whole category. The plugin reads the
+page's dehydrated first page + token, walks the rest through the portal's
+persisted `GetHybridCarouselData` (evidence in RESEARCH §7), and serves the
+exact `[offset, offset+limit)` slice the core's paging contract asks for —
+A-Z order inside each category, categories in the portal's nav order,
+deduped across categories. Verified live 19-dic: 661 movies / 560 series in
+ES, page 2 with zero repeats, ~7 s cold build cached 45 min. `browse` *with*
+a query keeps delegating to the search. Search, playback and Discover's live
+sampling work as before.
 
 ## How the Pluto API works (December 2026)
 
@@ -65,7 +77,10 @@ Next.js app; full research with live evidence in
 * **Data**: `POST https://pluto.tv/api/tn/app-shell/graphql/` with full
   queries (anonymous, `Origin/Referer: pluto.tv`): `channels` (grid +
   `currentListing`/`upcomingListing` = the now/next EPG), `channelCategories`,
-  `movieDetail`, `showHome`, `fullEpisodes`, `searchVODContent`.
+  `movieDetail`, `showHome`, `fullEpisodes`, `searchVODContent`. The showcase
+  calls (`browseNav`, `GetHybridCarouselData`) ride the same gateway but only
+  as **persisted documents** (`extensions.tnPersistedDocumentHash`, hashes
+  from the portal's `_app` bundle — see RESEARCH §7).
 * **Streams**: the playout gateway —
   live `GET ipv4.pluto.tv/api/tn/video/playout/v2/stitch/hls/channel/{videoContentId}/master.m3u8?jwt={sessionToken}`,
   VOD `…/v2/stitch/hls/episode/{contentId}/master.m3u8?jwt=…` (movies are
@@ -96,9 +111,14 @@ Or install it like any catalog plugin:
 * **Login (fase 2, not shipped)**: a Pluto account (Auth0 + Arkose) only adds
   a watchlist/profile. Nothing here needs it; if it ever ships, it will be an
   optional config block, never a requirement.
+* **Showcase hashes**: the poster-grid walk needs the portal's persisted
+  document hashes (`PERSISTED_HASHES`). If a portal redeploy rotates them the
+  showcase degrades to each category's first page (search and playback keep
+  working); refresh the hashes from the portal's `_app-*.js` bundle — the
+  recipe is in RESEARCH §7.
 
 ## Tests
 
-`python3 -m pytest` — offline: the GraphQL gateway and boot are mocked at
-their two seams with trimmed live responses (ES market, 2026-12-19) saved in
-`tests/fixtures/`.
+`python3 -m pytest` — offline: the GraphQL gateway, the boot call, the portal
+pages and the grid pages are mocked at their seams with trimmed live
+responses (ES market, 2026-12-19) saved in `tests/fixtures/`.

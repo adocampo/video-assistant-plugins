@@ -1,0 +1,84 @@
+{
+ "props": {
+  "pageProps": {
+   "dehydratedState": {
+    "queries": [
+     {
+      "queryKey": [
+       "poster-grid-data-es",
+       {
+        "token": "tok%2FenOpaque=tok%2FenOpaque=tok%2FenOpaque=",
+        "carouselParams": {
+         "position": "3",
+         "carouselPresentationStyle": "grid",
+         "isContentHighlightEnabled": true,
+         "title": "Crimen A-Z",
+         "model": "universalContent",
+         "carouselType": "grid",
+         "start": "0",
+         "rows": "2"
+        }
+       }
+      ],
+      "state": {
+       "data": {
+        "pageNumber": 0,
+        "items": [
+         {
+          "contentType": "show",
+          "href": "/shows/acorralada-las-ptv2/",
+          "id": "3220048",
+          "thumb": "https://wwwimage-us.plutostatic.tv/thumbnails/photos/w300-q80/pplcrn/ptvm/series/6654579cbacba500138bd50d/poster.jpg?format=webp",
+          "title": "Acorralada",
+          "showTitle": "Acorralada",
+          "description": "Fedora Garcés es una mujer que lo tenía todo, un marido al que amaba, dos hijas, una fábrica de perfumes y una vida cómoda; pero la envidia y la ambición de una mujer muy cercana a ella le arrebató todo lo que tenía y cambió su vida para siempre.",
+          "genre": "Telenovela",
+          "castNames": [],
+          "numSeasons": 1,
+          "premiereDate": "",
+          "regionalRating": {
+           "consumerAdvice": null,
+           "disclaimer": null,
+           "rating": "+12",
+           "ratingIcon": "",
+           "region": "",
+           "secondaryDescriptors": null,
+           "subratings": null
+          }
+         },
+         {
+          "contentType": "show",
+          "href": "/shows/agatha-christie-miss-marple-es/",
+          "id": "2740301",
+          "thumb": "https://wwwimage-us.plutostatic.tv/thumbnails/photos/w300-q80/pplcrn/ptvm/series/64abf9c8aab4dc001331ba33/standard2_3_1786012561868.jpg?format=webp",
+          "title": "Agatha Christie: Miss Marple ES",
+          "showTitle": "Agatha Christie: Miss Marple ES",
+          "description": "Una detective anciana resuelve casos criminales que han desconcertado a la policía, gracias a su aguda atención a los pequeños detalles.",
+          "genre": "Thriller",
+          "castNames": [],
+          "numSeasons": 6,
+          "premiereDate": "",
+          "regionalRating": {
+           "consumerAdvice": null,
+           "disclaimer": null,
+           "rating": "+7",
+           "ratingIcon": "",
+           "region": "",
+           "secondaryDescriptors": null,
+           "subratings": null
+          }
+         }
+        ],
+        "totalCount": 2,
+        "rowCount": 2,
+        "skippedCount": 0,
+        "title": "Crimen A-Z",
+        "pvrModel": null
+       }
+      }
+     }
+    ]
+   }
+  }
+ }
+}
