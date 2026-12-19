@@ -260,7 +260,11 @@ def test_register_wires_everything():
     assert api.shutdowns
 
 
-def test_manifest_declares_browse_false():
+def test_manifest_is_a_browsable_source():
+    # 0.1.0 shipped capabilities.browse:false (search-only, like va-yt); the
+    # owner asked on 19-dic for Pluto as a source in TV/Películas/Series, so
+    # the opt-out must stay gone: missing key or non-false = navigable.
     m = json.loads((Path(__file__).parent.parent / "va_pluto" / "manifest.json").read_text())
-    assert m["capabilities"]["browse"] is False
+    caps = m.get("capabilities") or {}
+    assert caps.get("browse", True) is not False
     assert m["domain"] == "va_pluto"

@@ -58,7 +58,7 @@ from zoneinfo import ZoneInfo
 import httpx
 from fastapi import APIRouter, HTTPException
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 log = logging.getLogger("va.pluto")
 

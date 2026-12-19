@@ -29,7 +29,7 @@
       "name": "Pluto TV",
       "description": "Pluto TV (el TV gratis de Paramount): canales en directo con EPG ahora/después, películas y series bajo demanda — ficha completa incluida. Sin cuenta ni contraseña: el modelo gratis lleva los anuncios cosidos en el propio HLS (se pasan tal cual, es el trato). Búsqueda por canal, por lo que echan ahora o por título VOD.",
       "stage": "experimental",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "pkg": "va-pluto",
       "pip": "git+https://github.com/adocampo/video-assistant-plugins.git#subdirectory=va-pluto",
       "icon": "https://raw.githubusercontent.com/adocampo/video-assistant-plugins/main/va-pluto/va_pluto/icon.png",

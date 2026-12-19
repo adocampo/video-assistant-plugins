@@ -44,12 +44,14 @@ config via `PUT /api/plugins/va_pluto/config`, or environment):
 | `GET /resolve?ref=live:…` / `movie:…` / `show:…` / `ep:…` | HLS URL for one of the plugin's refs |
 | `GET /detail?ref=movie:…` / `show:…` / `ep:…` | the ficha (`page=` picks a season for shows) |
 
-## Not a browsing source
+## A browsing source (0.1.1+)
 
-The manifest declares `"capabilities": {"browse": false}` (like va-yt): the
-catalog is search-driven, so the plugin doesn't show up in Navegar nor as a
-provider filter in Películas/Series. Search, playback and Discover's live
-sampling work normally.
+The providers implement `browse(query, limit, offset)` and declare `media`
+(`tv` / `movie` / `show`), so Pluto shows up as a source in Navegar and as a
+provider filter in Películas/Series — like va-tve. (0.1.0 shipped with
+`"capabilities": {"browse": false}` following the original brief; the owner
+asked for the sources on 19-dic, so the opt-out is gone.) Search, playback
+and Discover's live sampling work as before.
 
 ## How the Pluto API works (December 2026)
 
