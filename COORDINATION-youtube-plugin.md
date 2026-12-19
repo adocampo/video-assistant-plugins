@@ -523,3 +523,84 @@ ch:UC-szrWWIUhm8Imy9s8fWHng · Alán Barroso`, `file: {1231 s, [720,480,360,
 `{ok, sent:false}` sin tocar nada; sonda no-op (canal NO suscrito, DW
 Español) → 400 «No se ha podido anular la suscripción» — auth aceptada,
 mutación rechazada por su cuenta. pytest 163/163 (15 tests nuevos).
+
+## 0.14.0 — Lote 19-dic: el techo de 720 cae, cuatro mutaciones nuevas y la verificación sin caché
+
+**(1) El techo de calidad era nuestro, no de YouTube.** El owner no podía
+pasar de 720p y el culpable estaba en tres sitios del plugin: `_master_facts`
+solo anunciaba alturas ≤720 (de ahí sale el selector de la ficha),
+`_filter_master_avc1` podaba del master servido toda variante >720, y
+`hls_master` recortaba `?q=` a 720. El relay/horno nunca fue el problema (el
+canal RTVE mueve más bitrate por el horno a diario). Regla nueva
+(`_variant_served`): se queda TODA variante h264 (1080p incluido) y las
+VP9/AV1 **por encima** de la más alta h264 — en YouTube 1440p/4K solo existen
+como VP9/AV1 (sondeo vivo: el master de yt:WtL5BShchjU trae avc1 hasta
+1080p — avc1.640028, 2.35 Mbps — y vp09 en 1440p/2160p). Tras el filtro el
+ladder servido es [144,240,360,480,720,1080,1440,2160] con la entrada aún en
+144p (el suelo `?q=` sigue fijando la primera variante: el horno y el Show 5
+siguen seguros). Máximo real VERIFICADO: segmentos descargados del propio
+master — 1080p 1.645.752 B sha256 a9eb68cf…, 720p 800.504 B sha256
+c5b29091… (bytes distintos = peldaños distintos fluyendo). Lo que justificaba
+el techo (dos 1080p60 canibalizando el bucket por IP, campo del 15-dic) lo
+cubre hoy la guarda de serialización: un YouTube a la vez.
+
+**(2) Las cuatro mutaciones nuevas**, cada una con el cable que el propio
+YouTube usa (sondeado 19-dic con el bearer TV; cero mutaciones reales sobre
+la cuenta del owner — dry-runs y sondas no-op con id falso):
+
+- **Quitar del historial**: cada tesela del FEhistory lleva su comando de
+  borrado como `feedbackEndpoint.feedbackToken` dentro de su menú (15/15 de
+  una página viva; el toast de la tesela: «Se ha eliminado este elemento de
+  tu historial») → `POST /youtubei/v1/feedback {feedbackTokens:[tok]}` →
+  `feedbackResponses[0].isProcessed` es el sí. Un token basura responde 200
+  con `isProcessed:false` (no-op honesto, nunca éxito falso). Nota de
+  sondeo: `edit_playlist` con playlistId `"HL"` **no** es vía válida (400).
+  Si el token venía consumido (isProcessed false), se releen las páginas por
+  uno nuevo y se reintenta una vez; el mismo token no se POSTea dos veces.
+- **Quitar de «Continuar viendo»**: el TV no tiene superficie propia de
+  continue-watching (todos los browseId candidatos: 400, 18-dic); el
+  apartado son las teselas del historial con marca de reanudación
+  0<pct<100, y lo que saca una fila es que el vídeo esté TERMINADO — la
+  contabilidad de 0.13.0 (`_mark_watched`: /player downgraded + pings
+  playback + watchtime final=1) movió teselas reales 10%→100% y 93%→100%
+  (verificado 18-dic). Verificación: la marca ya no debe sentarse entre 0
+  y 100. Tesela ya terminada → no-op honesto (`sent:false`).
+- **Añadir a Ver más tarde**: `browse/edit_playlist {playlistId:"WL",
+  actions:[{action:"ACTION_ADD_VIDEO", videoId}]}` — exactamente la acción
+  que el menú de las propias teselas de historial del TV lleva
+  (playlistEditEndpoint). Idempotente: ya está → `verified:true, sent:false`
+  sin enviar. Sonda con id falso: 200 STATUS_SUCCEEDED pero no entra en la
+  lista (releídas 3 páginas: ausente) — la verificación por relectura es
+  obligatoria, el 200 no prueba nada.
+- **Like**: `like/like {target:{videoId}}` (el gemelo de removelike; id
+  falso → 400 INVALID_ARGUMENT: el endpoint está vivo y valida).
+  Idempotente igual que el anterior; verificación por likeStatus del /next.
+
+**(3) El bug del unlike y la regla nueva.** Reporte del owner: el primer
+unlike se verificó bien, el segundo respondió «enviado pero la lista aún lo
+muestra» sobre un cambio que SÍ había aterrizado. Causa: la relectura caía
+en las páginas cacheadas del apartado (`tvfeed:{bid}:{page}`, TTL 300) y en
+los walks profundos (`_tv_walks`). Fix — la regla que cumple TODA mutación
+(pedido expreso del owner: «verificar SIEMPRE saltando la caché, o invalidar
++ reintentar una vez antes de dimitir»): `_purge_tv_cache(bid)` tira páginas
+y walks del apartado antes de cada relectura, y `_verify_fresh` da una
+invalidar-reintentar (pausa 1.5 s) antes de admitir el fallo; `None` (YouTube
+no responde) es duda honesta y nunca reintenta hacia un éxito falso.
+
+**(4) Declaraciones y ficha.** `kind: "remove"|"add"` clavado en toda
+declaración (contrato 19-dic del core: la casa pinta sus iconos — quite →
+menos, like → pulgar, watch-later → reloj). Los dos ADDs viajan en
+sugeridos/historial/continuar-viendo (donde se descubren vídeos) y en la
+ficha: `detail()` anuncia `actions` y la ruta acepta la pseudo-sección
+`"detalle"` (propuesta al INBOX del core 19-dic; el core ya viste la ficha
+con las mutaciones del apartado de origen — `detalle` cubriría además
+búsqueda/paleta, donde no hay apartado). La ruta propaga el `sent:false` de
+los no-ops idempotentes (antes mentía con `sent:true` fijo).
+
+**Vivo (:8099 no tocado, cero aparatos físicos)**: verificación de calidad
+end-to-end con el master real (hashes arriba); sondas de endpoints con id
+falsos (like/like 400, /feedback isProcessed:false, edit_playlist ADD
+no-op confirmado ausente de WL). pytest 214/214 (16 tests nuevos: mapa de
+tokens por tesela, purge, retry exacto una vez, cada mutación con sus
+guardas 404/502, dry-runs que no tocan la red). Instalado en el venv del
+core; el reinicio de :8099 queda en manos del lane del core.
