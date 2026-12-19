@@ -77,16 +77,22 @@ honest row pointing at the login button. Endpoints:
 ``POST /api/x-yt/login/finish``, ``POST /api/x-yt/logout`` — plus the core's
 generic ``POST <router>/login`` / ``GET <router>/status`` convention.
 
-Row actions and watched-sync (0.12.0, wire fixed in 0.13.0): the hub's
-sections declare per-row mutations (quitar de Ver más tarde, quitar «me
-gusta») that ride ONE route, ``POST /api/x-yt/section/mutate``, with the
-unsubscribe's discipline — the browser's own innertube action,
-verification by re-reading YouTube, and a ``dry_run`` that never sends a
-byte. And anything played through VA marks itself watched on YouTube
-(setting ``sync_watched``, default on) through the TV app's own playback
-bookkeeping — a downgraded-TV-client ``/player`` mints the account
-session, then the playback + watchtime pings with ``final=1`` record it;
-fire-and-forget, a sync failure never touches the play.
+Row actions and watched-sync (0.12.0, wire fixed in 0.13.0, grown in
+0.14.0): the hub's sections declare per-row mutations — quitar de Ver más
+tarde, quitar «me gusta», quitar del historial (the tile's own
+feedbackEndpoint → /feedback), quitar de «Continuar viendo» (the TV
+watchtime bookkeeping finishing the video: the section is the 0<pct<100
+tiles) and the two ADDs — Me gusta and Añadir a Ver más tarde (also
+announced by the video card as ``actions``, section ``detalle``) — that
+ride ONE route, ``POST /api/x-yt/section/mutate``, with the unsubscribe's
+discipline — the browser's own innertube action, verification by re-reading
+YouTube through no cache (one invalidate-and-retry before admitting a miss),
+and a ``dry_run`` that never sends a byte. And anything played through VA
+marks itself watched on YouTube (setting ``sync_watched``, default on)
+through the TV app's own playback bookkeeping — a downgraded-TV-client
+``/player`` mints the account session, then the playback + watchtime pings
+with ``final=1`` record it; fire-and-forget, a sync failure never touches
+the play.
 
 The ladder's ceiling is the source's (0.14.0, owner's 19-dic lot): the
 relay used to cut every master at 720p, so no device could ever watch
@@ -874,6 +880,12 @@ async def _video_detail(ref: str) -> dict:
                 # the core grafts the resolve's announcement, but a detail
                 # that already knows the UC says it itself
                 **_channel_announce(info),
+                # the card's own actions (owner's 19-dic lot: the ADDs live
+                # above all in the ficha). Same declaration shape as the
+                # sections' mutations; they ride the same route as section
+                # "detalle" (contract proposed to the core's INBOX 19-dic —
+                # until the core renders them the key is simply ignored).
+                "actions": [dict(m) for m in _ADD_MUTATIONS],
                 "live": _is_live(info),
                 "html_url": f"https://www.youtube.com/watch?v={vid}"}
 
@@ -1704,9 +1716,22 @@ _INNERTUBE_PLAYER = "https://www.youtube.com/youtubei/v1/player"
 # The unlike action the TV client itself uses (probed 18-dic: 200 JSON with
 # a {target:{videoId}} body; a fake id is an idempotent no-op).
 _INNERTUBE_REMOVELIKE = "https://www.youtube.com/youtubei/v1/like/removelike"
+# The like side of the same pair (probed 19-dic with the TV bearer: a fake
+# id is a 400 INVALID_ARGUMENT — the endpoint is live and validates).
+_INNERTUBE_LIKE = "https://www.youtube.com/youtubei/v1/like/like"
+# The feedback sink: the TV history tiles carry their own remove-from-
+# history command as a feedbackEndpoint token (15/15 tiles of a live
+# FEhistory page, probed 19-dic — the tile's own toast reads «Se ha
+# eliminado este elemento de tu historial»). POSTing the token here is
+# exactly what the web's «Quitar del historial» button does; a garbage
+# token answers 200 with isProcessed:false (honest no-op).
+_INNERTUBE_FEEDBACK = "https://www.youtube.com/youtubei/v1/feedback"
 # The playlist editor (probed 18-dic: the route answers JSON on this API —
 # a fake setVideoId is a 400 on its merits, not a 404 dead path). Removing
-# from watch-later is ACTION_REMOVE_VIDEO with the row's own setVideoId.
+# from watch-later is ACTION_REMOVE_VIDEO with the row's own setVideoId;
+# adding is ACTION_ADD_VIDEO with the plain videoId (19-dic: the TV history
+# tiles' own menu carries exactly that playlistEditEndpoint — WL /
+# ACTION_ADD_VIDEO is YouTube's own «Añadir a Ver más tarde»).
 _INNERTUBE_EDIT_PLAYLIST = ("https://www.youtube.com/youtubei/v1/"
                             "browse/edit_playlist")
 _TV_CLIENT = {"clientName": "TVHTML5", "clientVersion": "7.20250110.00.00"}
@@ -1879,6 +1904,30 @@ def _tile_set_video_ids(payload) -> dict:
     return out
 
 
+def _tile_feedback_tokens(payload) -> dict:
+    """videoId → feedbackToken for every tile that carries one. The TV
+    history tiles hide their own «Quitar del historial» command as a
+    feedbackEndpoint inside the tile's menu (15/15 tiles of a live
+    FEhistory page, probed 19-dic; the tile's toast: «Se ha eliminado
+    este elemento de tu historial») — POSTing the token to /feedback is
+    the removal itself. Walk per tile so each token is owned by the video
+    whose tile carries it."""
+    out: dict = {}
+    tiles: list = []
+    _walk_key(payload, "tileRenderer", tiles)
+    for t in tiles:
+        vids: list = []
+        _walk_key(t, "videoId", vids)
+        toks: list = []
+        _walk_key(t, "feedbackEndpoint", toks)
+        tok = next((x.get("feedbackToken") for x in toks
+                    if isinstance(x, dict) and x.get("feedbackToken")), None)
+        vid = next((str(v) for v in vids if isinstance(v, str)), "")
+        if vid and tok:
+            out.setdefault(vid, str(tok))
+    return out
+
+
 async def _innertube_payload(browse_id: str) -> dict | None:
     """One TV-client browse, raw (5-min cache), authenticated with the
     device-flow token. None when there's no session or Google says no —
@@ -1972,6 +2021,7 @@ async def _tv_feed_page(bid: str, page: int) -> dict:
         return {"items": items, "token": token,
                 "progress": prog,
                 "setvids": _tile_set_video_ids(payload),
+                "feedbacks": _tile_feedback_tokens(payload),
                 "promo": _tv_promo_text(payload) if page == 0 else None}
 
     return await _cached(f"tvfeed:{bid}:{page}", TTL_FEED, fetch)
@@ -2285,8 +2335,19 @@ async def _unsubscribe_channel(uc: str, dry_run: bool = False) -> dict:
 #     merits); the real setVideoId rides the watch-later page itself;
 #   /next exposes the like button (likeButtonRenderer.likeStatus), which is
 #     what the unlike verification re-reads.
+# The 19-dic lot adds like (/like/like), add-to-watch-later (edit_playlist
+# ACTION_ADD_VIDEO — the history tiles' own menu action, probed live),
+# remove-from-history (the tile's feedbackEndpoint token → /feedback, probed
+# live) and remove-from-«Continuar viendo» (the 0.13.0 watchtime bookkeeping
+# finishing the video: the section is the 0<pct<100 tiles, so 100% is out).
+# And the unlike bug of the 19-dic (first unlike verified, second answered
+# "sent but the list still shows it") fixed the rule every mutation obeys
+# here: verification NEVER reads our own cache (_purge_tv_cache before every
+# re-read) and gets one invalidate-and-retry before admitting defeat.
 
 _WL_SCAN_PAGES = 40   # watch-later pages scanned for a row (≈1000 videos)
+_HIST_SCAN_PAGES = 40  # history pages scanned for a row (same budget)
+VERIFY_RETRY_PAUSE = 1.5  # Google's own lag between a write and its reads
 
 
 def _video_id_of(ref: str) -> str:
@@ -2298,6 +2359,33 @@ def _video_id_of(ref: str) -> str:
     if not re.fullmatch(r"[\w-]{6,20}", s):
         raise ValueError("ref debe ser un vídeo (yt:<video_id>)")
     return s
+
+
+def _purge_tv_cache(bid: str) -> None:
+    """Throw away every cached page of a TV feed AND every deep walk riding
+    it: a mutation's verification must read YouTube, never our own cache.
+    The unlike bug (19-dic): the second unlike re-read the section's cached
+    pages, still saw the row, and honestly reported "sent but still there"
+    for a change that had landed. Purging is also what makes the next grid
+    read honest for the user."""
+    for k in [k for k in _cache if str(k).startswith(f"tvfeed:{bid}:")]:
+        _cache.pop(k, None)
+    for k in [k for k in _tv_walks if str(k).startswith(f"{bid}:")]:
+        _tv_walks.pop(k, None)
+
+
+async def _verify_fresh(check) -> bool | None:
+    """Run a mutation's verification; when it says the change did NOT land,
+    wait a beat and run it again before admitting defeat (owner's 19-dic:
+    "invalidar + reintentar una vez antes de dimitir"). ``check`` must
+    always read YouTube fresh itself (purge first); this adds the one
+    retry for Google's own write/read lag. None (couldn't read) is honest
+    uncertainty and never retries into a fake answer."""
+    v = await check()
+    if v is False:
+        await asyncio.sleep(VERIFY_RETRY_PAUSE)
+        v = await check()
+    return v
 
 
 async def _innertube_mutation(url: str, body: dict) -> tuple[int, dict]:
@@ -2353,17 +2441,38 @@ async def _like_status(vid: str) -> bool | None:
 
 async def _unlike_video(vid: str) -> dict:
     """Take the «me gusta» off one video, with verification: after the POST
-    the like button is re-read from YouTube — it must no longer say LIKE."""
+    the like button is re-read from YouTube — it must no longer say LIKE.
+    The re-read is a live /next (nothing of ours caches it) and gets the
+    one retry anyway: the unlike bug of the 19-dic was a single stale read
+    doubting a change that had landed."""
     status, data = await _innertube_mutation(_INNERTUBE_REMOVELIKE,
                                              {"target": {"videoId": vid}})
     if err := data.get("error"):
         return {"ok": False, "detail": str(err)}
-    verified: bool | None = None
-    liked = await _like_status(vid)
-    if liked is not None:
-        verified = not liked
+
+    async def check() -> bool | None:
+        liked = await _like_status(vid)
+        return None if liked is None else not liked
+
     return {"ok": True, "sent": True, "detail": "like/removelike 200",
-            "verified": verified}
+            "verified": await _verify_fresh(check)}
+
+
+async def _like_video(vid: str) -> dict:
+    """Give the «me gusta» to one video (the owner's 19-dic lot: an ADD
+    action). Already liked is an honest no-op — verified true, nothing
+    sent (the action is idempotent from the UI's point of view). After a
+    real like the button is re-read from YouTube and must say LIKE, with
+    the standard one retry."""
+    if await _like_status(vid):
+        return {"ok": True, "sent": False, "verified": True,
+                "detail": "ya tenía «me gusta»"}
+    status, data = await _innertube_mutation(_INNERTUBE_LIKE,
+                                             {"target": {"videoId": vid}})
+    if err := data.get("error"):
+        return {"ok": False, "detail": str(err)}
+    return {"ok": True, "sent": True, "detail": "like/like 200",
+            "verified": await _verify_fresh(lambda: _like_status(vid))}
 
 
 async def _watch_later_scan(vid: str) -> tuple[bool, str]:
@@ -2425,14 +2534,186 @@ async def _watch_later_remove(vid: str) -> dict:
                       "setVideoId": set_vid}]})
     if err := data.get("error"):
         return {"ok": False, "detail": str(err)}
-    # the verification must read YouTube, not our own cache
-    for p in range(_WL_SCAN_PAGES + 1):
-        _cache.pop(f"tvfeed:VLWL:{p}", None)
-    still = await _watch_later_has(vid)
+
+    async def check() -> bool | None:
+        _purge_tv_cache("VLWL")     # the verification reads YouTube, never us
+        return await _watch_later_has(vid)
+
+    still = await _verify_fresh(check)
     verified = None if still is None else not still
     return {"ok": True, "sent": True,
             "detail": "edit_playlist ACTION_REMOVE_VIDEO 200",
             "verified": verified}
+
+
+async def _watch_later_add(vid: str) -> dict:
+    """Add one video to Ver más tarde (the owner's 19-dic lot: an ADD
+    action). The wire is the TV's own menu action — the history tiles
+    carry exactly playlistEditEndpoint {WL, ACTION_ADD_VIDEO} (probed
+    live 19-dic). Already there is an honest no-op; after a real add the
+    cached pages are purged and the list re-read: the video must be there
+    for verified to be true."""
+    if await _watch_later_has(vid):
+        return {"ok": True, "sent": False, "verified": True,
+                "detail": "ya estaba en Ver más tarde"}
+    status, data = await _innertube_mutation(
+        _INNERTUBE_EDIT_PLAYLIST,
+        {"playlistId": "WL",
+         "actions": [{"action": "ACTION_ADD_VIDEO", "videoId": vid}]})
+    if err := data.get("error"):
+        return {"ok": False, "detail": str(err)}
+
+    async def check() -> bool | None:
+        _purge_tv_cache("VLWL")
+        return await _watch_later_has(vid)
+
+    there = await _verify_fresh(check)
+    return {"ok": True, "sent": True,
+            "detail": "edit_playlist ACTION_ADD_VIDEO 200",
+            "verified": there}
+
+
+async def _history_scan(vid: str) -> tuple[bool, str, int]:
+    """(row seen, feedbackToken, page) for one video in the watch history:
+    walks the TV history pages (the same cache the section rides) until the
+    row's own removal token shows up or the feed says stop. The page comes
+    back so the verification knows how deep the row lived — re-reading to
+    that depth is enough to see it gone."""
+    ref = f"yt:{vid}"
+    seen_row = False
+    for p in range(_HIST_SCAN_PAGES):
+        try:
+            pg = await _tv_feed_page("FEhistory", p)
+        except LookupError:
+            break
+        if (tok := (pg.get("feedbacks") or {}).get(vid)):
+            return True, tok, p
+        if any(it["ref"] == ref for it in pg["items"]):
+            seen_row = True
+        if not pg.get("token"):
+            break
+    return seen_row, "", 0
+
+
+async def _history_has(vid: str, pages: int) -> bool | None:
+    """Re-read the first ``pages`` pages of the history (the caller purged
+    first): does the video still show up? None when not even page 0
+    answered: honest uncertainty."""
+    ref = f"yt:{vid}"
+    answered = False
+    for p in range(max(1, pages)):
+        try:
+            pg = await _tv_feed_page("FEhistory", p)
+        except LookupError:
+            break
+        answered = True
+        if any(it["ref"] == ref for it in pg["items"]):
+            return True
+        if not pg.get("token"):
+            break
+    return False if answered else None
+
+
+async def _innertube_feedback(token: str) -> tuple[bool, str]:
+    """One feedback token through /feedback (the TV history tiles' own
+    removal command). YouTube answers 200 with feedbackResponses;
+    isProcessed is the yes, and a stale or garbage token says false —
+    never a fake success."""
+    status, data = await _innertube_mutation(_INNERTUBE_FEEDBACK,
+                                             {"feedbackTokens": [token]})
+    if err := data.get("error"):
+        return False, str(err)
+    res = data.get("feedbackResponses") or [{}]
+    if res[0].get("isProcessed"):
+        return True, "feedback isProcessed"
+    return False, "YouTube no procesó el token del historial"
+
+
+async def _history_remove(vid: str) -> dict:
+    """Take one video out of the watch history (the owner's 19-dic lot).
+    The wire is the tile's own command: every FEhistory tile carries a
+    feedbackEndpoint token (its toast: «Se ha eliminado este elemento de
+    tu historial») and /feedback honors it — the same call the web's
+    «Quitar del historial» makes (probed live 19-dic: 15/15 tiles carry
+    the token; a garbage token answers isProcessed:false). The row must be
+    in the history (404 otherwise); after the POST the cached pages and
+    walks are purged and the feed re-read to the depth the row lived at:
+    the video must be gone for verified to be true."""
+    found, token, page = await _history_scan(vid)
+    if not found:
+        raise LookupError("ese vídeo no está en tu historial")
+    if not token:
+        return {"ok": False,
+                "detail": "YouTube no expone el identificador de historial "
+                          "de ese vídeo desde este cliente: no se ha "
+                          "enviado nada"}
+    ok, detail = await _innertube_feedback(token)
+    if not ok:
+        # an already-consumed token says isProcessed:false: one fresh read
+        # of the pages (new token) and one retry before admitting it
+        _purge_tv_cache("FEhistory")
+        _, token2, page2 = await _history_scan(vid)
+        if token2 and token2 != token:
+            page = max(page, page2)
+            ok, detail = await _innertube_feedback(token2)
+    if not ok:
+        return {"ok": False, "detail": detail}
+
+    async def check() -> bool | None:
+        _purge_tv_cache("FEhistory")
+        return await _history_has(vid, page + 1)
+
+    still = await _verify_fresh(check)
+    verified = None if still is None else not still
+    return {"ok": True, "sent": True, "detail": "feedback 200",
+            "verified": verified}
+
+
+async def _continue_scan(vid: str) -> tuple[bool, int | None, int]:
+    """(in the history, resume pct or None, page) for one video: the same
+    pages «Continuar viendo» rides, stopped at the row."""
+    ref = f"yt:{vid}"
+    for p in range(_RESUME_PAGES):
+        try:
+            pg = await _tv_feed_page("FEhistory", p)
+        except LookupError:
+            break
+        if any(it["ref"] == ref for it in pg["items"]):
+            return True, (pg.get("progress") or {}).get(ref), p
+        if not pg.get("token"):
+            break
+    return False, None, 0
+
+
+async def _continue_remove(vid: str) -> dict:
+    """Take one video out of «Continuar viendo» (the owner's 19-dic lot).
+    The mechanism is the one YouTube itself uses — the TV client has no
+    continue-watching surface of its own (every browseId answered 400,
+    probed 18-dic): the section is the history tiles whose own resume mark
+    says 0<pct<100, and what takes a row out is the video being FINISHED.
+    The 0.13.0 watchtime bookkeeping (downgraded /player + playback/watchtime
+    pings) moved real tiles from 10% to 100% and 93% to 100% (live-verified
+    18-dic) — that is exactly out of the filter: the row stays in the
+    history, it simply stops being half-watched. Verification re-reads the
+    history fresh: the tile's mark must no longer sit between 0 and 100."""
+    in_hist, pct, _page = await _continue_scan(vid)
+    if not in_hist:
+        raise LookupError("ese vídeo no está en tu historial")
+    if pct is None or not (0 < pct < 100):
+        return {"ok": True, "sent": False, "verified": True,
+                "detail": "ya no estaba a medias en el historial"}
+    await _mark_watched(vid)   # the TV's own bookkeeping: finish the video
+
+    async def check() -> bool | None:
+        _purge_tv_cache("FEhistory")
+        in_h, p2, _ = await _continue_scan(vid)
+        if not in_h:
+            return None        # the feed won't say: honest uncertainty
+        return p2 is None or not (0 < p2 < 100)
+
+    return {"ok": True, "sent": True,
+            "detail": "marcado como visto (contabilidad del cliente TV)",
+            "verified": await _verify_fresh(check)}
 
 
 # ---- channel card: metadata, dates, real pages ---------------------------------------
@@ -3302,12 +3583,42 @@ _MAIN_SECTION = "sugeridos"
 # opaque action the core sends back to POST /section/mutate, the button
 # label, and an optional mdi glyph. Only sections whose rows the route can
 # actually act on declare anything — a declaration without a working action
-# is a dead button, and the core retires those.
+# is a dead button, and the core retires those. The ``kind`` (the core's
+# 19-dic contract) pins the semantics so the house paints its own icons
+# (quitar → minus, like → thumb-up, watch-later → clock-plus) without
+# guessing from words: verified-true on a remove empties the row from the
+# grid; on an add it confirms and the row stays.
+# The 19-dic lot adds the four new actions (remove from Historial, remove
+# from Continuar viendo, and the two ADDs — watch-later and like — where
+# discovery happens: the rows you meet without having asked). The ADDs also
+# ride the pseudo-section "detalle": the video card's own actions (the
+# contract proposed to the core's INBOX 19-dic — the core doesn't know it
+# yet; sections() never publishes it, the route already honors it).
+_ADD_MUTATIONS = [
+    {"action": "watch-later", "kind": "add", "label": "Añadir a Ver más tarde",
+     "icon": "mdi-bookmark-plus-outline"},
+    {"action": "like", "kind": "add", "label": "Me gusta",
+     "icon": "mdi-thumb-up-outline"},
+]
 _SECTION_MUTATIONS = {
-    "ver-mas-tarde": [{"action": "remove", "label": "Quitar de Ver más tarde",
+    "sugeridos": [dict(m) for m in _ADD_MUTATIONS],
+    "ver-mas-tarde": [{"action": "remove", "kind": "remove",
+                       "label": "Quitar de Ver más tarde",
                        "icon": "mdi-bookmark-remove-outline"}],
-    "me-gustan": [{"action": "unlike", "label": "Quitar «me gusta»",
+    "historial": [{"action": "remove", "kind": "remove",
+                   "label": "Quitar del historial",
+                   "icon": "mdi-delete-outline"}]
+    + [dict(m) for m in _ADD_MUTATIONS],
+    "me-gustan": [{"action": "unlike", "kind": "remove",
+                   "label": "Quitar «me gusta»",
                    "icon": "mdi-thumb-down-outline"}],
+    "continuar-viendo": [{"action": "remove", "kind": "remove",
+                          "label": "Quitar de Continuar viendo",
+                          "icon": "mdi-eye-off-outline"}]
+    + [dict(m) for m in _ADD_MUTATIONS],
+    # the video card (ficha): the route accepts it today; the core picks it
+    # up when the detail-actions contract lands (INBOX 19-dic proposal).
+    "detalle": [dict(m) for m in _ADD_MUTATIONS],
 }
 
 # The Discover opt-in (owner's 18-dic refinement): the plugin's Continuar
@@ -4053,8 +4364,17 @@ async def section_mutate(request: Request):
     discipline — the browser's own innertube action, ``verified`` from a
     fresh re-read of YouTube (true is the only answer that removes the row
     from the grid), and ``dry_run`` proving the wiring without sending a
-    byte. Errors: 400 no session / unknown section-action / bad ref, 404
-    the row isn't in the section, 502 YouTube refused the mutation."""
+    byte. The 19-dic lot: ver-mas-tarde/me-gustan keep their actions;
+    historial and continuar-viendo answer ``remove`` (the tile's own
+    /feedback token and the watchtime bookkeeping that finishes the
+    video); ``like`` and ``watch-later`` are the ADDs (idempotent: already
+    there answers verified true without sending anything) and ride
+    sugeridos/historial/continuar-viendo plus the pseudo-section
+    ``detalle`` (the video card — proposal in the core's INBOX). Every
+    verification re-reads YouTube through no cache at all, with one
+    invalidate-and-retry before it says false. Errors: 400 no session /
+    unknown section-action / bad ref, 404 the row isn't in the section,
+    502 YouTube refused the mutation."""
     try:
         body = await request.json()
     except Exception:  # noqa: BLE001 — no body: nothing to act on
@@ -4080,15 +4400,23 @@ async def section_mutate(request: Request):
     try:
         if action == "unlike":
             res = await _unlike_video(vid)
-        else:
+        elif action == "like":
+            res = await _like_video(vid)
+        elif action == "watch-later":
+            res = await _watch_later_add(vid)
+        elif section == "historial":
+            res = await _history_remove(vid)
+        elif section == "continuar-viendo":
+            res = await _continue_remove(vid)
+        else:   # ver-mas-tarde (the only other section declaring "remove")
             res = await _watch_later_remove(vid)
     except LookupError as e:
         raise HTTPException(404, str(e)) from e
     if not res["ok"]:
         raise HTTPException(502, f"YouTube no ha completado la acción: "
                                  f"{res.get('detail')}")
-    return {"ok": True, "dry_run": False, "sent": True, **out,
-            "detail": res.get("detail"), "verified": res.get("verified")}
+    return {"ok": True, "dry_run": False, "sent": res.get("sent", True),
+            **out, "detail": res.get("detail"), "verified": res.get("verified")}
 
 
 @router.get("/status")

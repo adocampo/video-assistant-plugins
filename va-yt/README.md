@@ -47,11 +47,18 @@ session, the Continuar viendo section declares `"discover": true` in
 continue-watching row. Off (the default) the flag doesn't exist and
 Discover never sees the plugin.
 
-Two sections declare **per-row actions** (the core's mutation contract): Ver
-más tarde offers *Quitar de Ver más tarde* and Vídeos que me gustan offers
-*Quitar «me gusta»* — both ride the single `POST /api/x-yt/section/mutate`
-route below, with the unsubscribe's discipline (verification by re-reading
-YouTube, `dry_run` that sends nothing).
+The personal sections declare **per-row actions** (the core's mutation
+contract), all riding the single `POST /api/x-yt/section/mutate` route below
+with the unsubscribe's discipline (verification by re-reading YouTube through
+no cache, `dry_run` that sends nothing): Ver más tarde offers *Quitar de Ver
+más tarde*, Vídeos que me gustan offers *Quitar «me gusta»*, Historial offers
+*Quitar del historial* (0.14.0: the tile's own feedbackEndpoint token →
+`/feedback`), Continuar viendo offers *Quitar de Continuar viendo* (0.14.0:
+the TV bookkeeping finishing the video — the section is the half-watched
+tiles), and every section whose rows are plain videos (Sugeridos, Historial,
+Continuar viendo) offers the two ADDs — *Me gusta* and *Añadir a Ver más
+tarde*. The video card (`detail()`) announces the same two ADDs as its own
+`actions` (pseudo-section `detalle`, contract proposed to the core 19-dic).
 
 The manifest declares `capabilities: {"browse": false}`: YouTube is searched
 and played, not navigated, so it stays out of Navegar, the «add source»
@@ -249,6 +256,27 @@ form on the plugin card):
    `final=1` record the view. Proven live 18-dic through the plugin's
    own `_mark_watched`: history tiles moved 10 %→100 % and 93 %→100 %,
    and the marked video leaves the continue-watching feed.
+* **The 19-dic lot (0.14.0)**: three things. *The ceiling is the source's*:
+  the relay used to cut every VOD master at 720p (three places, all ours),
+  so no device could ever watch 1080 — now every h264 rung stays and the
+  VP9/AV1 rungs above the tallest h264 ride along (YouTube's 1440p/4K are
+  VP9-only; verified live against a real master: served ladder
+  [144…1080 h264, 1440, 2160], real 1080p segments flowing through the
+  relay). The `?q=` floor still decides the oven's entry point. *Four new
+  row actions*: quitar del historial (every FEhistory tile carries its own
+  removal as a feedbackEndpoint token — 15/15 of a live page; `/feedback`
+  honors it, `isProcessed` is the yes), quitar de «Continuar viendo» (the
+  0.13.0 bookkeeping finishing the video: 100 % is out of the 0<pct<100
+  filter), and the two ADDs — *Me gusta* (`like/like`, the counterpart of
+  removelike) and *Añadir a Ver más tarde* (`edit_playlist`
+  ACTION_ADD_VIDEO — the history tiles' own menu action). The ADDs are
+  idempotent (already there answers verified without sending) and ride
+  Sugeridos/Historial/Continuar viendo plus the ficha (`detalle`). *The
+  unlike bug got fixed*: the second unlike re-read the section's cached
+  pages, still saw the row, and honestly reported "sent but still there"
+  for a change that HAD landed — now every mutation's verification purges
+  the feed's pages and walks before re-reading, and gets one
+  invalidate-and-retry before admitting a miss.
 * **Seek**: the relay stitches from any Range offset, so a player that
   seeks natively (ExoPlayer, ffmpeg, the browser) just re-opens with
   `Range: bytes=N-` and lands where it asked. A dumb device without a seek
@@ -271,8 +299,8 @@ form on the plugin card):
   (subscriptions, home feed, watch-later, history, liked, half-watched) —
   no downloads, no DRM, no uploads. The writes are the owner's explicit
   ones: `POST /unsubscribe` (leaving a channel), `POST /section/mutate`
-  (quitar de Ver más tarde, unlike — only when the core's row button is
-  pressed) and the watched-sync the `sync_watched` setting turns on. Each
+  (the row actions above — only when the core's row button is pressed) and
+  the watched-sync the `sync_watched` setting turns on. Each
   one carries the verification above; nothing else ever touches the
   account.
 * Age-restricted videos may fail without a logged-in account; with the TV-code
@@ -290,7 +318,7 @@ form on the plugin card):
 | `GET /vod/{vid}/{tok}/media.{ext}` | the VOD relay: re-proxies the googlevideo file with the Range normalized (open-ended → bounded) and the UA/Referer applied; `?start=N` answers the cut version (TS, copy) for devices that can't jump |
 | `GET /vod/{vid}/{tok}/subs/N.vtt` | one subtitle track as WebVTT, re-proxied (the timedtext origin needs the same headers as the media) |
 | `POST /unsubscribe` | **a mutation** (owner's 18-dic lot): `{"channel": "ch:UC…", "dry_run": bool?}` unsubscribes the active account from that channel through innertube (the browser's own endpoint, the TV token as auth). Strict contract: the channel must be in the subscription list (404 otherwise), and the answer carries `verified` — the list re-read from YouTube after the call, the channel gone. `dry_run` proves the wiring without sending a byte. Errors: 400 no session/bad ref, 404 not subscribed, 502 YouTube refused |
-| `POST /section/mutate` | **the row actions** (the core's mutation contract): `{"section": "ver-mas-tarde"|"me-gustan", "ref": "yt:<id>", "action": "remove"|"unlike", "dry_run": bool?}`. One route for every declared mutation, same discipline as the unsubscribe: the browser's own innertube action (`like/removelike`, `browse/edit_playlist` with the row's own setVideoId), `verified` from a fresh re-read of YouTube (only `true` removes the row from the grid), `dry_run` sends not even a read. Errors: 400 no session / section doesn't declare the action / bad ref, 404 the row isn't in the section, 502 YouTube refused or won't hand the setVideoId |
+| `POST /section/mutate` | **the row actions** (the core's mutation contract): `{"section": "ver-mas-tarde"|"me-gustan"|"historial"|"continuar-viendo"|"sugeridos"|"detalle", "ref": "yt:<id>", "action": "remove"|"unlike"|"like"|"watch-later", "dry_run": bool?}` — the section declares which actions it offers (see the per-row actions above). One route for every declared mutation, same discipline as the unsubscribe: the browser's own innertube action (`like/removelike`, `like/like`, `browse/edit_playlist` with the row's own setVideoId, `/feedback` with the history tile's own token, the watchtime bookkeeping for continue-watching), `verified` from a fresh re-read of YouTube through **no cache** (pages and walks purged first, one invalidate-and-retry before a false; only `true` removes the row from the grid), `dry_run` sends not even a read. The ADDs (`like`, `watch-later`) are idempotent: already there answers verified `true` with `sent: false`. Errors: 400 no session / section doesn't declare the action / bad ref, 404 the row isn't in the section, 502 YouTube refused or won't hand the row's own id |
 
 ## Installing
 

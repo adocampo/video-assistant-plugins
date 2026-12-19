@@ -2081,6 +2081,24 @@ async def test_video_detail_card(monkeypatch):
     assert d["channel"] == "Canal"
 
 
+async def test_video_detail_announces_the_add_actions(monkeypatch):
+    """The ficha is where the ADDs are decided (owner's 19-dic: «añadir a
+    Ver más tarde» and «me gusta» above all in the card): detail() carries
+    the same declaration the sections ride, and the route already honors
+    them under the pseudo-section ``detalle`` — the core grafts them when
+    the contract lands (INBOX 19-dic)."""
+    patch_extract(monkeypatch, lambda url, extra: {
+        "id": "qdfXYN5kMBY", "title": "Un vídeo", "live_status": "not_live",
+        "thumbnails": []})
+    d = await va._video_detail("yt:qdfXYN5kMBY")
+    assert d["actions"] == [
+        {"action": "watch-later", "kind": "add",
+         "label": "Añadir a Ver más tarde",
+         "icon": "mdi-bookmark-plus-outline"},
+        {"action": "like", "kind": "add", "label": "Me gusta",
+         "icon": "mdi-thumb-up-outline"}]
+
+
 # ---- account sections ---------------------------------------------------------------
 
 FEED_ITEMS = {"entries": [
@@ -2199,20 +2217,39 @@ async def test_hub_sections_list_the_apartados():
 async def test_hub_sections_declare_their_row_actions():
     """The core's mutation contract: a section declares mutations only for
     actions its rows support, each with an opaque action, a label and an
-    icon — and the single /section/mutate route honors exactly these."""
+    icon — and the single /section/mutate route honors exactly these.
+    The 19-dic lot: historial and continuar-viendo gain their own remove,
+    and the two ADDs (watch-later, like) ride every section where videos
+    show up without having been asked for."""
     secs = {s["id"]: s for s in await va.YoutubeProvider().sections()}
     assert secs["ver-mas-tarde"]["mutations"] == [
-        {"action": "remove", "label": "Quitar de Ver más tarde",
+        {"action": "remove", "kind": "remove", "label": "Quitar de Ver más tarde",
          "icon": "mdi-bookmark-remove-outline"}]
     assert secs["me-gustan"]["mutations"] == [
-        {"action": "unlike", "label": "Quitar «me gusta»",
+        {"action": "unlike", "kind": "remove", "label": "Quitar «me gusta»",
          "icon": "mdi-thumb-down-outline"}]
-    for sid in ("sugeridos", "suscripciones", "historial", "continuar-viendo"):
-        assert "mutations" not in secs[sid]
+    adds = [{"action": "watch-later", "kind": "add",
+             "label": "Añadir a Ver más tarde",
+             "icon": "mdi-bookmark-plus-outline"},
+            {"action": "like", "kind": "add", "label": "Me gusta",
+             "icon": "mdi-thumb-up-outline"}]
+    assert secs["sugeridos"]["mutations"] == adds
+    assert secs["historial"]["mutations"] == [
+        {"action": "remove", "kind": "remove", "label": "Quitar del historial",
+         "icon": "mdi-delete-outline"}] + adds
+    assert secs["continuar-viendo"]["mutations"] == [
+        {"action": "remove", "kind": "remove",
+         "label": "Quitar de Continuar viendo",
+         "icon": "mdi-eye-off-outline"}] + adds
+    assert "mutations" not in secs["suscripciones"]
+    # the ficha's pseudo-section is the route's business, never published
+    # as a hub tab (sections() only walks _HUB_SECTIONS)
+    assert "detalle" in va._SECTION_MUTATIONS
+    assert "detalle" not in secs
     # every declared (section, action) is one the route accepts
     for sid, ms in va._SECTION_MUTATIONS.items():
         for m in ms:
-            assert m.keys() == {"action", "label", "icon"}
+            assert m.keys() == {"action", "kind", "label", "icon"}
     # the route is mounted (a declaration without the route is a lie the
     # core retires): same router as the unsubscribe
     paths = {r.path for r in va.router.routes}
@@ -3225,11 +3262,12 @@ async def test_unsubscribe_input_guards(monkeypatch):
 
 # ---- the 0.12 hub: A media, Sugeridos on the TV home, mutations, watched-sync --------
 
-def _hist_tile(vid, pct=None, set_vid=None, dur=None):
+def _hist_tile(vid, pct=None, set_vid=None, dur=None, feedback=None):
     """One TV history/watch-later tile: optional resume mark (the
-    «Continuar viendo» signal), optional duration overlay and optional
-    playlist setVideoId (what edit_playlist removes by), all in the shapes
-    the live TV payloads carry (probed 18-dic)."""
+    «Continuar viendo» signal), optional duration overlay, optional
+    playlist setVideoId (what edit_playlist removes by) and optional
+    feedbackEndpoint token (the tile's own «Quitar del historial»,
+    probed 19-dic), all in the shapes the live TV payloads carry."""
     overlays = []
     if pct is not None:
         overlays.append({"thumbnailOverlayResumePlaybackRenderer":
@@ -3240,11 +3278,18 @@ def _hist_tile(vid, pct=None, set_vid=None, dur=None):
     ep = {"watchEndpoint": {"videoId": vid}}
     if set_vid:
         ep["watchEndpoint"]["playlistSetVideoId"] = set_vid
-    return {"tileRenderer": {
+    tile = {"tileRenderer": {
         "onSelectCommand": ep,
         "metadata": {"tileMetadataRenderer":
                      {"title": {"simpleText": f"V {vid}"}}},
         "header": {"tileHeaderRenderer": {"thumbnailOverlays": overlays}}}}
+    if feedback:
+        tile["tileRenderer"]["tileContextMenu"] = {
+            "menuRenderer": {"serviceEndpointControls": [{
+                "text": {"simpleText": "Quitar del historial"},
+                "serviceEndpoint": {"feedbackEndpoint": {
+                    "feedbackToken": feedback, "contentId": vid}}}]}}
+    return tile
 
 
 def test_tile_progress_reads_the_resume_marks():
@@ -3567,6 +3612,384 @@ async def test_mutate_watch_later_without_set_video_id_is_honest(monkeypatch):
     assert ei.value.status_code == 502
     assert "identificador" in ei.value.detail
     assert all(p[0] != va._INNERTUBE_EDIT_PLAYLIST for p in posts)
+
+
+# ---- 19-dic lot: the new mutations and the cache-free verification ----------------------
+
+def test_tile_feedback_tokens_maps_tiles_to_their_removal_token():
+    """Every TV history tile hides its own «Quitar del historial» token in
+    the tile's menu (probed live 19-dic: 15/15 tiles carry one): the map is
+    built per tile, so each token is owned by the video whose tile carries
+    it."""
+    payload = {"x": {"tiles": [
+        _hist_tile("aaa111aaa111", feedback="TOK-A"),
+        _hist_tile("bbb222bbb222"),
+        _hist_tile("ccc333ccc333", feedback="TOK-C")]}}
+    assert va._tile_feedback_tokens(payload) == {
+        "aaa111aaa111": "TOK-A", "ccc333ccc333": "TOK-C"}
+
+
+def test_purge_tv_cache_clears_pages_and_walks():
+    """A verification must read YouTube, not us: purging a feed throws its
+    cached pages AND the deep walks riding it away (the walk's cumulative
+    list is a cache too — the unlike bug re-read through stale copies).
+    Other feeds' caches are untouched."""
+    va._cache["tvfeed:FEhistory:0"] = (time.monotonic() + 99, "p0")
+    va._cache["tvfeed:FEhistory:1"] = (time.monotonic() + 99, "p1")
+    va._cache["tvfeed:VLWL:0"] = (time.monotonic() + 99, "keep me")
+    va._cache["res:zzz"] = (time.monotonic() + 99, "keep me too")
+    va._tv_walks["FEhistory:acct-legacy"] = {"items": ["stale"]}
+    va._purge_tv_cache("FEhistory")
+    assert "tvfeed:FEhistory:0" not in va._cache
+    assert "tvfeed:FEhistory:1" not in va._cache
+    assert "FEhistory:acct-legacy" not in va._tv_walks
+    assert "tvfeed:VLWL:0" in va._cache
+    assert "res:zzz" in va._cache
+
+
+async def test_verify_fresh_retries_once_before_admitting_defeat(monkeypatch):
+    """The rule the 19-dic unlike bug taught: one stale read must not call
+    a landed change a failure — invalidate and retry once before giving
+    up. Honest uncertainty (None) never retries into a fake answer."""
+    monkeypatch.setattr(va, "VERIFY_RETRY_PAUSE", 0)
+    reads = {"n": 0}
+
+    async def flaky():
+        reads["n"] += 1
+        return reads["n"] >= 2          # first read stale, second sees it
+    assert await va._verify_fresh(flaky) is True
+    assert reads["n"] == 2
+
+    stuck = {"n": 0}
+
+    async def never():
+        stuck["n"] += 1
+        return False
+    assert await va._verify_fresh(never) is False
+    assert stuck["n"] == 2              # exactly one retry, then honest false
+
+    mute = {"n": 0}
+
+    async def deaf():
+        mute["n"] += 1
+        return None
+    assert await va._verify_fresh(deaf) is None
+    assert mute["n"] == 1
+
+
+async def test_mutate_unlike_second_read_lands_after_the_retry(monkeypatch):
+    """The 19-dic bug itself: the first unlike verified, the second
+    answered "sent but the list still shows it" — one stale read of the
+    like button doubted a change that HAD landed. Now the first read says
+    LIKE, the retry says INDIFFERENT, and the answer is verified; the
+    mutation itself is still sent exactly once."""
+    _session()
+    monkeypatch.setattr(va, "VERIFY_RETRY_PAUSE", 0)
+    posts = []
+    reads = {"n": 0}
+
+    class C:
+        async def post(self, url, json=None, headers=None):
+            posts.append(url)
+            if url == va._INNERTUBE_REMOVELIKE:
+                return OAuthResp(json_data={})
+            reads["n"] += 1
+            status = "LIKE" if reads["n"] == 1 else "INDIFFERENT"
+            return OAuthResp(json_data={"x": {"likeButtonRenderer":
+                                              {"likeStatus": status}}})
+    monkeypatch.setattr(va, "_http", lambda: C())
+    res = await va.section_mutate(FakeRequest(
+        {"section": "me-gustan", "action": "unlike", "ref": "yt:aaa111aaa111"}))
+    assert res["ok"] and res["verified"] is True
+    assert posts.count(va._INNERTUBE_REMOVELIKE) == 1
+
+
+def _wl_add_payload(added=False):
+    tiles = [_hist_tile("bbb222bbb222", set_vid="SV-B")]
+    if added:
+        tiles.insert(0, _hist_tile("aaa111aaa111", set_vid="SV-A"))
+    return {"contents": {"tiles": tiles}}
+
+
+async def test_mutate_like_sends_and_verifies_the_button(monkeypatch):
+    """The like rides like/like (the counterpart of removelike — probed
+    19-dic: a fake id is a 400, the endpoint validates) and the button is
+    re-read from /next: LIKE is what makes verified true."""
+    _session()
+    posts = []
+    reads = {"n": 0}
+
+    class C:
+        async def post(self, url, json=None, headers=None):
+            posts.append((url, json))
+            if url == va._INNERTUBE_LIKE:
+                return OAuthResp(json_data={})
+            reads["n"] += 1
+            status = "INDIFFERENT" if reads["n"] == 1 else "LIKE"
+            return OAuthResp(json_data={"x": {"likeButtonRenderer":
+                                              {"likeStatus": status}}})
+    monkeypatch.setattr(va, "_http", lambda: C())
+    res = await va.section_mutate(FakeRequest(
+        {"section": "sugeridos", "action": "like", "ref": "yt:aaa111aaa111"}))
+    assert res["ok"] and res["verified"] is True
+    likes = [p for p in posts if p[0] == va._INNERTUBE_LIKE]
+    assert len(likes) == 1
+    assert likes[0][1]["target"] == {"videoId": "aaa111aaa111"}
+
+
+async def test_mutate_like_already_liked_is_an_honest_noop(monkeypatch):
+    """An ADD on what the account already has sends nothing: the pre-check
+    reads the button, sees LIKE, and answers verified true (the UI's
+    action is idempotent — the row's state is what the user asked for)."""
+    _session()
+    posts = []
+
+    class C:
+        async def post(self, url, json=None, headers=None):
+            posts.append(url)
+            return OAuthResp(json_data={"x": {"likeButtonRenderer":
+                                              {"likeStatus": "LIKE"}}})
+    monkeypatch.setattr(va, "_http", lambda: C())
+    res = await va.section_mutate(FakeRequest(
+        {"section": "detalle", "action": "like", "ref": "yt:aaa111aaa111"}))
+    assert res["ok"] and res["verified"] is True and res["sent"] is False
+    assert va._INNERTUBE_LIKE not in posts
+
+
+async def test_mutate_watch_later_add_is_verified_against_the_list(monkeypatch):
+    """Añadir a Ver más tarde is the TV's own menu action — the history
+    tiles carry exactly playlistEditEndpoint {WL, ACTION_ADD_VIDEO}
+    (probed live 19-dic). Already there sends nothing; after a real add
+    the list is purged and re-read: the video must be there."""
+    _session()
+    posts = []
+    state = {"added": False}
+
+    class C:
+        async def post(self, url, json=None, headers=None):
+            posts.append((url, json, headers))
+            if url == va._INNERTUBE_BROWSE:
+                return OAuthResp(json_data=_wl_add_payload(state["added"]))
+            if url == va._INNERTUBE_EDIT_PLAYLIST:
+                assert json["playlistId"] == "WL"
+                assert json["actions"] == [{"action": "ACTION_ADD_VIDEO",
+                                             "videoId": "aaa111aaa111"}]
+                state["added"] = True
+                return OAuthResp(json_data={})
+            raise AssertionError(url)
+    monkeypatch.setattr(va, "_http", lambda: C())
+    res = await va.section_mutate(FakeRequest(
+        {"section": "sugeridos", "action": "watch-later",
+         "ref": "yt:aaa111aaa111"}))
+    assert res["ok"] and res["verified"] is True
+    edits = [p for p in posts if p[0] == va._INNERTUBE_EDIT_PLAYLIST]
+    assert len(edits) == 1
+    assert edits[0][2]["Authorization"] == "Bearer AT"
+    # idempotent: the list already has it — the wire stays silent
+    posts.clear()
+    res = await va.section_mutate(FakeRequest(
+        {"section": "sugeridos", "action": "watch-later",
+         "ref": "yt:aaa111aaa111"}))
+    assert res["ok"] and res["verified"] is True and res["sent"] is False
+    assert all(p[0] != va._INNERTUBE_EDIT_PLAYLIST for p in posts)
+
+
+def _hist_payload(removed=False, token="TOK-A"):
+    tiles = [_hist_tile("bbb222bbb222")]
+    if not removed:
+        tiles.insert(0, _hist_tile("aaa111aaa111", feedback=token))
+    return {"contents": {"tiles": tiles}}
+
+
+async def test_mutate_history_remove_rides_the_tiles_own_token(monkeypatch):
+    """Quitar del historial is the tile's own command: the tile carries a
+    feedbackEndpoint token (probed live 19-dic: 15/15 tiles; its toast:
+    «Se ha eliminado este elemento de tu historial») and /feedback honors
+    it — isProcessed is the yes. Verification re-reads the history fresh:
+    the video gone is what makes verified true."""
+    _session()
+    posts = []
+    state = {"removed": False}
+
+    class C:
+        async def post(self, url, json=None, headers=None):
+            posts.append((url, json))
+            if url == va._INNERTUBE_BROWSE:
+                return OAuthResp(json_data=_hist_payload(state["removed"]))
+            if url == va._INNERTUBE_FEEDBACK:
+                assert json["feedbackTokens"] == ["TOK-A"]
+                state["removed"] = True
+                return OAuthResp(json_data={"feedbackResponses":
+                                            [{"isProcessed": True}]})
+            raise AssertionError(url)
+    monkeypatch.setattr(va, "_http", lambda: C())
+    res = await va.section_mutate(FakeRequest(
+        {"section": "historial", "action": "remove", "ref": "yt:aaa111aaa111"}))
+    assert res["ok"] and res["verified"] is True
+    assert len([p for p in posts if p[0] == va._INNERTUBE_FEEDBACK]) == 1
+
+
+async def test_mutate_history_remove_unknown_video_is_404_before_any_post(monkeypatch):
+    """The row must be in the history: a video nobody sees there is a
+    clean 404, never a POST into the void."""
+    _session()
+    posts = []
+
+    class C:
+        async def post(self, url, json=None, headers=None):
+            posts.append(url)
+            return OAuthResp(json_data=_hist_payload(removed=True))
+    monkeypatch.setattr(va, "_http", lambda: C())
+    with pytest.raises(HTTPException) as ei:
+        await va.section_mutate(FakeRequest(
+            {"section": "historial", "action": "remove",
+             "ref": "yt:aaa111aaa111"}))
+    assert ei.value.status_code == 404
+    assert va._INNERTUBE_FEEDBACK not in posts
+
+
+async def test_mutate_history_remove_unprocessed_token_is_502(monkeypatch):
+    """A token YouTube won't process (already consumed, or a lie) is never
+    a success: the pages are re-read for a fresh token, and if the answer
+    still says isProcessed:false the endpoint says 502 — the same token is
+    not POSTed twice, a refusal is deterministic."""
+    _session()
+    monkeypatch.setattr(va, "VERIFY_RETRY_PAUSE", 0)
+    posts = []
+
+    class C:
+        async def post(self, url, json=None, headers=None):
+            posts.append(url)
+            if url == va._INNERTUBE_BROWSE:
+                return OAuthResp(json_data=_hist_payload())
+            return OAuthResp(json_data={"feedbackResponses":
+                                        [{"isProcessed": False}]})
+    monkeypatch.setattr(va, "_http", lambda: C())
+    with pytest.raises(HTTPException) as ei:
+        await va.section_mutate(FakeRequest(
+            {"section": "historial", "action": "remove",
+             "ref": "yt:aaa111aaa111"}))
+    assert ei.value.status_code == 502
+    assert posts.count(va._INNERTUBE_FEEDBACK) == 1
+
+
+def _cont_payload(pct=50):
+    return {"contents": {"tiles": [_hist_tile("aaa111aaa111", pct=pct),
+                                   _hist_tile("bbb222bbb222")]}}
+
+
+class _MarkClient:
+    """Mocks the TV bookkeeping (the /player session + the stats pings)
+    and the history page: the tile says pct_before until the video has
+    been marked, pct_after after (the pings landing is what moves it)."""
+
+    def __init__(self, pct_after, pct_before=50):
+        self.pct_after = pct_after
+        self.pct_before = pct_before
+        self.marked = False
+        self.calls = []
+
+    async def post(self, url, json=None, headers=None):
+        self.calls.append(("post", url))
+        if url == va._INNERTUBE_PLAYER:
+            self.marked = True
+            return OAuthResp(json_data={
+                "playbackTracking": {
+                    "videostatsWatchtimeUrl": {"baseUrl":
+                        "https://s.youtube.com/api/stats/watchtime"
+                        "?ei=EI&vm=VM&of=OF"}},
+                "videoDetails": {"lengthSeconds": "600"}})
+        if url == va._INNERTUBE_BROWSE:
+            return OAuthResp(json_data=_cont_payload(
+                self.pct_after if self.marked else self.pct_before))
+        raise AssertionError(url)
+
+    async def get(self, url, params=None, headers=None):
+        self.calls.append(("get", url))
+        return OAuthResp(json_data={})
+
+
+async def test_mutate_continue_remove_finishes_the_video(monkeypatch):
+    """Quitar de «Continuar viendo»: the section is the history tiles
+    whose resume mark says 0<pct<100, and the mechanism that takes a row
+    out is the one YouTube itself uses — the video being FINISHED (the
+    0.13.0 bookkeeping moved real tiles 10%→100% and 93%→100%, live
+    verified 18-dic). Verification re-reads the history fresh: the mark
+    must no longer sit between 0 and 100."""
+    _session()
+    monkeypatch.setattr(va, "VERIFY_RETRY_PAUSE", 0)
+    client = _MarkClient(pct_after=100)
+    monkeypatch.setattr(va, "_http", lambda: client)
+    res = await va.section_mutate(FakeRequest(
+        {"section": "continuar-viendo", "action": "remove",
+         "ref": "yt:aaa111aaa111"}))
+    assert res["ok"] and res["verified"] is True
+    assert ("get", "https://www.youtube.com/api/stats/watchtime") in client.calls
+
+
+async def test_mutate_continue_remove_still_watching_stays(monkeypatch):
+    """The bookkeeping pinged but the tile still says half-watched (both
+    reads): the answer admits the change did not land — verified false,
+    never a fake success."""
+    _session()
+    monkeypatch.setattr(va, "VERIFY_RETRY_PAUSE", 0)
+    client = _MarkClient(pct_after=40)
+    monkeypatch.setattr(va, "_http", lambda: client)
+    res = await va.section_mutate(FakeRequest(
+        {"section": "continuar-viendo", "action": "remove",
+         "ref": "yt:aaa111aaa111"}))
+    assert res["ok"] and res["verified"] is False
+
+
+async def test_mutate_continue_remove_already_finished_is_honest(monkeypatch):
+    """A tile that is no longer half-watched is already out of the
+    apartado: verified true, nothing sent."""
+    _session()
+    client = _MarkClient(pct_after=100, pct_before=100)
+    monkeypatch.setattr(va, "_http", lambda: client)
+    res = await va.section_mutate(FakeRequest(
+        {"section": "continuar-viendo", "action": "remove",
+         "ref": "yt:aaa111aaa111"}))
+    assert res["ok"] and res["verified"] is True and res["sent"] is False
+    assert not any(u == va._INNERTUBE_PLAYER for _, u in client.calls)
+
+
+async def test_mutate_continue_remove_unknown_video_is_404(monkeypatch):
+    """Not in the history at all: 404 before any bookkeeping."""
+    _session()
+
+    class C:
+        async def post(self, url, json=None, headers=None):
+            return OAuthResp(json_data={"contents": {"tiles": [
+                _hist_tile("bbb222bbb222")]}})
+    monkeypatch.setattr(va, "_http", lambda: C())
+    with pytest.raises(HTTPException) as ei:
+        await va.section_mutate(FakeRequest(
+            {"section": "continuar-viendo", "action": "remove",
+             "ref": "yt:aaa111aaa111"}))
+    assert ei.value.status_code == 404
+
+
+async def test_mutate_dry_run_covers_the_new_actions(monkeypatch):
+    """The new actions honor the same door: dry_run answers from the
+    declaration alone — not even a read leaves for Google."""
+    _session()
+
+    class NoNet:
+        async def post(self, url, json=None, headers=None):
+            raise AssertionError("dry run must not touch the net")
+    monkeypatch.setattr(va, "_http", lambda: NoNet())
+    for body in ({"section": "historial", "action": "remove",
+                  "ref": "yt:aaa111aaa111", "dry_run": True},
+                 {"section": "continuar-viendo", "action": "remove",
+                  "ref": "yt:aaa111aaa111", "dry_run": True},
+                 {"section": "sugeridos", "action": "watch-later",
+                  "ref": "yt:aaa111aaa111", "dry_run": True},
+                 {"section": "detalle", "action": "like",
+                  "ref": "yt:aaa111aaa111", "dry_run": True}):
+        res = await va.section_mutate(FakeRequest(body))
+        assert res["ok"] and res["dry_run"] and res["sent"] is False
+        assert res["verified"] is None
 
 
 # ---- watched sync (sync_watched, default on) -------------------------------------------
