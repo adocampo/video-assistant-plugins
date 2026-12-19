@@ -604,3 +604,43 @@ no-op confirmado ausente de WL). pytest 214/214 (16 tests nuevos: mapa de
 tokens por tesela, purge, retry exacto una vez, cada mutación con sus
 guardas 404/502, dry-runs que no tocan la red). Instalado en el venv del
 core; el reinicio de :8099 queda en manos del lane del core.
+
+## 0.14.1 — La evidencia en vivo del owner (19-dic): sonda de presencia ≠ cable que funciona
+
+El owner probó en caliente y tumbó la confianza de 0.14.0: habíamos sondeado
+EXISTENCIA de endpoints (id falso → 400/200) pero nunca que una mutación
+REAL aterrice. Es el incidente del isVideoWatched (0.12.0) repetido: un 200
+que no cambia nada. Round-trips en vivo sobre la cuenta real del owner
+(autorización expresa del owner; estado restaurado tras cada prueba, como
+con el unsubscribe):
+
+- **like/like y like/removelike SÍ funcionan con el bearer TV**: tras
+  removelike, /next pasó a INDIFFERENT y el vídeo SALIÓ de VLLL en ~2 s;
+  al re-likes, volvió a VLLL (arriba). El bug del «unlike que vuelve al
+  recargar» NO era la escritura: era nuestra caché de sección
+  (`tvfeed:VLLL:*`, TTL 300) sin purgar — la verificación leía el botón
+  (honesto) y el reload leía nuestra página vieja.
+- **edit_playlist ACTION_ADD_VIDEO: el campo es `addedVideoId`, no
+  `videoId`**. Con `videoId` responde STATUS_SUCCEEDED (+ un frameworkUpdate
+  optimista que el TV se aplica en local) y NO AÑADE NADA — el no-op
+  silencioso del owner. El menú propio de las teselas (playlistEditEndpoint
+  de fehistory.json) lleva `addedVideoId` tal cual; con él el vídeo entró
+  en WL (apareció en la página 2: **el VLWL del TV no ordena por fecha de
+  adición** — la verificación escanea la lista entera, no solo página 0).
+  ACTION_REMOVE_VIDEO con su setVideoId: probado también (fuera en ~3 s).
+- **/feedback con token real de tesela: funciona** — isProcessed:true y la
+  tesela fuera de FEhistory en 2 s; restaurada vía el mark-watched de
+  0.13.0 (player + pings → de vuelta en el historial). El isProcessed:true
+  es la única prueba que vale; la sonda con basura (false) no probaba nada.
+- **Retardo de escritura de YouTube medido: 2–5 s** entre el 200 y que la
+  lista propia lo refleje. Con un solo reintento a 1.5 s se quedaba corto
+  (de ahí algún «enviado pero la lista sigue mostrándolo» en
+  continuar-viendo): VERIFY_RETRY_PAUSE=2.5, VERIFY_RETRIES=2.
+
+**Regla fijada**: ninguna mutación se declara verified:true sin la relectura
+de LA LISTA PROPIA DE LA SECCIÓN (VLLL / VLWL / FEhistory) tras purgar
+páginas y walks; el botón /next es una lectura más, no la fuente. Cada
+cable nuevo se prueba con round-trip completo (hacer→verificar→deshacer→
+verificar) antes de declararse, nunca con sondas de existencia. Tests: 215
+emulando las respuestas reales (páginas VLLL con/sin fila, lag de una
+lectura, purge, payload addedVideoId).
