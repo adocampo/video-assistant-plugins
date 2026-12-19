@@ -1,0 +1,31 @@
+{
+  "domain": "va_pluto",
+  "name": "Pluto TV",
+  "description": "Pluto TV (Paramount's free, ad-supported TV): live channels with now/next EPG plus movies and series on demand. No account needed — the streams carry Pluto's own ad breaks (that's the free deal).",
+  "version": "0.1.0",
+  "icon": "icon.png",
+  "provides": [
+    "search"
+  ],
+  "capabilities": {
+    "browse": false
+  },
+  "stage": "experimental",
+  "config": [
+    {
+      "key": "country",
+      "type": "text",
+      "label": "Market country (e.g. ES, US, MX)",
+      "required": false,
+      "help": "Market the catalog is asked for (channels, EPG, VOD). Empty = ES. The stream geo-check runs where the VA server lives."
+    },
+    {
+      "key": "language",
+      "type": "text",
+      "label": "Language (e.g. es, en)",
+      "required": false,
+      "help": "Locale sent to the portal (titles, descriptions). Empty = es."
+    }
+  ],
+  "documentation": "https://github.com/adocampo/video-assistant-plugins/tree/main/va-pluto"
+}

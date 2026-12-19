@@ -1,0 +1,26 @@
+[project]
+name = "va-pluto"
+version = "0.1.0"
+description = "Video Assistant plugin: Pluto TV — live TV with EPG, movies and series (free, ad-supported; no login)"
+requires-python = ">=3.12"
+dependencies = ["httpx>=0.27"]
+
+# El core descubre los plugins por este grupo de entry-points
+# (vass/plugins.py: ENTRY_GROUP = "vass.plugins").
+[project.entry-points."vass.plugins"]
+va_pluto = "va_pluto"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["va_pluto"]
+
+[tool.setuptools.package-data]
+va_pluto = ["manifest.json", "icon.png"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+pythonpath = ["."]
