@@ -88,6 +88,16 @@ bookkeeping — a downgraded-TV-client ``/player`` mints the account
 session, then the playback + watchtime pings with ``final=1`` record it;
 fire-and-forget, a sync failure never touches the play.
 
+The ladder's ceiling is the source's (0.14.0, owner's 19-dic lot): the
+relay used to cut every master at 720p, so no device could ever watch
+1080. Now every h264 rung stays (1080p included) and the VP9/AV1 rungs
+above the tallest h264 ride along (YouTube's 1440p/4K are VP9-only —
+verified live against a real master); the resolution selector announces
+the full ladder, and a device that cannot decode a rung simply never
+picks it. The oven's entry point stays low: the ``?q=`` floor still
+decides the first variant, and one YouTube stream at a time (the
+serialization guard) is what the old 720 cap really needed.
+
 Language and tracks (0.8.0): every extraction asks YouTube in the house
 language (the ``lang`` extractor arg — yt-dlp forces hl=en otherwise, which
 is why Spanish videos came back titled in English), and the TV innertube
@@ -132,7 +142,7 @@ from urllib.parse import parse_qs, quote, unquote, urljoin, urlparse
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 
-__version__ = "0.13.0"
+__version__ = "0.14.0"
 
 log = logging.getLogger("va.yt")
 
@@ -982,11 +992,39 @@ def _file_info(info: dict, *, master_facts: dict | None = None,
     return out
 
 
+def _variant_height(line: str) -> int:
+    """The variant's height from its RESOLUTION= attribute; 0 when it has
+    none (an unknown rung never clears a floor and never tops a ladder)."""
+    m = re.search(r"RESOLUTION=(\d+)x(\d+)", line)
+    return int(m.group(2)) if m else 0
+
+
+def _avc1_top(lines: list[str]) -> int:
+    """The tallest h264 rung of a master's STREAM-INF lines (0: no h264)."""
+    return max((_variant_height(l) for l in lines if "avc1" in l), default=0)
+
+
+def _variant_served(line: str, top: int) -> bool:
+    """The relay's ladder rule (owner's 19-dic: the ceiling must reach the
+    source, not stop at 720): EVERY h264 rung stays — 1080p included — plus
+    the higher VP9/AV1 rungs above the tallest h264 (on YouTube, 1440p and
+    4K exist only as VP9/AV1: verified live 19-dic against a real master —
+    avc1 tops out at 1080p, vp09 carries 1440p/2160p). A device that
+    cannot decode the tall rungs simply never picks them (ABR players drop
+    unsupported codecs; the oven maps the FIRST variant and the floor
+    keeps that one h264), but the rungs must EXIST for the ones that can.
+    Only meaningful when the master has h264 at all: without a single avc1
+    rung the master goes through whole (see _filter_master_avc1)."""
+    if "avc1" in line:
+        return True
+    return _variant_height(line) > top
+
+
 async def _master_facts(master: str) -> dict:
-    """What the relay's master actually offers: the ladder of heights
-    (avc1 variants ≤720 — the core hangs its resolution selector on this
-    and rides the choice back as ?q=) plus the codec families the served
-    variants' CODECS= attributes name (the same avc1 variants the relay
+    """What the relay's master actually offers: the full ladder of heights
+    (the rule of _variant_served — the core hangs its resolution selector
+    on this and rides the choice back as ?q=) plus the codec families the
+    served variants' CODECS= attributes name (the same variants the relay
     keeps, so the labels match what the device receives). Honest absence
     when the master won't answer: {} — no selector beats a lying one."""
     try:
@@ -994,16 +1032,17 @@ async def _master_facts(master: str) -> dict:
         r.raise_for_status()
     except Exception:  # noqa: BLE001
         return {}
+    inf = [s.strip() for s in r.text.splitlines()
+           if s.strip().startswith("#EXT-X-STREAM-INF:")]
+    if any("avc1" in s for s in inf):
+        top = _avc1_top(inf)
+        inf = [s for s in inf if _variant_served(s, top)]
     heights: set[int] = set()
     vids: set[str] = set()
     auds: set[str] = set()
-    for ln in r.text.splitlines():
-        s = ln.strip()
-        if not s.startswith("#EXT-X-STREAM-INF:") or "avc1" not in s:
-            continue
-        if m := re.search(r"RESOLUTION=(\d+)x(\d+)", s):
-            if int(m.group(2)) <= 720:
-                heights.add(int(m.group(2)))
+    for s in inf:
+        if h := _variant_height(s):
+            heights.add(h)
         for group in re.findall(r'CODECS="([^"]+)"', s):
             for one in group.split(","):
                 base = one.strip().lower().split(".")[0]
@@ -1018,9 +1057,10 @@ async def _master_facts(master: str) -> dict:
 
 def _filter_master_avc1(text: str, floor: int = 0) -> str:
     """VOD masters carry every codec YouTube knows (AV1, VP9, h264…). The
-    dumb devices and the core's remux want h264 (avc1) for sure: keep those
-    variants, lowest bandwidth first (see the sort below), and every
-    other line as it comes. A
+    dumb devices and the core's remux want h264 (avc1) for sure: keep every
+    h264 rung at any height plus the taller VP9/AV1 rungs above the tallest
+    h264 (see _variant_served), lowest bandwidth first (see the sort
+    below), and every other line as it comes. A
     master without a single avc1 variant goes through whole — better a
     codec gamble than nothing."""
     head, pairs, cur = [], [], None
@@ -1042,19 +1082,16 @@ def _filter_master_avc1(text: str, floor: int = 0) -> str:
         m = re.search(r"BANDWIDTH=(\d+)", p[0])
         return int(m.group(1)) if m else 0
 
-    def fits(p):
-        m = re.search(r"RESOLUTION=(\d+)x(\d+)", p[0])
-        return not m or int(m.group(2)) <= 720
-
     def height(p):
-        m = re.search(r"RESOLUTION=(\d+)x(\d+)", p[0])
-        return int(m.group(2)) if m else 0
-    # Google's bucket is per-IP: two 1080p60 variants (7.5 Mbps each)
-    # cannibalize each other and die at ~4 min (owner's field data,
-    # 2026-12-15). A browser ABRs down on its own; dumb devices take the
-    # first variant they see — so the first one they see is browser-sized:
-    # 720p and below when the master has any.
-    keep = [p for p in avc1 if fits(p)] or avc1
+        return _variant_height(p[0])
+    # The old 720p ceiling is gone (owner's 19-dic lot: the ladder stopped
+    # at 720 and the owner could never watch 1080). What justified it — two
+    # 1080p60 variants cannibalizing the per-IP bucket (owner's field data,
+    # 2026-12-15) — is answered by the serialization guard (0.4.3): one
+    # YouTube stream at a time, so the ladder's tall rungs are for the one
+    # player that asked for them.
+    top = _avc1_top([p[0] for p in pairs])
+    keep = [p for p in pairs if _variant_served(p[0], top)]
     # Lowest bitrate first. The core's oven (the mp4 remux that feeds dumb
     # devices like the Echo Show) maps the master's FIRST variant, and the
     # Show decodes to raw frames on a weak CPU: 720p30 rawvideo is beyond
@@ -3486,7 +3523,7 @@ async def hls_master(vid: str, tok: str, q: int = 360):
         r.raise_for_status()
     except Exception:  # noqa: BLE001
         raise HTTPException(502, "the live master did not answer")
-    text = (_filter_master_avc1(r.text, floor=max(0, min(q, 720)))
+    text = (_filter_master_avc1(r.text, floor=max(0, q))
             if ent.get("vod") else r.text)
     # the uploader's language gets the DEFAULT slot (and the head of its
     # group): without it a dubbed video starts on whatever rendition Google

@@ -1020,11 +1020,12 @@ def test_filter_master_avc1_without_h264_hands_it_whole():
     assert va._filter_master_avc1(text) == text
 
 
-def test_filter_master_avc1_sizes_down_to_browser_bandwidth():
-    """Two 1080p60 streams cannibalize the per-IP bucket (owner, 2026-12-15):
-    the oven maps the master's first variant, so it must be ≤720p — and the
-    Show's weak decoder only digests the low variants (capture-verified
-    with 240p, 2026-12-16), so the first variant is the lowest."""
+def test_filter_master_avc1_keeps_the_tall_rungs():
+    """The owner's 19-dic lot: the ladder must reach the source, not stop
+    at 720 — 1080p h264 stays in the master, and the oven still maps the
+    LOWEST variant first (the Show's decoder is the floor's job, not the
+    ceiling's). The cannibalization that justified the old 720 cap is
+    answered by the serialization guard (one stream at a time)."""
     text = ('#EXTM3U\n'
             '#EXT-X-STREAM-INF:BANDWIDTH=7500000,CODECS="avc1.64002A",'
             'RESOLUTION=1920x1080\nhttps://m/v1080.m3u8\n'
@@ -1033,12 +1034,40 @@ def test_filter_master_avc1_sizes_down_to_browser_bandwidth():
             '#EXT-X-STREAM-INF:BANDWIDTH=800000,CODECS="avc1.4D401E",'
             'RESOLUTION=640x360\nhttps://m/v360.m3u8\n')
     out = va._filter_master_avc1(text)
-    assert "v1080" not in out
-    assert out.index("v360") < out.index("v720")      # lowest first
+    assert "v1080" in out                             # the ceiling is gone
+    assert out.index("v360") < out.index("v720") < out.index("v1080")
     # a master whose only h264 is 1080p still goes through (codec > size)
     big = text.replace("v720.m3u8", "v720x.m3u8").replace("1280x720", "1920x1080") \
               .replace("v360.m3u8", "v360x.m3u8").replace("640x360", "1920x1080")
     assert "v720x" in va._filter_master_avc1(big)
+
+
+def test_filter_master_avc1_adds_vp9_rungs_above_the_h264_ceiling():
+    """1440p/4K exist on YouTube only as VP9/AV1 (verified live 19-dic):
+    the rungs above the tallest h264 ride along so a browser can reach
+    them; the VP9 rungs BELOW the h264 ceiling stay out (h264 covers them
+    and dumb devices must not meet a codec they can't mux)."""
+    text = ('#EXTM3U\n'
+            '#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360,'
+            'CODECS="avc1.4D401E"\nhttps://m/v360.m3u8\n'
+            '#EXT-X-STREAM-INF:BANDWIDTH=2500000,RESOLUTION=1280x720,'
+            'CODECS="avc1.4D4020"\nhttps://m/v720.m3u8\n'
+            '#EXT-X-STREAM-INF:BANDWIDTH=2400000,RESOLUTION=1920x1080,'
+            'CODECS="avc1.640028"\nhttps://m/v1080.m3u8\n'
+            '#EXT-X-STREAM-INF:BANDWIDTH=2425000,RESOLUTION=1920x1080,'
+            'CODECS="vp09.00.40.08"\nhttps://m/v1080vp9.m3u8\n'
+            '#EXT-X-STREAM-INF:BANDWIDTH=5584000,RESOLUTION=2560x1440,'
+            'CODECS="vp09.00.50.08"\nhttps://m/v1440vp9.m3u8\n'
+            '#EXT-X-STREAM-INF:BANDWIDTH=18372000,RESOLUTION=3840x2160,'
+            'CODECS="vp09.00.50.08"\nhttps://m/v2160vp9.m3u8\n')
+    out = va._filter_master_avc1(text)
+    assert "v1080vp9" not in out          # redundant with the h264 rung
+    assert "v1440vp9" in out and "v2160vp9" in out
+    # the oven's entry point stays the lowest h264 rung
+    assert out.index("v360") < out.index("v2160vp9")
+    # a floor above the h264 ceiling lifts the entry INTO the VP9 rungs
+    up = va._filter_master_avc1(text, floor=2160)
+    assert up.index("v2160vp9") < up.index("v360")
 
 
 async def test_hls_master_filters_for_vod_sessions(monkeypatch):
@@ -2499,9 +2528,11 @@ def test_rel_time_dates_from_the_tiles_own_words():
     assert va._rel_time_date("1,1 M de visualizaciones · hace 3 días") \
         == days_ago(3 * 86400)
     assert va._rel_time_date("hace 1 día") == days_ago(86400)
-    assert va._rel_time_date("hace 1 hora") == days_ago(0)
+    # sub-day buckets: the expected day is (now − the bucket), not "today" —
+    # a fixed today would flip the moment the run crosses midnight UTC
+    assert va._rel_time_date("hace 1 hora") == days_ago(3600)
     assert va._rel_time_date("hace 23 horas") == days_ago(23 * 3600)
-    assert va._rel_time_date("hace 30 minutos") == days_ago(0)
+    assert va._rel_time_date("hace 30 minutos") == days_ago(1800)
     assert va._rel_time_date("hace 1 semana") == days_ago(7 * 86400)
     assert va._rel_time_date("hace 2 semanas") == days_ago(14 * 86400)
     # es: the wide buckets — the bucket's newest day (YouTube's own
@@ -2513,7 +2544,7 @@ def test_rel_time_dates_from_the_tiles_own_words():
     # en twins
     assert va._rel_time_date("2 days ago") == days_ago(2 * 86400)
     assert va._rel_time_date("1 week ago") == days_ago(7 * 86400)
-    assert va._rel_time_date("5 minutes ago") == days_ago(0)
+    assert va._rel_time_date("5 minutes ago") == days_ago(300)
     assert va._rel_time_date("2 hours ago") == days_ago(2 * 3600)
     assert va._rel_time_date("1 month ago") == days_ago(30 * 86400)
     assert va._rel_time_date("1 year ago") == days_ago(365 * 86400)
@@ -3012,17 +3043,19 @@ https://m/v1080vp9.m3u8
 
 
 async def test_master_facts_reads_ladder_and_codecs(monkeypatch):
-    """The file card's codecs come from the served (avc1) variants only:
-    the VP9 line the relay filters out must not announce VP9."""
+    """The file card's ladder is what the relay actually serves (19-dic:
+    the ceiling is the source's, not 720): every h264 rung plus the VP9
+    rungs ABOVE the tallest h264 — and the codecs are those same served
+    variants', so the labels match what the device can receive."""
     class MasterClient:
         async def get(self, url, headers=None):
             return FakeUp(200, {}, text=MASTER_FACTS_TEXT)
     monkeypatch.setattr(va, "_http", lambda: MasterClient())
     facts = await va._master_facts("https://m/master.m3u8")
-    assert [q["q"] for q in facts["qualities"]] == [360, 720]
-    assert facts["resolutions"] == [360, 720]
-    assert facts["video_codecs"] == ["H.264"]
-    assert facts["audio_codecs"] == ["AAC"]
+    assert [q["q"] for q in facts["qualities"]] == [360, 720, 1080]
+    assert facts["resolutions"] == [360, 720, 1080]
+    assert facts["video_codecs"] == ["H.264", "VP9"]
+    assert facts["audio_codecs"] == ["AAC", "Opus"]
 
 
 async def test_resolve_file_block_progressive(monkeypatch):
@@ -3049,8 +3082,8 @@ async def test_resolve_file_block_hls(monkeypatch):
     r = await va.resolve_ref("yt:vidhls")
     f = r["file"]
     assert f["duration"] == 600
-    assert f["resolutions"] == [720, 360]      # top-down: the card reads best first
-    assert f["video_codec"] == "H.264" and f["audio_codec"] == "AAC"
+    assert f["resolutions"] == [1080, 720, 360]  # top-down, ceiling = source
+    assert f["video_codec"] == "H.264 / VP9" and f["audio_codec"] == "AAC / Opus"
     assert f["container"] == "hls"
     assert "size_mb" not in f                  # HLS: nobody knows the size
 
