@@ -1,0 +1,1498 @@
+{
+ "start_index": "0",
+ "total_results": 3,
+ "es_execution_time": "0.018s",
+ "objects": [
+  {
+   "id": "10078",
+   "primary_id": "10078",
+   "created": "1676578056",
+   "modified": "1796212251",
+   "published_on": "1719532800",
+   "unpublished_on": "",
+   "type": "video",
+   "name": "Runtime Christmas",
+   "admin_name": "Runtime Christmas",
+   "short_description": "Un canal donde la magia de la Navidad nunca se apaga. Películas navideñas y familiares, todos los días, a toda",
+   "long_description": "El canal donde la magia nunca se apaga: películas navideñas y cine familiar, todos los días, a toda hora.",
+   "extended_description": "",
+   "promotional_text": "",
+   "reg_users_only": "false",
+   "meta": {
+    "langcode": "es",
+    "language": "Spanish",
+    "categories": [
+     {
+      "id": "5254",
+      "name": "Spain"
+     },
+     {
+      "id": "20260",
+      "name": "Family/Kids"
+     },
+     {
+      "id": "5",
+      "name": "Comedia"
+     }
+    ],
+    "actors": [],
+    "directors": [],
+    "writers": [],
+    "tags": [],
+    "theme": [],
+    "mood": []
+   },
+   "user_generated": "false",
+   "detail_disabled": "false",
+   "url": "/es/linear/runtime-christmas",
+   "unpublished_date": "",
+   "rh_uid": "0",
+   "rightsholder": "",
+   "category": "5254",
+   "origin_country": [],
+   "allowed_countries": [
+    {
+     "code": "ES",
+     "name": "Spain"
+    }
+   ],
+   "has_geo_restrictions": "true",
+   "age_restricted": "false",
+   "screencap_widescreen": "https://cdnapisec.kaltura.com/p/513551/sp/51355100/thumbnail/entry_id/833_1767869087/version/0/vid_sec/0/width/WIDTH_PH/height/HEIGHT_PH/type/3",
+   "thumb_poster_alt": "",
+   "thumb_widescreen_alt": "",
+   "thumb_square_gif": "",
+   "thumb_standard_gif": "",
+   "thumb_poster_gif": "",
+   "thumb_widescreen_gif": "",
+   "thumb_vertical_standard_gif": "",
+   "thumb_univisium_gif": "",
+   "thumb_poster_gn": "",
+   "img_info": {
+    "thumb_square": {
+     "aspect_ratio": "1x1",
+     "orig_size": "2048x2048"
+    },
+    "thumb_poster": {
+     "aspect_ratio": "7x10",
+     "orig_size": "1333x2000"
+    },
+    "thumb_widescreen": {
+     "aspect_ratio": "16x9",
+     "orig_size": "1920x1080"
+    },
+    "banner_runtime_christmas_16x9_0": {
+     "aspect_ratio": "16x9",
+     "orig_size": "1920x1080"
+    }
+   },
+   "is_4k_content": "false",
+   "bumper_auto_play": false,
+   "has_skip_cues": false,
+   "aspect_ratio": "16x9",
+   "year": "2024",
+   "mpaa_rating": "",
+   "tv_rating": "TV-PG",
+   "bbfc_rating": "",
+   "content_ratings": {
+    "TVPG": {
+     "rating": "TV-PG",
+     "system": "TVPG",
+     "notes": "",
+     "inferred": false,
+     "rec_age_low": 10,
+     "type": "tv",
+     "country_codes": [
+      "US"
+     ]
+    },
+    "BBFC": {
+     "rating": "PG",
+     "system": "BBFC",
+     "inferred": true,
+     "rec_age_low": 10,
+     "country_codes": [
+      "GB"
+     ]
+    },
+    "CHVRS": {
+     "rating": "PG",
+     "system": "CHVRS",
+     "inferred": true,
+     "rec_age_low": 10,
+     "country_codes": [
+      "CA"
+     ]
+    },
+    "IMDA": {
+     "rating": "PG13",
+     "system": "IMDA",
+     "inferred": true,
+     "rec_age_low": 13,
+     "country_codes": [
+      "SG"
+     ]
+    },
+    "OFLC": {
+     "rating": "PG",
+     "system": "OFLC",
+     "inferred": true,
+     "rec_age_low": 10,
+     "country_codes": [
+      "NZ"
+     ]
+    },
+    "RCQ": {
+     "rating": "13+",
+     "system": "RCQ",
+     "inferred": true,
+     "rec_age_low": 13,
+     "country_codes": [
+      "CA"
+     ]
+    },
+    "RTC": {
+     "rating": "B",
+     "system": "RTC",
+     "inferred": true,
+     "rec_age_low": 12,
+     "country_codes": [
+      "MX"
+     ]
+    },
+    "DJCTQ": {
+     "rating": 10,
+     "system": "DJCTQ",
+     "inferred": true,
+     "rec_age_low": 10,
+     "country_codes": [
+      "BR"
+     ]
+    },
+    "DJCTQAC": {
+     "rating": "A10",
+     "system": "DJCTQAC",
+     "inferred": true,
+     "rec_age_low": 10,
+     "country_codes": [
+      "BR"
+     ]
+    },
+    "ICAA": {
+     "rating": 12,
+     "system": "ICAA",
+     "inferred": true,
+     "rec_age_low": 12,
+     "country_codes": [
+      "ES"
+     ]
+    },
+    "MKRF": {
+     "rating": "12+",
+     "system": "MKRF",
+     "inferred": true,
+     "rec_age_low": 12,
+     "country_codes": [
+      "RU"
+     ]
+    },
+    "UKRAINE": {
+     "rating": 12,
+     "system": "UKRAINE",
+     "inferred": true,
+     "rec_age_low": 12,
+     "country_codes": [
+      "UA"
+     ]
+    },
+    "CBFC": {
+     "rating": "U/A-13+",
+     "system": "CBFC",
+     "inferred": true,
+     "rec_age_low": 13,
+     "country_codes": [
+      "IN"
+     ]
+    },
+    "CBSC": {
+     "rating": 14,
+     "system": "CBSC",
+     "inferred": true,
+     "rec_age_low": 18,
+     "country_codes": [
+      "CA"
+     ]
+    },
+    "CBSC-F": {
+     "rating": "13+",
+     "system": "CBSC-F",
+     "inferred": true,
+     "rec_age_low": 13,
+     "country_codes": [
+      "CA"
+     ]
+    },
+    "FPB": {
+     "rating": "10-12PG",
+     "system": "FPB",
+     "inferred": true,
+     "rec_age_low": 10,
+     "country_codes": [
+      "ZA"
+     ]
+    },
+    "FSK": {
+     "rating": 12,
+     "system": "FSK",
+     "inferred": true,
+     "rec_age_low": 12,
+     "country_codes": [
+      "DE"
+     ]
+    },
+    "FSF": {
+     "rating": 12,
+     "system": "FSF",
+     "inferred": true,
+     "rec_age_low": 12,
+     "country_codes": [
+      "DE"
+     ]
+    },
+    "EIRIN": {
+     "rating": "PG12",
+     "system": "EIRIN",
+     "inferred": true,
+     "rec_age_low": 12,
+     "country_codes": [
+      "JP"
+     ]
+    },
+    "ACMA": {
+     "rating": "M",
+     "system": "ACMA",
+     "inferred": true,
+     "rec_age_low": 15,
+     "country_codes": [
+      "AU"
+     ]
+    },
+    "NCS": {
+     "rating": "M",
+     "system": "NCS",
+     "inferred": true,
+     "rec_age_low": 15,
+     "country_codes": [
+      "AU"
+     ]
+    },
+    "EU-LG": {
+     "rating": "10+",
+     "system": "EU-LG",
+     "inferred": true,
+     "rec_age_low": 10,
+     "country_codes": [
+      "GB",
+      "FR",
+      "DE",
+      "IT",
+      "ES",
+      "IE",
+      "PT",
+      "FI",
+      "CH",
+      "AT",
+      "NO",
+      "SE",
+      "NL",
+      "FI",
+      "DK"
+     ]
+    },
+    "CCC": {
+     "rating": 14,
+     "system": "CCC",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "CL"
+     ]
+    },
+    "AGCOM": {
+     "rating": "VM14",
+     "system": "AGCOM",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "IT"
+     ]
+    },
+    "MBACT": {
+     "rating": "VM14",
+     "system": "MBACT",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "IT"
+     ]
+    },
+    "CSA": {
+     "rating": 10,
+     "system": "CSA",
+     "inferred": true,
+     "rec_age_low": 10,
+     "country_codes": [
+      "FR"
+     ]
+    },
+    "CNC": {
+     "rating": 12,
+     "system": "CNC",
+     "inferred": true,
+     "rec_age_low": 12,
+     "country_codes": [
+      "FR"
+     ]
+    },
+    "NBC-PL": {
+     "rating": 12,
+     "system": "NBC-PL",
+     "inferred": true,
+     "rec_age_low": 12,
+     "country_codes": [
+      "PL"
+     ]
+    },
+    "NMC": {
+     "rating": "PG",
+     "system": "NMC",
+     "inferred": true,
+     "rec_age_low": 10,
+     "country_codes": [
+      "AE"
+     ]
+    },
+    "NBC-NG": {
+     "rating": "PG",
+     "system": "NBC-NG",
+     "inferred": true,
+     "rec_age_low": 12,
+     "country_codes": [
+      "NG"
+     ]
+    },
+    "CCE": {
+     "rating": "M/12",
+     "system": "CCE",
+     "inferred": true,
+     "rec_age_low": 12,
+     "country_codes": [
+      "PT"
+     ]
+    }
+   },
+   "captions": [],
+   "drm": "false",
+   "res_flags": "HD",
+   "duration": "14400",
+   "video_type": "linear",
+   "audio": "https://cfvod.kaltura.com/p/513551/sp/51355100/playManifest/entryId/833_1767869087/flavorParamIds/408411/format/download/protocol/https/rename/833_1767869087_audio/relocate/833_1767869087_audio.mp4",
+   "format": "standard",
+   "has_ads": "false",
+   "premium_content": "false",
+   "is_premium": "false",
+   "has_cues": "false",
+   "timezone": "Europe/Madrid",
+   "logo": "https://img.static-ottera.com/prod/run/linear_channel/logo/runtime_christmas_16x9_1.jpg",
+   "logo_poster": "https://img.static-ottera.com/prod/run/linear_channel/thumbnails/poster/runtime_christmas_2x3_0.jpg",
+   "logo_poster_aspect_ratio": 0.6665,
+   "linear_channel_id": "10077",
+   "parent_id": "6423",
+   "parent_type": "collection",
+   "linear_pre_roll": false,
+   "isLive": false,
+   "allow_wallet": false,
+   "allow_wallet_global": false,
+   "allow_wallet_countries": [],
+   "allow_linear_rights": false,
+   "allow_linear_rights_global": false,
+   "allow_linear_rights_countries": [],
+   "total_views": 63007007,
+   "prevday_views": 15869,
+   "parent_name": "Canales en Directo",
+   "node_metadata": {
+    "schema_video_object_type": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "@type",
+      "content": "VideoObject",
+      "group": "schema_video_object",
+      "schema_metatag": true
+     }
+    },
+    "title": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "title",
+      "content": "Runtime Familia | Runtime Media"
+     }
+    },
+    "schema_video_object_thumbnail_url_0": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "thumbnailUrl",
+      "content": "https://img.static-ottera.com/prod/run/linear_channel/thumbnails/widescreen/runtime_christmas_16x9_0.jpg",
+      "group": "schema_video_object",
+      "schema_metatag": true
+     }
+    },
+    "schema_video_object_description": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "description",
+      "content": "Un canal donde la magia de la Navidad nunca se apaga. Películas navideñas y familiares, todos los días, a toda",
+      "group": "schema_video_object",
+      "schema_metatag": true
+     }
+    },
+    "schema_video_object_name": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "name",
+      "content": "Runtime Familia",
+      "group": "schema_video_object",
+      "schema_metatag": true
+     }
+    },
+    "schema_video_object_upload_date": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "uploadDate",
+      "content": "2023-02-16T20:07:36+0000",
+      "group": "schema_video_object",
+      "schema_metatag": true
+     }
+    },
+    "schema_video_object_id": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "@id",
+      "content": "http://default/linear/runtime-familia-1",
+      "group": "schema_video_object",
+      "schema_metatag": true
+     }
+    },
+    "og_site_name": {
+     "#tag": "meta",
+     "#attributes": {
+      "property": "og:site_name",
+      "content": "Runtime Media"
+     }
+    },
+    "canonical_url": {
+     "#tag": "link",
+     "#attributes": {
+      "rel": "canonical",
+      "href": "http://default/linear/runtime-familia-1"
+     }
+    },
+    "twitter_cards_type": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:card",
+      "content": "summary_large_image"
+     }
+    },
+    "twitter_cards_site": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:site",
+      "content": "@"
+     }
+    },
+    "twitter_cards_title": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:title",
+      "content": "Runtime Familia"
+     }
+    },
+    "description": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "description",
+      "content": "Un canal donde la magia de la Navidad nunca se apaga. Películas navideñas y familiares, todos los días, a toda"
+     }
+    },
+    "og_url": {
+     "#tag": "meta",
+     "#attributes": {
+      "property": "og:url",
+      "content": "http://default/linear/runtime-familia-1"
+     }
+    },
+    "og_title": {
+     "#tag": "meta",
+     "#attributes": {
+      "property": "og:title",
+      "content": "Runtime Familia"
+     }
+    },
+    "image_src": {
+     "#tag": "link",
+     "#attributes": {
+      "rel": "image_src",
+      "href": "https://img.static-ottera.com/prod/run/linear_channel/thumbnails/widescreen/runtime_christmas_16x9_0.jpg"
+     }
+    },
+    "twitter_cards_page_url": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:url",
+      "content": "http://default/linear/runtime-familia-1"
+     }
+    },
+    "twitter_cards_image": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:image",
+      "content": "https://img.static-ottera.com/prod/run/linear_channel/thumbnails/widescreen/runtime_christmas_16x9_0.jpg"
+     }
+    },
+    "og_image_0": {
+     "#tag": "meta",
+     "#attributes": {
+      "property": "og:image",
+      "content": "https://img.static-ottera.com/prod/run/linear_channel/thumbnails/widescreen/runtime_christmas_16x9_0.jpg"
+     }
+    },
+    "apple_itunes_app": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "apple-itunes-app",
+      "content": "app-id=1561426213"
+     }
+    }
+   },
+   "thumbnail_format": "widescreen",
+   "widescreen_thumbnail_url": "https://img2.static-ottera.com/prod/run/linear_channel/thumbnails/widescreen/366x206/runtime_christmas_16x9_0.jpg",
+   "thumbnail_url": "https://img2.static-ottera.com/prod/run/linear_channel/thumbnails/widescreen/366x206/runtime_christmas_16x9_0.jpg",
+   "last_watched": "0",
+   "contentNetwork": "runtime",
+   "contentChannel": "runtimechristmas"
+  },
+  {
+   "id": "11368",
+   "primary_id": "11368",
+   "created": "1685030572",
+   "modified": "1783367306",
+   "published_on": "1711497600",
+   "unpublished_on": "",
+   "type": "video",
+   "name": "Pocoyó",
+   "admin_name": "Pocoyó",
+   "short_description": "No te pierdas las aventuras del pequeño Pocoyó y sus amigos",
+   "long_description": "No te pierdas las aventuras del pequeño Pocoyó y sus amigos, que van descubriendo cómo es el mundo que les rodea de la forma más divertida.",
+   "extended_description": "",
+   "promotional_text": "",
+   "reg_users_only": "false",
+   "meta": {
+    "langcode": "es",
+    "language": "Spanish",
+    "categories": [
+     {
+      "id": "6935",
+      "name": "Kids"
+     }
+    ],
+    "actors": [],
+    "directors": [],
+    "writers": [],
+    "tags": [],
+    "theme": [],
+    "mood": []
+   },
+   "user_generated": "false",
+   "detail_disabled": "false",
+   "url": "/es/linear/pocoyo",
+   "unpublished_date": "",
+   "rh_uid": "0",
+   "rightsholder": "",
+   "category": "6935",
+   "origin_country": [],
+   "allowed_countries": [
+    {
+     "code": "AD",
+     "name": "Andorra"
+    },
+    {
+     "code": "ES",
+     "name": "Spain"
+    }
+   ],
+   "has_geo_restrictions": "true",
+   "age_restricted": "false",
+   "screencap_widescreen": "https://cdnapisec.kaltura.com/p/513551/sp/51355100/thumbnail/entry_id/552_1689695676/version/0/vid_sec/0/width/WIDTH_PH/height/HEIGHT_PH/type/3",
+   "thumb_poster_alt": "",
+   "thumb_widescreen_alt": "",
+   "thumb_square_gif": "",
+   "thumb_standard_gif": "",
+   "thumb_poster_gif": "",
+   "thumb_widescreen_gif": "",
+   "thumb_vertical_standard_gif": "",
+   "thumb_univisium_gif": "",
+   "thumb_poster_gn": "",
+   "img_info": {
+    "thumb_widescreen": {
+     "aspect_ratio": "16x9",
+     "orig_size": "1920x1080"
+    },
+    "banner_pocoyo": {
+     "aspect_ratio": "16x9",
+     "orig_size": "1920x1080"
+    }
+   },
+   "is_4k_content": "false",
+   "bumper_auto_play": false,
+   "has_skip_cues": false,
+   "aspect_ratio": "16x9",
+   "year": "2024",
+   "mpaa_rating": "",
+   "tv_rating": "TV-G",
+   "bbfc_rating": "",
+   "content_ratings": {
+    "TVPG": {
+     "rating": "TV-G",
+     "system": "TVPG",
+     "notes": null,
+     "inferred": false,
+     "rec_age_low": 0,
+     "type": "tv",
+     "country_codes": [
+      "US"
+     ]
+    },
+    "BBFC": {
+     "rating": "U",
+     "system": "BBFC",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "GB"
+     ]
+    },
+    "CHVRS": {
+     "rating": "E",
+     "system": "CHVRS",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "CA"
+     ]
+    },
+    "IMDA": {
+     "rating": "G",
+     "system": "IMDA",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "SG"
+     ]
+    },
+    "OFLC": {
+     "rating": "G",
+     "system": "OFLC",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "NZ"
+     ]
+    },
+    "RCQ": {
+     "rating": "G",
+     "system": "RCQ",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "CA"
+     ]
+    },
+    "RTC": {
+     "rating": "A",
+     "system": "RTC",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "MX"
+     ]
+    },
+    "DJCTQ": {
+     "rating": "L",
+     "system": "DJCTQ",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "BR"
+     ]
+    },
+    "DJCTQAC": {
+     "rating": "AL",
+     "system": "DJCTQAC",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "BR"
+     ]
+    },
+    "ICAA": {
+     "rating": "APTA",
+     "system": "ICAA",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "ES"
+     ]
+    },
+    "MKRF": {
+     "rating": "0+",
+     "system": "MKRF",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "RU"
+     ]
+    },
+    "UKRAINE": {
+     "rating": "3A",
+     "system": "UKRAINE",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "UA"
+     ]
+    },
+    "CBFC": {
+     "rating": "U",
+     "system": "CBFC",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "IN"
+     ]
+    },
+    "CBSC": {
+     "rating": "E",
+     "system": "CBSC",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "CA"
+     ]
+    },
+    "CBSC-F": {
+     "rating": "EC",
+     "system": "CBSC-F",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "CA"
+     ]
+    },
+    "FPB": {
+     "rating": "A",
+     "system": "FPB",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "ZA"
+     ]
+    },
+    "FSK": {
+     "rating": 0,
+     "system": "FSK",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "DE"
+     ]
+    },
+    "FSF": {
+     "rating": 0,
+     "system": "FSF",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "DE"
+     ]
+    },
+    "EIRIN": {
+     "rating": "G",
+     "system": "EIRIN",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "JP"
+     ]
+    },
+    "ACMA": {
+     "rating": "G",
+     "system": "ACMA",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "AU"
+     ]
+    },
+    "NCS": {
+     "rating": "G",
+     "system": "NCS",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "AU"
+     ]
+    },
+    "EU-LG": {
+     "rating": "4+",
+     "system": "EU-LG",
+     "inferred": true,
+     "rec_age_low": 4,
+     "country_codes": [
+      "GB",
+      "FR",
+      "DE",
+      "IT",
+      "ES",
+      "IE",
+      "PT",
+      "FI",
+      "CH",
+      "AT",
+      "NO",
+      "SE",
+      "NL",
+      "FI",
+      "DK"
+     ]
+    },
+    "CCC": {
+     "rating": "TE",
+     "system": "CCC",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "CL"
+     ]
+    },
+    "AGCOM": {
+     "rating": "T",
+     "system": "AGCOM",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "IT"
+     ]
+    },
+    "MBACT": {
+     "rating": "T",
+     "system": "MBACT",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "IT"
+     ]
+    },
+    "CSA": {
+     "rating": 10,
+     "system": "CSA",
+     "inferred": true,
+     "rec_age_low": 10,
+     "country_codes": [
+      "FR"
+     ]
+    },
+    "CNC": {
+     "rating": "T",
+     "system": "CNC",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "FR"
+     ]
+    },
+    "NBC-PL": {
+     "rating": "All",
+     "system": "NBC-PL",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "PL"
+     ]
+    },
+    "NMC": {
+     "rating": "G",
+     "system": "NMC",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "AE"
+     ]
+    },
+    "NBC-NG": {
+     "rating": "G",
+     "system": "NBC-NG",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "NG"
+     ]
+    },
+    "CCE": {
+     "rating": "A",
+     "system": "CCE",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "PT"
+     ]
+    }
+   },
+   "captions": [],
+   "drm": "false",
+   "res_flags": "HD",
+   "duration": "14400",
+   "video_type": "linear",
+   "audio": "https://cfvod.kaltura.com/p/513551/sp/51355100/playManifest/entryId/552_1689695676/flavorParamIds/408411/format/download/protocol/https/rename/552_1689695676_audio/relocate/552_1689695676_audio.mp4",
+   "format": "standard",
+   "has_ads": "false",
+   "premium_content": "false",
+   "is_premium": "false",
+   "has_cues": "false",
+   "timezone": "Europe/Madrid",
+   "logo": "https://img.static-ottera.com/prod/run/linear_channel/logo/pocoyo_-_logo_y_fondo_0.jpg",
+   "linear_channel_id": "11367",
+   "parent_id": "6423",
+   "parent_type": "collection",
+   "linear_pre_roll": false,
+   "isLive": false,
+   "allow_wallet": false,
+   "allow_wallet_global": false,
+   "allow_wallet_countries": [],
+   "allow_linear_rights": false,
+   "allow_linear_rights_global": false,
+   "allow_linear_rights_countries": [],
+   "total_views": 7632,
+   "prevday_views": 1,
+   "parent_name": "Canales en Directo",
+   "node_metadata": {
+    "schema_video_object_type": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "@type",
+      "content": "VideoObject",
+      "group": "schema_video_object",
+      "schema_metatag": true
+     }
+    },
+    "title": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "title",
+      "content": "Pocoyó | Runtime Media"
+     }
+    },
+    "schema_video_object_thumbnail_url_0": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "thumbnailUrl",
+      "content": "https://img.static-ottera.com/prod/run/linear_channel/thumbnails/widescreen/pocoyo.jpg",
+      "group": "schema_video_object",
+      "schema_metatag": true
+     }
+    },
+    "schema_video_object_description": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "description",
+      "content": "No te pierdas las aventuras del pequeño Pocoyó y sus amigos",
+      "group": "schema_video_object",
+      "schema_metatag": true
+     }
+    },
+    "schema_video_object_name": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "name",
+      "content": "Pocoyó",
+      "group": "schema_video_object",
+      "schema_metatag": true
+     }
+    },
+    "schema_video_object_upload_date": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "uploadDate",
+      "content": "2023-05-25T16:02:52+0000",
+      "group": "schema_video_object",
+      "schema_metatag": true
+     }
+    },
+    "schema_video_object_id": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "@id",
+      "content": "http://default/linear/pocoyo",
+      "group": "schema_video_object",
+      "schema_metatag": true
+     }
+    },
+    "og_site_name": {
+     "#tag": "meta",
+     "#attributes": {
+      "property": "og:site_name",
+      "content": "Runtime Media"
+     }
+    },
+    "canonical_url": {
+     "#tag": "link",
+     "#attributes": {
+      "rel": "canonical",
+      "href": "http://default/linear/pocoyo"
+     }
+    },
+    "twitter_cards_type": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:card",
+      "content": "summary_large_image"
+     }
+    },
+    "twitter_cards_site": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:site",
+      "content": "@"
+     }
+    },
+    "twitter_cards_title": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:title",
+      "content": "Pocoyó"
+     }
+    },
+    "description": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "description",
+      "content": "No te pierdas las aventuras del pequeño Pocoyó y sus amigos"
+     }
+    },
+    "og_url": {
+     "#tag": "meta",
+     "#attributes": {
+      "property": "og:url",
+      "content": "http://default/linear/pocoyo"
+     }
+    },
+    "og_title": {
+     "#tag": "meta",
+     "#attributes": {
+      "property": "og:title",
+      "content": "Pocoyó"
+     }
+    },
+    "image_src": {
+     "#tag": "link",
+     "#attributes": {
+      "rel": "image_src",
+      "href": "https://img.static-ottera.com/prod/run/linear_channel/thumbnails/widescreen/pocoyo.jpg"
+     }
+    },
+    "twitter_cards_page_url": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:url",
+      "content": "http://default/linear/pocoyo"
+     }
+    },
+    "twitter_cards_image": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:image",
+      "content": "https://img.static-ottera.com/prod/run/linear_channel/thumbnails/widescreen/pocoyo.jpg"
+     }
+    },
+    "og_image_0": {
+     "#tag": "meta",
+     "#attributes": {
+      "property": "og:image",
+      "content": "https://img.static-ottera.com/prod/run/linear_channel/thumbnails/widescreen/pocoyo.jpg"
+     }
+    },
+    "apple_itunes_app": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "apple-itunes-app",
+      "content": "app-id=1561426213"
+     }
+    }
+   },
+   "thumbnail_format": "widescreen",
+   "widescreen_thumbnail_url": "https://img1.static-ottera.com/prod/run/linear_channel/thumbnails/widescreen/366x206/pocoyo.jpg",
+   "thumbnail_url": "https://img1.static-ottera.com/prod/run/linear_channel/thumbnails/widescreen/366x206/pocoyo.jpg",
+   "last_watched": "0",
+   "contentNetwork": "runtime",
+   "contentChannel": "pocoy"
+  },
+  {
+   "id": "11812",
+   "primary_id": "11812",
+   "created": "1686941458",
+   "modified": "1785250044",
+   "published_on": "1714608000",
+   "unpublished_on": "",
+   "type": "video",
+   "name": "Pitufo TV",
+   "admin_name": "Smurf TV - Spanish",
+   "short_description": "Descubre «PITUFO TV», el único canal 24/7 de contenidos de los Pitufos.",
+   "long_description": "Te damos la bienvenida a «PITUFO TV», el primer y único canal dedicado a los Pitufos. Aquí puedes ver o redescubrir tus episodios favoritos de tus pequeños y famosos amigos azules.",
+   "extended_description": "",
+   "promotional_text": "",
+   "reg_users_only": "false",
+   "meta": {
+    "langcode": "es",
+    "language": "Spanish",
+    "categories": [
+     {
+      "id": "12895",
+      "name": "Niños"
+     },
+     {
+      "id": "12896",
+      "name": "Pitufos"
+     }
+    ],
+    "actors": [],
+    "directors": [],
+    "writers": [],
+    "tags": [],
+    "theme": [],
+    "mood": []
+   },
+   "user_generated": "false",
+   "detail_disabled": "false",
+   "url": "/es/linear/pitufo-tv",
+   "unpublished_date": "",
+   "rh_uid": "0",
+   "rightsholder": "",
+   "category": "12895",
+   "origin_country": [],
+   "allowed_countries": [
+    {
+     "code": "US",
+     "name": "United States"
+    },
+    {
+     "code": "AR",
+     "name": "Argentina"
+    },
+    {
+     "code": "BO",
+     "name": "Bolivia"
+    },
+    {
+     "code": "CL",
+     "name": "Chile"
+    },
+    {
+     "code": "CO",
+     "name": "Colombia"
+    },
+    {
+     "code": "CR",
+     "name": "Costa Rica"
+    },
+    {
+     "code": "CU",
+     "name": "Cuba"
+    },
+    {
+     "code": "DO",
+     "name": "Dominican Republic"
+    },
+    {
+     "code": "EC",
+     "name": "Ecuador"
+    },
+    {
+     "code": "SV",
+     "name": "El Salvador"
+    },
+    {
+     "code": "GT",
+     "name": "Guatemala"
+    },
+    {
+     "code": "HN",
+     "name": "Honduras"
+    },
+    {
+     "code": "MX",
+     "name": "Mexico"
+    },
+    {
+     "code": "NI",
+     "name": "Nicaragua"
+    },
+    {
+     "code": "PA",
+     "name": "Panama"
+    },
+    {
+     "code": "PY",
+     "name": "Paraguay"
+    },
+    {
+     "code": "PE",
+     "name": "Peru"
+    },
+    {
+     "code": "ES",
+     "name": "Spain"
+    },
+    {
+     "code": "UY",
+     "name": "Uruguay"
+    },
+    {
+     "code": "VE",
+     "name": "Venezuela"
+    }
+   ],
+   "has_geo_restrictions": "true",
+   "age_restricted": "false",
+   "screencap_widescreen": "https://cdnapisec.kaltura.com/p/513551/sp/51355100/thumbnail/entry_id/854_1686941458/version/0/vid_sec/0/width/WIDTH_PH/height/HEIGHT_PH/type/3",
+   "thumb_poster_alt": "",
+   "thumb_widescreen_alt": "",
+   "thumb_square_gif": "",
+   "thumb_standard_gif": "",
+   "thumb_poster_gif": "",
+   "thumb_widescreen_gif": "",
+   "thumb_vertical_standard_gif": "",
+   "thumb_univisium_gif": "",
+   "thumb_poster_gn": "",
+   "img_info": {
+    "thumb_square": {
+     "aspect_ratio": "1x1",
+     "orig_size": "2998x2999"
+    },
+    "thumb_widescreen": {
+     "aspect_ratio": "16x9",
+     "orig_size": "1920x1080"
+    },
+    "banner_2zZDx9bJCDj--wdNb53vKFane5k9-86hHALAY1yLPMM": {
+     "aspect_ratio": "16x9",
+     "orig_size": "1920x1080"
+    }
+   },
+   "is_4k_content": "false",
+   "bumper_auto_play": false,
+   "has_skip_cues": false,
+   "aspect_ratio": "16x9",
+   "year": "2024",
+   "mpaa_rating": "",
+   "tv_rating": "",
+   "bbfc_rating": "",
+   "captions": [],
+   "drm": "false",
+   "res_flags": "HD",
+   "duration": "14400",
+   "video_type": "linear",
+   "audio": "https://cfvod.kaltura.com/p/513551/sp/51355100/playManifest/entryId/854_1686941458/flavorParamIds/408411/format/download/protocol/https/rename/854_1686941458_audio/relocate/854_1686941458_audio.mp4",
+   "format": "standard",
+   "has_ads": "false",
+   "premium_content": "false",
+   "is_premium": "false",
+   "has_cues": "false",
+   "timezone": "America/Los_Angeles",
+   "logo": "https://img.static-ottera.com/prod/run/linear_channel/logo/YJek0f2QAJvIDykEd5e_U3h3kGLUZa_93MvdnXAMDB4.jpg",
+   "linear_channel_id": "11811",
+   "parent_id": "6423",
+   "parent_type": "collection",
+   "linear_pre_roll": false,
+   "isLive": false,
+   "allow_wallet": false,
+   "allow_wallet_global": false,
+   "allow_wallet_countries": [],
+   "allow_linear_rights": false,
+   "allow_linear_rights_global": false,
+   "allow_linear_rights_countries": [],
+   "total_views": 83162,
+   "prevday_views": 60,
+   "parent_name": "Canales en Directo",
+   "node_metadata": {
+    "schema_video_object_type": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "@type",
+      "content": "VideoObject",
+      "group": "schema_video_object",
+      "schema_metatag": true
+     }
+    },
+    "title": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "title",
+      "content": "Pitufo TV | Runtime Media"
+     }
+    },
+    "schema_video_object_thumbnail_url_0": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "thumbnailUrl",
+      "content": "https://img.static-ottera.com/prod/run/linear_channel/thumbnails/widescreen/2zZDx9bJCDj--wdNb53vKFane5k9-86hHALAY1yLPMM.jpg",
+      "group": "schema_video_object",
+      "schema_metatag": true
+     }
+    },
+    "schema_video_object_description": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "description",
+      "content": "Descubre «PITUFO TV», el único canal 24/7 de contenidos de los Pitufos.",
+      "group": "schema_video_object",
+      "schema_metatag": true
+     }
+    },
+    "schema_video_object_name": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "name",
+      "content": "Pitufo TV",
+      "group": "schema_video_object",
+      "schema_metatag": true
+     }
+    },
+    "schema_video_object_upload_date": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "uploadDate",
+      "content": "2023-06-16T18:50:58+0000",
+      "group": "schema_video_object",
+      "schema_metatag": true
+     }
+    },
+    "schema_video_object_id": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "@id",
+      "content": "http://default/linear/pitufo-tv",
+      "group": "schema_video_object",
+      "schema_metatag": true
+     }
+    },
+    "og_site_name": {
+     "#tag": "meta",
+     "#attributes": {
+      "property": "og:site_name",
+      "content": "Runtime Media"
+     }
+    },
+    "canonical_url": {
+     "#tag": "link",
+     "#attributes": {
+      "rel": "canonical",
+      "href": "http://default/linear/pitufo-tv"
+     }
+    },
+    "twitter_cards_type": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:card",
+      "content": "summary_large_image"
+     }
+    },
+    "twitter_cards_site": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:site",
+      "content": "@"
+     }
+    },
+    "twitter_cards_title": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:title",
+      "content": "Pitufo TV"
+     }
+    },
+    "description": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "description",
+      "content": "Descubre «PITUFO TV», el único canal 24/7 de contenidos de los Pitufos."
+     }
+    },
+    "og_url": {
+     "#tag": "meta",
+     "#attributes": {
+      "property": "og:url",
+      "content": "http://default/linear/pitufo-tv"
+     }
+    },
+    "og_title": {
+     "#tag": "meta",
+     "#attributes": {
+      "property": "og:title",
+      "content": "Pitufo TV"
+     }
+    },
+    "image_src": {
+     "#tag": "link",
+     "#attributes": {
+      "rel": "image_src",
+      "href": "https://img.static-ottera.com/prod/run/linear_channel/thumbnails/widescreen/2zZDx9bJCDj--wdNb53vKFane5k9-86hHALAY1yLPMM.jpg"
+     }
+    },
+    "twitter_cards_page_url": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:url",
+      "content": "http://default/linear/pitufo-tv"
+     }
+    },
+    "twitter_cards_image": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:image",
+      "content": "https://img.static-ottera.com/prod/run/linear_channel/thumbnails/widescreen/2zZDx9bJCDj--wdNb53vKFane5k9-86hHALAY1yLPMM.jpg"
+     }
+    },
+    "og_image_0": {
+     "#tag": "meta",
+     "#attributes": {
+      "property": "og:image",
+      "content": "https://img.static-ottera.com/prod/run/linear_channel/thumbnails/widescreen/2zZDx9bJCDj--wdNb53vKFane5k9-86hHALAY1yLPMM.jpg"
+     }
+    },
+    "apple_itunes_app": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "apple-itunes-app",
+      "content": "app-id=1561426213"
+     }
+    }
+   },
+   "thumbnail_format": "widescreen",
+   "widescreen_thumbnail_url": "https://img1.static-ottera.com/prod/run/linear_channel/thumbnails/widescreen/366x206/2zZDx9bJCDj--wdNb53vKFane5k9-86hHALAY1yLPMM.jpg",
+   "thumbnail_url": "https://img1.static-ottera.com/prod/run/linear_channel/thumbnails/widescreen/366x206/2zZDx9bJCDj--wdNb53vKFane5k9-86hHALAY1yLPMM.jpg",
+   "last_watched": "0",
+   "contentNetwork": "runtime",
+   "contentChannel": "pitufotv"
+  }
+ ],
+ "num_results": 3,
+ "execution_time": "0.105s"
+}

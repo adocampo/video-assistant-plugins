@@ -1,0 +1,628 @@
+{
+ "start_index": "0",
+ "total_results": "1",
+ "es_execution_time": "0.004s",
+ "objects": [
+  {
+   "id": "29432",
+   "primary_id": "29432",
+   "created": "1790289029",
+   "modified": "1796904181",
+   "published_on": "1796290701",
+   "unpublished_on": "",
+   "type": "video",
+   "name": "El Oficial y el Espía",
+   "admin_name": "An Officer and a Spy – ES",
+   "short_description": "Un coronel arriesga su carrera al descubrir que el oficial Dreyfus fue encarcelado con pruebas falsas.",
+   "long_description": "En 1894, el capitán Alfred Dreyfus es acusado injustamente de espiar para Alemania y condenado a cadena perpetua. El coronel Georges Picquart, responsable de descubrir al verdadero espía, pronto sospecha que algo no encaja. Al investigar, se adentra en una peligrosa trama de mentiras y corrupción que pondrá en riesgo su honor y su vida.",
+   "extended_description": "",
+   "promotional_text": "",
+   "reg_users_only": "false",
+   "meta": {
+    "langcode": "es",
+    "language": "Spanish",
+    "categories": [
+     {
+      "id": "4",
+      "name": "Dramático"
+     },
+     {
+      "id": "584",
+      "name": "Historia"
+     },
+     {
+      "id": "8",
+      "name": "Thriller"
+     }
+    ],
+    "actors": [
+     {
+      "id": "4642",
+      "name": "Jean Dujardin"
+     },
+     {
+      "id": "13475",
+      "name": "Louis Garrel"
+     },
+     {
+      "id": "2302",
+      "name": "Emmanuelle Seigner"
+     }
+    ],
+    "directors": [
+     {
+      "id": "2917",
+      "name": "Roman Polanski"
+     }
+    ],
+    "writers": [],
+    "tags": [
+     {
+      "id": "388",
+      "name": "Spanish"
+     },
+     {
+      "id": "17159",
+      "name": "Movie"
+     }
+    ],
+    "theme": [],
+    "mood": []
+   },
+   "user_generated": "false",
+   "detail_disabled": "false",
+   "url": "/es/feature/el-oficial-y-el-espia",
+   "unpublished_date": "",
+   "rh_uid": "0",
+   "rightsholder": "",
+   "category": "4",
+   "origin_country": [
+    {
+     "code": "FR",
+     "name": "France"
+    }
+   ],
+   "allowed_countries": [
+    {
+     "code": "ES",
+     "name": "Spain"
+    }
+   ],
+   "has_geo_restrictions": "true",
+   "age_restricted": "false",
+   "screencap_widescreen": "https://cdnapisec.kaltura.com/p/513551/sp/51355100/thumbnail/entry_id/1_gk4r7glp/version/0/vid_sec/2521/width/WIDTH_PH/height/HEIGHT_PH/type/3",
+   "thumb_poster_alt": "",
+   "thumb_widescreen_alt": "",
+   "thumb_square_gif": "",
+   "thumb_standard_gif": "",
+   "thumb_poster_gif": "",
+   "thumb_widescreen_gif": "",
+   "thumb_vertical_standard_gif": "",
+   "thumb_univisium_gif": "",
+   "thumb_poster_gn": "",
+   "img_info": {
+    "thumb_poster": {
+     "aspect_ratio": "7x10",
+     "orig_size": "2000x2857"
+    },
+    "thumb_widescreen": {
+     "aspect_ratio": "16x9",
+     "orig_size": "1920x1080"
+    },
+    "banner_an_officer_and_a_spy_banner_es": {
+     "aspect_ratio": "16x9",
+     "orig_size": "1920x1080"
+    }
+   },
+   "is_4k_content": "false",
+   "bumper_auto_play": false,
+   "has_skip_cues": false,
+   "legacy_id": "0027fe46-e739-4767-bbc9-40b475b51893",
+   "aspect_ratio": "16x9",
+   "year": "2019",
+   "mpaa_rating": "",
+   "tv_rating": "TV-14",
+   "bbfc_rating": "",
+   "content_ratings": {
+    "TVPG": {
+     "rating": "TV-14",
+     "system": "TVPG",
+     "notes": null,
+     "inferred": false,
+     "rec_age_low": 14,
+     "type": "tv",
+     "country_codes": [
+      "US"
+     ]
+    },
+    "BBFC": {
+     "rating": 15,
+     "system": "BBFC",
+     "inferred": true,
+     "rec_age_low": 15,
+     "country_codes": [
+      "GB"
+     ]
+    },
+    "CHVRS": {
+     "rating": "14A",
+     "system": "CHVRS",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "CA"
+     ]
+    },
+    "IMDA": {
+     "rating": "M18",
+     "system": "IMDA",
+     "inferred": true,
+     "rec_age_low": 18,
+     "country_codes": [
+      "SG"
+     ]
+    },
+    "OFLC": {
+     "rating": "M",
+     "system": "OFLC",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "NZ"
+     ]
+    },
+    "RCQ": {
+     "rating": "16+",
+     "system": "RCQ",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "CA"
+     ]
+    },
+    "RTC": {
+     "rating": "B15",
+     "system": "RTC",
+     "inferred": true,
+     "rec_age_low": 15,
+     "country_codes": [
+      "MX"
+     ]
+    },
+    "DJCTQ": {
+     "rating": 14,
+     "system": "DJCTQ",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "BR"
+     ]
+    },
+    "DJCTQAC": {
+     "rating": "A14",
+     "system": "DJCTQAC",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "BR"
+     ]
+    },
+    "ICAA": {
+     "rating": 16,
+     "system": "ICAA",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "ES"
+     ]
+    },
+    "MKRF": {
+     "rating": "14+",
+     "system": "MKRF",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "RU"
+     ]
+    },
+    "UKRAINE": {
+     "rating": 14,
+     "system": "UKRAINE",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "UA"
+     ]
+    },
+    "CBFC": {
+     "rating": "U/A-16+",
+     "system": "CBFC",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "IN"
+     ]
+    },
+    "CBSC": {
+     "rating": 14,
+     "system": "CBSC",
+     "inferred": true,
+     "rec_age_low": 18,
+     "country_codes": [
+      "CA"
+     ]
+    },
+    "CBSC-F": {
+     "rating": "16+",
+     "system": "CBSC-F",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "CA"
+     ]
+    },
+    "FPB": {
+     "rating": 16,
+     "system": "FPB",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "ZA"
+     ]
+    },
+    "FSK": {
+     "rating": 16,
+     "system": "FSK",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "DE"
+     ]
+    },
+    "FSF": {
+     "rating": 16,
+     "system": "FSF",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "DE"
+     ]
+    },
+    "EIRIN": {
+     "rating": "R15+",
+     "system": "EIRIN",
+     "inferred": true,
+     "rec_age_low": 15,
+     "country_codes": [
+      "JP"
+     ]
+    },
+    "ACMA": {
+     "rating": "M",
+     "system": "ACMA",
+     "inferred": true,
+     "rec_age_low": 15,
+     "country_codes": [
+      "AU"
+     ]
+    },
+    "NCS": {
+     "rating": "M",
+     "system": "NCS",
+     "inferred": true,
+     "rec_age_low": 15,
+     "country_codes": [
+      "AU"
+     ]
+    },
+    "EU-LG": {
+     "rating": "14+",
+     "system": "EU-LG",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "GB",
+      "FR",
+      "DE",
+      "IT",
+      "ES",
+      "IE",
+      "PT",
+      "FI",
+      "CH",
+      "AT",
+      "NO",
+      "SE",
+      "NL",
+      "FI",
+      "DK"
+     ]
+    },
+    "CCC": {
+     "rating": 14,
+     "system": "CCC",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "CL"
+     ]
+    },
+    "AGCOM": {
+     "rating": "VM14",
+     "system": "AGCOM",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "IT"
+     ]
+    },
+    "MBACT": {
+     "rating": "VM14",
+     "system": "MBACT",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "IT"
+     ]
+    },
+    "CSA": {
+     "rating": 16,
+     "system": "CSA",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "FR"
+     ]
+    },
+    "CNC": {
+     "rating": 16,
+     "system": "CNC",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "FR"
+     ]
+    },
+    "NBC-PL": {
+     "rating": 16,
+     "system": "NBC-PL",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "PL"
+     ]
+    },
+    "NMC": {
+     "rating": "PG-15",
+     "system": "NMC",
+     "inferred": true,
+     "rec_age_low": 15,
+     "country_codes": [
+      "AE"
+     ]
+    },
+    "NBC-NG": {
+     "rating": 18,
+     "system": "NBC-NG",
+     "inferred": true,
+     "rec_age_low": 18,
+     "country_codes": [
+      "NG"
+     ]
+    },
+    "CCE": {
+     "rating": "M/16",
+     "system": "CCE",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "PT"
+     ]
+    }
+   },
+   "captions": [],
+   "drm": "false",
+   "res_flags": "HD,FHD",
+   "duration": "7570",
+   "video_type": "feature",
+   "audio": "https://cfvod.kaltura.com/p/513551/sp/51355100/playManifest/entryId/1_gk4r7glp/flavorParamIds/408411/format/download/protocol/https/rename/1_gk4r7glp_audio/relocate/1_gk4r7glp_audio.mp4",
+   "format": "standard",
+   "ad_break_duration_preroll": "60",
+   "total_ad_break_duration_preroll": "60",
+   "ads_num_preroll": "2",
+   "ads_num_midroll_per_break": "4",
+   "ads_num_midroll": "24",
+   "ad_breaks": [
+    "874.00",
+    "1712.00",
+    "3030.00",
+    "4905.00",
+    "5545.00",
+    "6299.00"
+   ],
+   "ad_break_duration_midroll": "120",
+   "total_ad_break_duration_midroll": "720",
+   "total_duration": "8290",
+   "has_ads": "true",
+   "premium_content": "false",
+   "is_premium": "false",
+   "allow_wallet": false,
+   "allow_wallet_global": false,
+   "allow_wallet_countries": [],
+   "allow_linear_rights": false,
+   "allow_linear_rights_global": false,
+   "allow_linear_rights_countries": [],
+   "has_cues": "true",
+   "total_views": 326,
+   "prevday_views": 0,
+   "node_metadata": {
+    "schema_video_object_type": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "@type",
+      "content": "VideoObject",
+      "group": "schema_video_object",
+      "schema_metatag": true
+     }
+    },
+    "title": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "title",
+      "content": "El Oficial y el Espía | Runtime Media"
+     }
+    },
+    "schema_video_object_thumbnail_url_0": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "thumbnailUrl",
+      "content": "https://img.static-ottera.com/prod/run/video/thumbnails/widescreen/an_officer_and_a_spy_thumbnail_16x9_widescreen_es.jpg",
+      "group": "schema_video_object",
+      "schema_metatag": true
+     }
+    },
+    "schema_video_object_description": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "description",
+      "content": "Un coronel arriesga su carrera al descubrir que el oficial Dreyfus fue encarcelado con pruebas falsas.",
+      "group": "schema_video_object",
+      "schema_metatag": true
+     }
+    },
+    "schema_video_object_name": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "name",
+      "content": "El Oficial y el Espía",
+      "group": "schema_video_object",
+      "schema_metatag": true
+     }
+    },
+    "schema_video_object_upload_date": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "uploadDate",
+      "content": "2026-09-24T22:30:29+0000",
+      "group": "schema_video_object",
+      "schema_metatag": true
+     }
+    },
+    "schema_video_object_id": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "@id",
+      "content": "http://default/node/29432",
+      "group": "schema_video_object",
+      "schema_metatag": true
+     }
+    },
+    "og_site_name": {
+     "#tag": "meta",
+     "#attributes": {
+      "property": "og:site_name",
+      "content": "Runtime Media"
+     }
+    },
+    "canonical_url": {
+     "#tag": "link",
+     "#attributes": {
+      "rel": "canonical",
+      "href": "http://default/node/29432"
+     }
+    },
+    "twitter_cards_type": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:card",
+      "content": "summary_large_image"
+     }
+    },
+    "twitter_cards_site": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:site",
+      "content": "@"
+     }
+    },
+    "twitter_cards_title": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:title",
+      "content": "El Oficial y el Espía"
+     }
+    },
+    "description": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "description",
+      "content": "Un coronel arriesga su carrera al descubrir que el oficial Dreyfus fue encarcelado con pruebas falsas."
+     }
+    },
+    "og_url": {
+     "#tag": "meta",
+     "#attributes": {
+      "property": "og:url",
+      "content": "http://default/node/29432"
+     }
+    },
+    "og_title": {
+     "#tag": "meta",
+     "#attributes": {
+      "property": "og:title",
+      "content": "El Oficial y el Espía"
+     }
+    },
+    "image_src": {
+     "#tag": "link",
+     "#attributes": {
+      "rel": "image_src",
+      "href": "https://img.static-ottera.com/prod/run/video/thumbnails/widescreen/an_officer_and_a_spy_thumbnail_16x9_widescreen_es.jpg"
+     }
+    },
+    "twitter_cards_page_url": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:url",
+      "content": "http://default/node/29432"
+     }
+    },
+    "twitter_cards_image": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:image",
+      "content": "https://img.static-ottera.com/prod/run/video/thumbnails/widescreen/an_officer_and_a_spy_thumbnail_16x9_widescreen_es.jpg"
+     }
+    },
+    "og_image_0": {
+     "#tag": "meta",
+     "#attributes": {
+      "property": "og:image",
+      "content": "https://img.static-ottera.com/prod/run/video/thumbnails/widescreen/an_officer_and_a_spy_thumbnail_16x9_widescreen_es.jpg"
+     }
+    },
+    "apple_itunes_app": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "apple-itunes-app",
+      "content": "app-id=1561426213"
+     }
+    }
+   },
+   "thumbnail_format": "poster",
+   "widescreen_thumbnail_url": "https://img3.static-ottera.com/prod/run/video/thumbnails/widescreen/366x206/an_officer_and_a_spy_thumbnail_16x9_widescreen_es.jpg",
+   "thumbnail_url": "https://img3.static-ottera.com/prod/run/video/thumbnails/poster/366x523/an_officer_and_a_spy_thumbnail_7x10_poster_es.jpg",
+   "parent_id": "4",
+   "parent_type": "category",
+   "last_watched": "0",
+   "watched": {
+    "state": "new"
+   },
+   "bif_url_sd": "https://cdnsecakmi.kaltura.com/api_v3/index.php/service/thumbAsset/action/serve/thumbAssetId/1_60v2p562/v/11?a.bif",
+   "bif_url_hd": "https://cdnsecakmi.kaltura.com/api_v3/index.php/service/thumbAsset/action/serve/thumbAssetId/1_v1ntyzxr/v/11?a.bif",
+   "bif_url_fhd": "https://cdnsecakmi.kaltura.com/api_v3/index.php/service/thumbAsset/action/serve/thumbAssetId/1_h640mf4z/v/11?a.bif"
+  }
+ ],
+ "num_results": "1",
+ "execution_time": "0.027s"
+}

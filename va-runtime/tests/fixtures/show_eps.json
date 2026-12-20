@@ -1,0 +1,2141 @@
+{
+ "start_index": "0",
+ "total_results": 3,
+ "es_execution_time": "0.008s",
+ "objects": [
+  {
+   "id": "5562",
+   "primary_id": "5562",
+   "created": "1651708201",
+   "modified": "1782295434",
+   "published_on": "1704067200",
+   "unpublished_on": "",
+   "type": "video",
+   "name": "Episodio 01",
+   "admin_name": "Ana y los 7 – 101 - ES | USH | LATAM",
+   "short_description": "Ana es una joven que trabaja como bailarina en un local de striptease, el club Chicago.",
+   "long_description": "Ana es una joven que trabaja como bailarina en un local de striptease, el club Chicago. Cansada de intentar, sin exito, triunfar como actriz, acude a una agencia de trabajo temporal para conseguir un nuevo empleo.",
+   "extended_description": "",
+   "promotional_text": "",
+   "reg_users_only": "false",
+   "meta": {
+    "langcode": "es",
+    "language": "Spanish",
+    "categories": [
+     {
+      "id": "4",
+      "name": "Dramático"
+     },
+     {
+      "id": "5",
+      "name": "Comedia"
+     }
+    ],
+    "actors": [
+     {
+      "id": "7283",
+      "name": "Ana Obregón"
+     },
+     {
+      "id": "7284",
+      "name": "Roberto Álvarez"
+     },
+     {
+      "id": "7285",
+      "name": "Javivi"
+     },
+     {
+      "id": "7286",
+      "name": "Sílvia Marsó"
+     },
+     {
+      "id": "7287",
+      "name": "Claudia Molina"
+     }
+    ],
+    "directors": [
+     {
+      "id": "7288",
+      "name": "Rafael de la Cueva"
+     }
+    ],
+    "writers": [],
+    "tags": [
+     {
+      "id": "388",
+      "name": "Spanish"
+     }
+    ],
+    "theme": [],
+    "mood": []
+   },
+   "user_generated": "false",
+   "detail_disabled": "false",
+   "url": "/es/shows/ana-y-los-7/season/1/episode/1",
+   "unpublished_date": "",
+   "rh_uid": "182",
+   "rightsholder": "rtve",
+   "category": "4",
+   "origin_country": [
+    {
+     "code": "ES",
+     "name": "Spain"
+    }
+   ],
+   "allowed_countries": [
+    {
+     "code": "US",
+     "name": "United States"
+    },
+    {
+     "code": "AR",
+     "name": "Argentina"
+    },
+    {
+     "code": "BO",
+     "name": "Bolivia"
+    },
+    {
+     "code": "CL",
+     "name": "Chile"
+    },
+    {
+     "code": "CO",
+     "name": "Colombia"
+    },
+    {
+     "code": "CR",
+     "name": "Costa Rica"
+    },
+    {
+     "code": "CU",
+     "name": "Cuba"
+    },
+    {
+     "code": "DO",
+     "name": "Dominican Republic"
+    },
+    {
+     "code": "EC",
+     "name": "Ecuador"
+    },
+    {
+     "code": "SV",
+     "name": "El Salvador"
+    },
+    {
+     "code": "GT",
+     "name": "Guatemala"
+    },
+    {
+     "code": "HN",
+     "name": "Honduras"
+    },
+    {
+     "code": "MX",
+     "name": "Mexico"
+    },
+    {
+     "code": "NI",
+     "name": "Nicaragua"
+    },
+    {
+     "code": "PA",
+     "name": "Panama"
+    },
+    {
+     "code": "PY",
+     "name": "Paraguay"
+    },
+    {
+     "code": "PE",
+     "name": "Peru"
+    },
+    {
+     "code": "ES",
+     "name": "Spain"
+    },
+    {
+     "code": "UY",
+     "name": "Uruguay"
+    },
+    {
+     "code": "VE",
+     "name": "Venezuela"
+    }
+   ],
+   "has_geo_restrictions": "true",
+   "age_restricted": "false",
+   "screencap_widescreen": "https://cdnapisec.kaltura.com/p/513551/sp/51355100/thumbnail/entry_id/1_o1xcpj3q/version/0/vid_sec/1290/width/WIDTH_PH/height/HEIGHT_PH/type/3",
+   "thumb_poster_alt": "",
+   "thumb_widescreen_alt": "",
+   "thumb_square_gif": "",
+   "thumb_standard_gif": "",
+   "thumb_poster_gif": "",
+   "thumb_widescreen_gif": "",
+   "thumb_vertical_standard_gif": "",
+   "thumb_univisium_gif": "",
+   "thumb_poster_gn": "",
+   "img_info": {
+    "thumb_poster": {
+     "aspect_ratio": "7x10",
+     "orig_size": "2000x2857"
+    },
+    "thumb_widescreen": {
+     "aspect_ratio": "16x9",
+     "orig_size": "1920x1080"
+    },
+    "banner_ana_y_los_7_s1_ep_01_banner_es": {
+     "aspect_ratio": "16x9",
+     "orig_size": "1920x1080"
+    }
+   },
+   "thumb_show_widescreen": "https://img.static-ottera.com/prod/run/show/thumbnails/widescreen/ana_y_los_7_s1_thumbnail_16x9_widescreen_es.jpg",
+   "is_4k_content": "false",
+   "bumper_auto_play": false,
+   "has_skip_cues": false,
+   "legacy_id": "dt248u93-4c2w-x826-9e6o-669zv497a4ju-101",
+   "aspect_ratio": "16x9",
+   "year": "2002",
+   "mpaa_rating": "",
+   "tv_rating": "TV-14",
+   "bbfc_rating": "",
+   "content_ratings": {
+    "TVPG": {
+     "rating": "TV-14",
+     "system": "TVPG",
+     "notes": "",
+     "inferred": false,
+     "rec_age_low": 14,
+     "type": "tv",
+     "country_codes": [
+      "US"
+     ]
+    },
+    "BBFC": {
+     "rating": 15,
+     "system": "BBFC",
+     "inferred": true,
+     "rec_age_low": 15,
+     "country_codes": [
+      "GB"
+     ]
+    },
+    "CHVRS": {
+     "rating": "14A",
+     "system": "CHVRS",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "CA"
+     ]
+    },
+    "IMDA": {
+     "rating": "M18",
+     "system": "IMDA",
+     "inferred": true,
+     "rec_age_low": 18,
+     "country_codes": [
+      "SG"
+     ]
+    },
+    "OFLC": {
+     "rating": "M",
+     "system": "OFLC",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "NZ"
+     ]
+    },
+    "RCQ": {
+     "rating": "16+",
+     "system": "RCQ",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "CA"
+     ]
+    },
+    "RTC": {
+     "rating": "B15",
+     "system": "RTC",
+     "inferred": true,
+     "rec_age_low": 15,
+     "country_codes": [
+      "MX"
+     ]
+    },
+    "DJCTQ": {
+     "rating": 14,
+     "system": "DJCTQ",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "BR"
+     ]
+    },
+    "DJCTQAC": {
+     "rating": "A14",
+     "system": "DJCTQAC",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "BR"
+     ]
+    },
+    "ICAA": {
+     "rating": 16,
+     "system": "ICAA",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "ES"
+     ]
+    },
+    "MKRF": {
+     "rating": "14+",
+     "system": "MKRF",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "RU"
+     ]
+    },
+    "UKRAINE": {
+     "rating": 14,
+     "system": "UKRAINE",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "UA"
+     ]
+    },
+    "CBFC": {
+     "rating": "U/A-16+",
+     "system": "CBFC",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "IN"
+     ]
+    },
+    "CBSC": {
+     "rating": 14,
+     "system": "CBSC",
+     "inferred": true,
+     "rec_age_low": 18,
+     "country_codes": [
+      "CA"
+     ]
+    },
+    "CBSC-F": {
+     "rating": "16+",
+     "system": "CBSC-F",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "CA"
+     ]
+    },
+    "FPB": {
+     "rating": 16,
+     "system": "FPB",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "ZA"
+     ]
+    },
+    "FSK": {
+     "rating": 16,
+     "system": "FSK",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "DE"
+     ]
+    },
+    "FSF": {
+     "rating": 16,
+     "system": "FSF",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "DE"
+     ]
+    },
+    "EIRIN": {
+     "rating": "R15+",
+     "system": "EIRIN",
+     "inferred": true,
+     "rec_age_low": 15,
+     "country_codes": [
+      "JP"
+     ]
+    },
+    "ACMA": {
+     "rating": "M",
+     "system": "ACMA",
+     "inferred": true,
+     "rec_age_low": 15,
+     "country_codes": [
+      "AU"
+     ]
+    },
+    "NCS": {
+     "rating": "M",
+     "system": "NCS",
+     "inferred": true,
+     "rec_age_low": 15,
+     "country_codes": [
+      "AU"
+     ]
+    },
+    "EU-LG": {
+     "rating": "14+",
+     "system": "EU-LG",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "GB",
+      "FR",
+      "DE",
+      "IT",
+      "ES",
+      "IE",
+      "PT",
+      "FI",
+      "CH",
+      "AT",
+      "NO",
+      "SE",
+      "NL",
+      "FI",
+      "DK"
+     ]
+    },
+    "CCC": {
+     "rating": 14,
+     "system": "CCC",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "CL"
+     ]
+    },
+    "AGCOM": {
+     "rating": "VM14",
+     "system": "AGCOM",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "IT"
+     ]
+    },
+    "MBACT": {
+     "rating": "VM14",
+     "system": "MBACT",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "IT"
+     ]
+    },
+    "CSA": {
+     "rating": 16,
+     "system": "CSA",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "FR"
+     ]
+    },
+    "CNC": {
+     "rating": 16,
+     "system": "CNC",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "FR"
+     ]
+    },
+    "NBC-PL": {
+     "rating": 16,
+     "system": "NBC-PL",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "PL"
+     ]
+    },
+    "NMC": {
+     "rating": "PG-15",
+     "system": "NMC",
+     "inferred": true,
+     "rec_age_low": 15,
+     "country_codes": [
+      "AE"
+     ]
+    },
+    "NBC-NG": {
+     "rating": 18,
+     "system": "NBC-NG",
+     "inferred": true,
+     "rec_age_low": 18,
+     "country_codes": [
+      "NG"
+     ]
+    },
+    "CCE": {
+     "rating": "M/16",
+     "system": "CCE",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "PT"
+     ]
+    }
+   },
+   "show_info": {
+    "show_id": "5537",
+    "season_num": "1",
+    "episode_num": "1",
+    "show_name": "Ana y los 7",
+    "season_id": "58444",
+    "num_episodes": "17",
+    "sequential_episode_num": "1",
+    "season_title": "",
+    "prev_episode_id": "0",
+    "next_episode_id": "5563",
+    "show_tms_id": "",
+    "short_description": "La serie narra en un \"cuento real\" la vida y las ilusiones de Ana",
+    "thumbnail_url": "https://img3.static-ottera.com/prod/run/show/thumbnails/widescreen/360x180/ana_y_los_7_s1_thumbnail_16x9_widescreen_es.jpg"
+   },
+   "captions": [],
+   "drm": "false",
+   "res_flags": "HD,FHD",
+   "duration": "3877",
+   "video_type": "episode",
+   "audio": "https://cfvod.kaltura.com/p/513551/sp/51355100/playManifest/entryId/1_o1xcpj3q/flavorParamIds/408411/format/download/protocol/https/rename/1_o1xcpj3q_audio/relocate/1_o1xcpj3q_audio.mp4",
+   "format": "standard",
+   "ad_break_duration_preroll": "60",
+   "total_ad_break_duration_preroll": "60",
+   "ads_num_preroll": "2",
+   "ads_num_midroll_per_break": "4",
+   "ads_num_midroll": "16",
+   "ad_breaks": [
+    "755.56",
+    "1435.40",
+    "2092.84",
+    "2980.84"
+   ],
+   "ad_break_duration_midroll": "120",
+   "total_ad_break_duration_midroll": "480",
+   "total_duration": "4357",
+   "has_ads": "true",
+   "premium_content": "false",
+   "is_premium": "false",
+   "allow_wallet": null,
+   "allow_wallet_global": null,
+   "allow_wallet_countries": null,
+   "allow_linear_rights": false,
+   "allow_linear_rights_global": false,
+   "allow_linear_rights_countries": [],
+   "has_cues": "true",
+   "total_views": 5618,
+   "prevday_views": 4,
+   "parent_type": "show",
+   "parent_id": "5537",
+   "parent_name": "Ana y los 7",
+   "node_metadata": {
+    "schema_video_object_type": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "@type",
+      "content": "VideoObject",
+      "group": "schema_video_object",
+      "schema_metatag": true
+     }
+    },
+    "title": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "title",
+      "content": "Episodio 01 | Runtime Media"
+     }
+    },
+    "schema_video_object_thumbnail_url_0": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "thumbnailUrl",
+      "content": "https://img.static-ottera.com/prod/run/video/thumbnails/widescreen/ana_y_los_7_s1_thumbnail_16x9_widescreen_es.jpg",
+      "group": "schema_video_object",
+      "schema_metatag": true
+     }
+    },
+    "schema_video_object_description": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "description",
+      "content": "Ana es una joven que trabaja como bailarina en un local de striptease, el club Chicago.",
+      "group": "schema_video_object",
+      "schema_metatag": true
+     }
+    },
+    "schema_video_object_name": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "name",
+      "content": "Episodio 01",
+      "group": "schema_video_object",
+      "schema_metatag": true
+     }
+    },
+    "schema_video_object_upload_date": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "uploadDate",
+      "content": "2022-05-04T23:50:01+0000",
+      "group": "schema_video_object",
+      "schema_metatag": true
+     }
+    },
+    "schema_video_object_id": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "@id",
+      "content": "http://default/node/5562",
+      "group": "schema_video_object",
+      "schema_metatag": true
+     }
+    },
+    "og_site_name": {
+     "#tag": "meta",
+     "#attributes": {
+      "property": "og:site_name",
+      "content": "Runtime Media"
+     }
+    },
+    "canonical_url": {
+     "#tag": "link",
+     "#attributes": {
+      "rel": "canonical",
+      "href": "http://default/node/5562"
+     }
+    },
+    "twitter_cards_type": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:card",
+      "content": "summary_large_image"
+     }
+    },
+    "twitter_cards_site": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:site",
+      "content": "@"
+     }
+    },
+    "twitter_cards_title": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:title",
+      "content": "Episodio 01"
+     }
+    },
+    "description": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "description",
+      "content": "Ana es una joven que trabaja como bailarina en un local de striptease, el club Chicago."
+     }
+    },
+    "og_url": {
+     "#tag": "meta",
+     "#attributes": {
+      "property": "og:url",
+      "content": "http://default/node/5562"
+     }
+    },
+    "og_title": {
+     "#tag": "meta",
+     "#attributes": {
+      "property": "og:title",
+      "content": "Episodio 01"
+     }
+    },
+    "image_src": {
+     "#tag": "link",
+     "#attributes": {
+      "rel": "image_src",
+      "href": "https://img.static-ottera.com/prod/run/video/thumbnails/widescreen/ana_y_los_7_s1_thumbnail_16x9_widescreen_es.jpg"
+     }
+    },
+    "twitter_cards_page_url": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:url",
+      "content": "http://default/node/5562"
+     }
+    },
+    "twitter_cards_image": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:image",
+      "content": "https://img.static-ottera.com/prod/run/video/thumbnails/widescreen/ana_y_los_7_s1_thumbnail_16x9_widescreen_es.jpg"
+     }
+    },
+    "og_image_0": {
+     "#tag": "meta",
+     "#attributes": {
+      "property": "og:image",
+      "content": "https://img.static-ottera.com/prod/run/video/thumbnails/widescreen/ana_y_los_7_s1_thumbnail_16x9_widescreen_es.jpg"
+     }
+    },
+    "apple_itunes_app": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "apple-itunes-app",
+      "content": "app-id=1561426213"
+     }
+    }
+   },
+   "thumbnail_format": "widescreen",
+   "widescreen_thumbnail_url": "https://img1.static-ottera.com/prod/run/video/thumbnails/widescreen/360x180/ana_y_los_7_s1_thumbnail_16x9_widescreen_es.jpg",
+   "thumbnail_url": "https://img1.static-ottera.com/prod/run/video/thumbnails/widescreen/360x180/ana_y_los_7_s1_thumbnail_16x9_widescreen_es.jpg",
+   "last_watched": "0",
+   "watched": {
+    "state": "new"
+   },
+   "bif_url_sd": "https://cdnsecakmi.kaltura.com/api_v3/index.php/service/thumbAsset/action/serve/thumbAssetId/1_3tx0c23n/v/11?a.bif",
+   "bif_url_hd": "https://cdnsecakmi.kaltura.com/api_v3/index.php/service/thumbAsset/action/serve/thumbAssetId/1_hdptsnif/v/11?a.bif",
+   "bif_url_fhd": "https://cdnsecakmi.kaltura.com/api_v3/index.php/service/thumbAsset/action/serve/thumbAssetId/1_28z381hq/v/11?a.bif"
+  },
+  {
+   "id": "5563",
+   "primary_id": "5563",
+   "created": "1651708201",
+   "modified": "1782295837",
+   "published_on": "1704067200",
+   "unpublished_on": "",
+   "type": "video",
+   "name": "Episodio 02",
+   "admin_name": "Ana y los 7 – 102 - ES | USH | LATAM",
+   "short_description": "Tras su fracasado intento de convertirse en niñera en casa del banquero Fernando Hidalgo",
+   "long_description": "Tras su fracasado intento de convertirse en niñera en casa del banquero Fernando Hidalgo, Ana ha regresado al apartamento que compartia con su amiga Sharon, compañera de trabajo en el club Chicago. Se siente triste y echa de menos a los niños.",
+   "extended_description": "",
+   "promotional_text": "",
+   "reg_users_only": "false",
+   "meta": {
+    "langcode": "es",
+    "language": "Spanish",
+    "categories": [
+     {
+      "id": "4",
+      "name": "Dramático"
+     },
+     {
+      "id": "5",
+      "name": "Comedia"
+     }
+    ],
+    "actors": [
+     {
+      "id": "7283",
+      "name": "Ana Obregón"
+     },
+     {
+      "id": "7284",
+      "name": "Roberto Álvarez"
+     },
+     {
+      "id": "7285",
+      "name": "Javivi"
+     },
+     {
+      "id": "7286",
+      "name": "Sílvia Marsó"
+     },
+     {
+      "id": "7287",
+      "name": "Claudia Molina"
+     }
+    ],
+    "directors": [
+     {
+      "id": "7288",
+      "name": "Rafael de la Cueva"
+     }
+    ],
+    "writers": [],
+    "tags": [
+     {
+      "id": "388",
+      "name": "Spanish"
+     }
+    ],
+    "theme": [],
+    "mood": []
+   },
+   "user_generated": "false",
+   "detail_disabled": "false",
+   "url": "/es/shows/ana-y-los-7/season/1/episode/2",
+   "unpublished_date": "",
+   "rh_uid": "182",
+   "rightsholder": "rtve",
+   "category": "4",
+   "origin_country": [
+    {
+     "code": "ES",
+     "name": "Spain"
+    }
+   ],
+   "allowed_countries": [
+    {
+     "code": "US",
+     "name": "United States"
+    },
+    {
+     "code": "AR",
+     "name": "Argentina"
+    },
+    {
+     "code": "BO",
+     "name": "Bolivia"
+    },
+    {
+     "code": "CL",
+     "name": "Chile"
+    },
+    {
+     "code": "CO",
+     "name": "Colombia"
+    },
+    {
+     "code": "CR",
+     "name": "Costa Rica"
+    },
+    {
+     "code": "CU",
+     "name": "Cuba"
+    },
+    {
+     "code": "DO",
+     "name": "Dominican Republic"
+    },
+    {
+     "code": "EC",
+     "name": "Ecuador"
+    },
+    {
+     "code": "SV",
+     "name": "El Salvador"
+    },
+    {
+     "code": "GT",
+     "name": "Guatemala"
+    },
+    {
+     "code": "HN",
+     "name": "Honduras"
+    },
+    {
+     "code": "MX",
+     "name": "Mexico"
+    },
+    {
+     "code": "NI",
+     "name": "Nicaragua"
+    },
+    {
+     "code": "PA",
+     "name": "Panama"
+    },
+    {
+     "code": "PY",
+     "name": "Paraguay"
+    },
+    {
+     "code": "PE",
+     "name": "Peru"
+    },
+    {
+     "code": "ES",
+     "name": "Spain"
+    },
+    {
+     "code": "UY",
+     "name": "Uruguay"
+    },
+    {
+     "code": "VE",
+     "name": "Venezuela"
+    }
+   ],
+   "has_geo_restrictions": "true",
+   "age_restricted": "false",
+   "screencap_widescreen": "https://cdnapisec.kaltura.com/p/513551/sp/51355100/thumbnail/entry_id/1_2tn7h8pu/version/0/vid_sec/1365/width/WIDTH_PH/height/HEIGHT_PH/type/3",
+   "thumb_poster_alt": "",
+   "thumb_widescreen_alt": "",
+   "thumb_square_gif": "",
+   "thumb_standard_gif": "",
+   "thumb_poster_gif": "",
+   "thumb_widescreen_gif": "",
+   "thumb_vertical_standard_gif": "",
+   "thumb_univisium_gif": "",
+   "thumb_poster_gn": "",
+   "img_info": {
+    "thumb_poster": {
+     "aspect_ratio": "7x10",
+     "orig_size": "2000x2857"
+    },
+    "thumb_widescreen": {
+     "aspect_ratio": "16x9",
+     "orig_size": "1920x1080"
+    },
+    "banner_ana_y_los_7_s1_ep_02_banner_es": {
+     "aspect_ratio": "16x9",
+     "orig_size": "1920x1080"
+    }
+   },
+   "thumb_show_widescreen": "https://img.static-ottera.com/prod/run/show/thumbnails/widescreen/ana_y_los_7_s1_thumbnail_16x9_widescreen_es.jpg",
+   "is_4k_content": "false",
+   "bumper_auto_play": false,
+   "has_skip_cues": false,
+   "legacy_id": "dt248u93-4c2w-x826-9e6o-669zv497a4ju-102",
+   "aspect_ratio": "16x9",
+   "year": "2002",
+   "mpaa_rating": "",
+   "tv_rating": "TV-14",
+   "bbfc_rating": "",
+   "content_ratings": {
+    "TVPG": {
+     "rating": "TV-14",
+     "system": "TVPG",
+     "notes": "",
+     "inferred": false,
+     "rec_age_low": 14,
+     "type": "tv",
+     "country_codes": [
+      "US"
+     ]
+    },
+    "BBFC": {
+     "rating": 15,
+     "system": "BBFC",
+     "inferred": true,
+     "rec_age_low": 15,
+     "country_codes": [
+      "GB"
+     ]
+    },
+    "CHVRS": {
+     "rating": "14A",
+     "system": "CHVRS",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "CA"
+     ]
+    },
+    "IMDA": {
+     "rating": "M18",
+     "system": "IMDA",
+     "inferred": true,
+     "rec_age_low": 18,
+     "country_codes": [
+      "SG"
+     ]
+    },
+    "OFLC": {
+     "rating": "M",
+     "system": "OFLC",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "NZ"
+     ]
+    },
+    "RCQ": {
+     "rating": "16+",
+     "system": "RCQ",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "CA"
+     ]
+    },
+    "RTC": {
+     "rating": "B15",
+     "system": "RTC",
+     "inferred": true,
+     "rec_age_low": 15,
+     "country_codes": [
+      "MX"
+     ]
+    },
+    "DJCTQ": {
+     "rating": 14,
+     "system": "DJCTQ",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "BR"
+     ]
+    },
+    "DJCTQAC": {
+     "rating": "A14",
+     "system": "DJCTQAC",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "BR"
+     ]
+    },
+    "ICAA": {
+     "rating": 16,
+     "system": "ICAA",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "ES"
+     ]
+    },
+    "MKRF": {
+     "rating": "14+",
+     "system": "MKRF",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "RU"
+     ]
+    },
+    "UKRAINE": {
+     "rating": 14,
+     "system": "UKRAINE",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "UA"
+     ]
+    },
+    "CBFC": {
+     "rating": "U/A-16+",
+     "system": "CBFC",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "IN"
+     ]
+    },
+    "CBSC": {
+     "rating": 14,
+     "system": "CBSC",
+     "inferred": true,
+     "rec_age_low": 18,
+     "country_codes": [
+      "CA"
+     ]
+    },
+    "CBSC-F": {
+     "rating": "16+",
+     "system": "CBSC-F",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "CA"
+     ]
+    },
+    "FPB": {
+     "rating": 16,
+     "system": "FPB",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "ZA"
+     ]
+    },
+    "FSK": {
+     "rating": 16,
+     "system": "FSK",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "DE"
+     ]
+    },
+    "FSF": {
+     "rating": 16,
+     "system": "FSF",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "DE"
+     ]
+    },
+    "EIRIN": {
+     "rating": "R15+",
+     "system": "EIRIN",
+     "inferred": true,
+     "rec_age_low": 15,
+     "country_codes": [
+      "JP"
+     ]
+    },
+    "ACMA": {
+     "rating": "M",
+     "system": "ACMA",
+     "inferred": true,
+     "rec_age_low": 15,
+     "country_codes": [
+      "AU"
+     ]
+    },
+    "NCS": {
+     "rating": "M",
+     "system": "NCS",
+     "inferred": true,
+     "rec_age_low": 15,
+     "country_codes": [
+      "AU"
+     ]
+    },
+    "EU-LG": {
+     "rating": "14+",
+     "system": "EU-LG",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "GB",
+      "FR",
+      "DE",
+      "IT",
+      "ES",
+      "IE",
+      "PT",
+      "FI",
+      "CH",
+      "AT",
+      "NO",
+      "SE",
+      "NL",
+      "FI",
+      "DK"
+     ]
+    },
+    "CCC": {
+     "rating": 14,
+     "system": "CCC",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "CL"
+     ]
+    },
+    "AGCOM": {
+     "rating": "VM14",
+     "system": "AGCOM",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "IT"
+     ]
+    },
+    "MBACT": {
+     "rating": "VM14",
+     "system": "MBACT",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "IT"
+     ]
+    },
+    "CSA": {
+     "rating": 16,
+     "system": "CSA",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "FR"
+     ]
+    },
+    "CNC": {
+     "rating": 16,
+     "system": "CNC",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "FR"
+     ]
+    },
+    "NBC-PL": {
+     "rating": 16,
+     "system": "NBC-PL",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "PL"
+     ]
+    },
+    "NMC": {
+     "rating": "PG-15",
+     "system": "NMC",
+     "inferred": true,
+     "rec_age_low": 15,
+     "country_codes": [
+      "AE"
+     ]
+    },
+    "NBC-NG": {
+     "rating": 18,
+     "system": "NBC-NG",
+     "inferred": true,
+     "rec_age_low": 18,
+     "country_codes": [
+      "NG"
+     ]
+    },
+    "CCE": {
+     "rating": "M/16",
+     "system": "CCE",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "PT"
+     ]
+    }
+   },
+   "show_info": {
+    "show_id": "5537",
+    "season_num": "1",
+    "episode_num": "2",
+    "show_name": "Ana y los 7",
+    "season_id": "58444",
+    "num_episodes": "17",
+    "sequential_episode_num": "2",
+    "season_title": "",
+    "prev_episode_id": "5562",
+    "next_episode_id": "5564",
+    "show_tms_id": "",
+    "short_description": "La serie narra en un \"cuento real\" la vida y las ilusiones de Ana",
+    "thumbnail_url": "https://img1.static-ottera.com/prod/run/show/thumbnails/widescreen/360x180/ana_y_los_7_s1_thumbnail_16x9_widescreen_es.jpg"
+   },
+   "captions": [],
+   "drm": "false",
+   "res_flags": "HD,FHD",
+   "duration": "4101",
+   "video_type": "episode",
+   "audio": "https://cfvod.kaltura.com/p/513551/sp/51355100/playManifest/entryId/1_2tn7h8pu/flavorParamIds/408411/format/download/protocol/https/rename/1_2tn7h8pu_audio/relocate/1_2tn7h8pu_audio.mp4",
+   "format": "standard",
+   "ad_break_duration_preroll": "60",
+   "total_ad_break_duration_preroll": "60",
+   "ads_num_preroll": "2",
+   "ads_num_midroll_per_break": "4",
+   "ads_num_midroll": "20",
+   "ad_breaks": [
+    "819.88",
+    "1461.80",
+    "2122.88",
+    "2604.00",
+    "3297.28"
+   ],
+   "ad_break_duration_midroll": "120",
+   "total_ad_break_duration_midroll": "600",
+   "total_duration": "4701",
+   "has_ads": "true",
+   "premium_content": "false",
+   "is_premium": "false",
+   "allow_wallet": null,
+   "allow_wallet_global": null,
+   "allow_wallet_countries": null,
+   "allow_linear_rights": false,
+   "allow_linear_rights_global": false,
+   "allow_linear_rights_countries": [],
+   "has_cues": "true",
+   "total_views": 1646,
+   "prevday_views": 1,
+   "parent_type": "show",
+   "parent_id": "5537",
+   "parent_name": "Ana y los 7",
+   "node_metadata": {
+    "schema_video_object_type": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "@type",
+      "content": "VideoObject",
+      "group": "schema_video_object",
+      "schema_metatag": true
+     }
+    },
+    "title": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "title",
+      "content": "Episodio 02 | Runtime Media"
+     }
+    },
+    "schema_video_object_thumbnail_url_0": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "thumbnailUrl",
+      "content": "https://img.static-ottera.com/prod/run/video/thumbnails/widescreen/ana_y_los_7_s1_thumbnail_16x9_widescreen_es.jpg",
+      "group": "schema_video_object",
+      "schema_metatag": true
+     }
+    },
+    "schema_video_object_description": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "description",
+      "content": "Tras su fracasado intento de convertirse en niñera en casa del banquero Fernando Hidalgo",
+      "group": "schema_video_object",
+      "schema_metatag": true
+     }
+    },
+    "schema_video_object_name": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "name",
+      "content": "Episodio 02",
+      "group": "schema_video_object",
+      "schema_metatag": true
+     }
+    },
+    "schema_video_object_upload_date": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "uploadDate",
+      "content": "2022-05-04T23:50:01+0000",
+      "group": "schema_video_object",
+      "schema_metatag": true
+     }
+    },
+    "schema_video_object_id": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "@id",
+      "content": "http://default/node/5563",
+      "group": "schema_video_object",
+      "schema_metatag": true
+     }
+    },
+    "og_site_name": {
+     "#tag": "meta",
+     "#attributes": {
+      "property": "og:site_name",
+      "content": "Runtime Media"
+     }
+    },
+    "canonical_url": {
+     "#tag": "link",
+     "#attributes": {
+      "rel": "canonical",
+      "href": "http://default/node/5563"
+     }
+    },
+    "twitter_cards_type": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:card",
+      "content": "summary_large_image"
+     }
+    },
+    "twitter_cards_site": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:site",
+      "content": "@"
+     }
+    },
+    "twitter_cards_title": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:title",
+      "content": "Episodio 02"
+     }
+    },
+    "description": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "description",
+      "content": "Tras su fracasado intento de convertirse en niñera en casa del banquero Fernando Hidalgo"
+     }
+    },
+    "og_url": {
+     "#tag": "meta",
+     "#attributes": {
+      "property": "og:url",
+      "content": "http://default/node/5563"
+     }
+    },
+    "og_title": {
+     "#tag": "meta",
+     "#attributes": {
+      "property": "og:title",
+      "content": "Episodio 02"
+     }
+    },
+    "image_src": {
+     "#tag": "link",
+     "#attributes": {
+      "rel": "image_src",
+      "href": "https://img.static-ottera.com/prod/run/video/thumbnails/widescreen/ana_y_los_7_s1_thumbnail_16x9_widescreen_es.jpg"
+     }
+    },
+    "twitter_cards_page_url": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:url",
+      "content": "http://default/node/5563"
+     }
+    },
+    "twitter_cards_image": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:image",
+      "content": "https://img.static-ottera.com/prod/run/video/thumbnails/widescreen/ana_y_los_7_s1_thumbnail_16x9_widescreen_es.jpg"
+     }
+    },
+    "og_image_0": {
+     "#tag": "meta",
+     "#attributes": {
+      "property": "og:image",
+      "content": "https://img.static-ottera.com/prod/run/video/thumbnails/widescreen/ana_y_los_7_s1_thumbnail_16x9_widescreen_es.jpg"
+     }
+    },
+    "apple_itunes_app": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "apple-itunes-app",
+      "content": "app-id=1561426213"
+     }
+    }
+   },
+   "thumbnail_format": "widescreen",
+   "widescreen_thumbnail_url": "https://img3.static-ottera.com/prod/run/video/thumbnails/widescreen/360x180/ana_y_los_7_s1_thumbnail_16x9_widescreen_es.jpg",
+   "thumbnail_url": "https://img3.static-ottera.com/prod/run/video/thumbnails/widescreen/360x180/ana_y_los_7_s1_thumbnail_16x9_widescreen_es.jpg",
+   "last_watched": "0",
+   "watched": {
+    "state": "new"
+   },
+   "bif_url_sd": "https://cdnsecakmi.kaltura.com/api_v3/index.php/service/thumbAsset/action/serve/thumbAssetId/1_tppwxdgr/v/11?a.bif",
+   "bif_url_hd": "https://cdnsecakmi.kaltura.com/api_v3/index.php/service/thumbAsset/action/serve/thumbAssetId/1_bhshxihi/v/11?a.bif",
+   "bif_url_fhd": "https://cdnsecakmi.kaltura.com/api_v3/index.php/service/thumbAsset/action/serve/thumbAssetId/1_xfgt8pns/v/11?a.bif"
+  },
+  {
+   "id": "5564",
+   "primary_id": "5564",
+   "created": "1651708201",
+   "modified": "1782295753",
+   "published_on": "1704067200",
+   "unpublished_on": "",
+   "type": "video",
+   "name": "Episodio 03",
+   "admin_name": "Ana y los 7 – 103 - ES | USH | LATAM",
+   "short_description": "La hija del banquero Hidalgo, se siente atraida por un chico y se plantea hacer el amor por primera vez.",
+   "long_description": "Carolina, la hija mayor del banquero Fernando Hidalgo, se siente atraida por un chico y se plantea hacer el amor por primera vez. Ana, la nueva niñera de la casa, que tiene una buena relacion con Carolina, aconseja a la joven sobre este importante paso.",
+   "extended_description": "",
+   "promotional_text": "",
+   "reg_users_only": "false",
+   "meta": {
+    "langcode": "es",
+    "language": "Spanish",
+    "categories": [
+     {
+      "id": "4",
+      "name": "Dramático"
+     },
+     {
+      "id": "5",
+      "name": "Comedia"
+     }
+    ],
+    "actors": [
+     {
+      "id": "7283",
+      "name": "Ana Obregón"
+     },
+     {
+      "id": "7284",
+      "name": "Roberto Álvarez"
+     },
+     {
+      "id": "7285",
+      "name": "Javivi"
+     },
+     {
+      "id": "7286",
+      "name": "Sílvia Marsó"
+     },
+     {
+      "id": "7287",
+      "name": "Claudia Molina"
+     }
+    ],
+    "directors": [
+     {
+      "id": "7288",
+      "name": "Rafael de la Cueva"
+     }
+    ],
+    "writers": [],
+    "tags": [
+     {
+      "id": "388",
+      "name": "Spanish"
+     }
+    ],
+    "theme": [],
+    "mood": []
+   },
+   "user_generated": "false",
+   "detail_disabled": "false",
+   "url": "/es/shows/ana-y-los-7/season/1/episode/3",
+   "unpublished_date": "",
+   "rh_uid": "182",
+   "rightsholder": "rtve",
+   "category": "4",
+   "origin_country": [
+    {
+     "code": "ES",
+     "name": "Spain"
+    }
+   ],
+   "allowed_countries": [
+    {
+     "code": "US",
+     "name": "United States"
+    },
+    {
+     "code": "AR",
+     "name": "Argentina"
+    },
+    {
+     "code": "BO",
+     "name": "Bolivia"
+    },
+    {
+     "code": "CL",
+     "name": "Chile"
+    },
+    {
+     "code": "CO",
+     "name": "Colombia"
+    },
+    {
+     "code": "CR",
+     "name": "Costa Rica"
+    },
+    {
+     "code": "CU",
+     "name": "Cuba"
+    },
+    {
+     "code": "DO",
+     "name": "Dominican Republic"
+    },
+    {
+     "code": "EC",
+     "name": "Ecuador"
+    },
+    {
+     "code": "SV",
+     "name": "El Salvador"
+    },
+    {
+     "code": "GT",
+     "name": "Guatemala"
+    },
+    {
+     "code": "HN",
+     "name": "Honduras"
+    },
+    {
+     "code": "MX",
+     "name": "Mexico"
+    },
+    {
+     "code": "NI",
+     "name": "Nicaragua"
+    },
+    {
+     "code": "PA",
+     "name": "Panama"
+    },
+    {
+     "code": "PY",
+     "name": "Paraguay"
+    },
+    {
+     "code": "PE",
+     "name": "Peru"
+    },
+    {
+     "code": "ES",
+     "name": "Spain"
+    },
+    {
+     "code": "UY",
+     "name": "Uruguay"
+    },
+    {
+     "code": "VE",
+     "name": "Venezuela"
+    }
+   ],
+   "has_geo_restrictions": "true",
+   "age_restricted": "false",
+   "screencap_widescreen": "https://cdnapisec.kaltura.com/p/513551/sp/51355100/thumbnail/entry_id/1_cj8q5wra/version/0/vid_sec/1328/width/WIDTH_PH/height/HEIGHT_PH/type/3",
+   "thumb_poster_alt": "",
+   "thumb_widescreen_alt": "",
+   "thumb_square_gif": "",
+   "thumb_standard_gif": "",
+   "thumb_poster_gif": "",
+   "thumb_widescreen_gif": "",
+   "thumb_vertical_standard_gif": "",
+   "thumb_univisium_gif": "",
+   "thumb_poster_gn": "",
+   "img_info": {
+    "thumb_poster": {
+     "aspect_ratio": "7x10",
+     "orig_size": "2000x2857"
+    },
+    "thumb_widescreen": {
+     "aspect_ratio": "16x9",
+     "orig_size": "1920x1080"
+    },
+    "banner_ana_y_los_7_s1_ep_03_banner_es": {
+     "aspect_ratio": "16x9",
+     "orig_size": "1920x1080"
+    }
+   },
+   "thumb_show_widescreen": "https://img.static-ottera.com/prod/run/show/thumbnails/widescreen/ana_y_los_7_s1_thumbnail_16x9_widescreen_es.jpg",
+   "is_4k_content": "false",
+   "bumper_auto_play": false,
+   "has_skip_cues": false,
+   "legacy_id": "dt248u93-4c2w-x826-9e6o-669zv497a4ju-103",
+   "aspect_ratio": "16x9",
+   "year": "2002",
+   "mpaa_rating": "",
+   "tv_rating": "TV-14",
+   "bbfc_rating": "",
+   "content_ratings": {
+    "TVPG": {
+     "rating": "TV-14",
+     "system": "TVPG",
+     "notes": "",
+     "inferred": false,
+     "rec_age_low": 14,
+     "type": "tv",
+     "country_codes": [
+      "US"
+     ]
+    },
+    "BBFC": {
+     "rating": 15,
+     "system": "BBFC",
+     "inferred": true,
+     "rec_age_low": 15,
+     "country_codes": [
+      "GB"
+     ]
+    },
+    "CHVRS": {
+     "rating": "14A",
+     "system": "CHVRS",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "CA"
+     ]
+    },
+    "IMDA": {
+     "rating": "M18",
+     "system": "IMDA",
+     "inferred": true,
+     "rec_age_low": 18,
+     "country_codes": [
+      "SG"
+     ]
+    },
+    "OFLC": {
+     "rating": "M",
+     "system": "OFLC",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "NZ"
+     ]
+    },
+    "RCQ": {
+     "rating": "16+",
+     "system": "RCQ",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "CA"
+     ]
+    },
+    "RTC": {
+     "rating": "B15",
+     "system": "RTC",
+     "inferred": true,
+     "rec_age_low": 15,
+     "country_codes": [
+      "MX"
+     ]
+    },
+    "DJCTQ": {
+     "rating": 14,
+     "system": "DJCTQ",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "BR"
+     ]
+    },
+    "DJCTQAC": {
+     "rating": "A14",
+     "system": "DJCTQAC",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "BR"
+     ]
+    },
+    "ICAA": {
+     "rating": 16,
+     "system": "ICAA",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "ES"
+     ]
+    },
+    "MKRF": {
+     "rating": "14+",
+     "system": "MKRF",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "RU"
+     ]
+    },
+    "UKRAINE": {
+     "rating": 14,
+     "system": "UKRAINE",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "UA"
+     ]
+    },
+    "CBFC": {
+     "rating": "U/A-16+",
+     "system": "CBFC",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "IN"
+     ]
+    },
+    "CBSC": {
+     "rating": 14,
+     "system": "CBSC",
+     "inferred": true,
+     "rec_age_low": 18,
+     "country_codes": [
+      "CA"
+     ]
+    },
+    "CBSC-F": {
+     "rating": "16+",
+     "system": "CBSC-F",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "CA"
+     ]
+    },
+    "FPB": {
+     "rating": 16,
+     "system": "FPB",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "ZA"
+     ]
+    },
+    "FSK": {
+     "rating": 16,
+     "system": "FSK",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "DE"
+     ]
+    },
+    "FSF": {
+     "rating": 16,
+     "system": "FSF",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "DE"
+     ]
+    },
+    "EIRIN": {
+     "rating": "R15+",
+     "system": "EIRIN",
+     "inferred": true,
+     "rec_age_low": 15,
+     "country_codes": [
+      "JP"
+     ]
+    },
+    "ACMA": {
+     "rating": "M",
+     "system": "ACMA",
+     "inferred": true,
+     "rec_age_low": 15,
+     "country_codes": [
+      "AU"
+     ]
+    },
+    "NCS": {
+     "rating": "M",
+     "system": "NCS",
+     "inferred": true,
+     "rec_age_low": 15,
+     "country_codes": [
+      "AU"
+     ]
+    },
+    "EU-LG": {
+     "rating": "14+",
+     "system": "EU-LG",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "GB",
+      "FR",
+      "DE",
+      "IT",
+      "ES",
+      "IE",
+      "PT",
+      "FI",
+      "CH",
+      "AT",
+      "NO",
+      "SE",
+      "NL",
+      "FI",
+      "DK"
+     ]
+    },
+    "CCC": {
+     "rating": 14,
+     "system": "CCC",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "CL"
+     ]
+    },
+    "AGCOM": {
+     "rating": "VM14",
+     "system": "AGCOM",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "IT"
+     ]
+    },
+    "MBACT": {
+     "rating": "VM14",
+     "system": "MBACT",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "IT"
+     ]
+    },
+    "CSA": {
+     "rating": 16,
+     "system": "CSA",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "FR"
+     ]
+    },
+    "CNC": {
+     "rating": 16,
+     "system": "CNC",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "FR"
+     ]
+    },
+    "NBC-PL": {
+     "rating": 16,
+     "system": "NBC-PL",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "PL"
+     ]
+    },
+    "NMC": {
+     "rating": "PG-15",
+     "system": "NMC",
+     "inferred": true,
+     "rec_age_low": 15,
+     "country_codes": [
+      "AE"
+     ]
+    },
+    "NBC-NG": {
+     "rating": 18,
+     "system": "NBC-NG",
+     "inferred": true,
+     "rec_age_low": 18,
+     "country_codes": [
+      "NG"
+     ]
+    },
+    "CCE": {
+     "rating": "M/16",
+     "system": "CCE",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "PT"
+     ]
+    }
+   },
+   "show_info": {
+    "show_id": "5537",
+    "season_num": "1",
+    "episode_num": "3",
+    "show_name": "Ana y los 7",
+    "season_id": "58444",
+    "num_episodes": "17",
+    "sequential_episode_num": "3",
+    "season_title": "",
+    "prev_episode_id": "5563",
+    "next_episode_id": "5565",
+    "show_tms_id": "",
+    "short_description": "La serie narra en un \"cuento real\" la vida y las ilusiones de Ana",
+    "thumbnail_url": "https://img1.static-ottera.com/prod/run/show/thumbnails/widescreen/360x180/ana_y_los_7_s1_thumbnail_16x9_widescreen_es.jpg"
+   },
+   "captions": [],
+   "drm": "false",
+   "res_flags": "HD,FHD",
+   "duration": "3989",
+   "video_type": "episode",
+   "audio": "https://cfvod.kaltura.com/p/513551/sp/51355100/playManifest/entryId/1_cj8q5wra/flavorParamIds/408411/format/download/protocol/https/rename/1_cj8q5wra_audio/relocate/1_cj8q5wra_audio.mp4",
+   "format": "standard",
+   "ad_break_duration_preroll": "60",
+   "total_ad_break_duration_preroll": "60",
+   "ads_num_preroll": "2",
+   "ads_num_midroll_per_break": "4",
+   "ads_num_midroll": "20",
+   "ad_breaks": [
+    "642.48",
+    "1142.52",
+    "1635.40",
+    "2169.16",
+    "3222.36"
+   ],
+   "ad_break_duration_midroll": "120",
+   "total_ad_break_duration_midroll": "600",
+   "total_duration": "4589",
+   "has_ads": "true",
+   "premium_content": "false",
+   "is_premium": "false",
+   "allow_wallet": null,
+   "allow_wallet_global": null,
+   "allow_wallet_countries": null,
+   "allow_linear_rights": false,
+   "allow_linear_rights_global": false,
+   "allow_linear_rights_countries": [],
+   "has_cues": "true",
+   "total_views": 1102,
+   "prevday_views": 0,
+   "parent_type": "show",
+   "parent_id": "5537",
+   "parent_name": "Ana y los 7",
+   "node_metadata": {
+    "schema_video_object_type": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "@type",
+      "content": "VideoObject",
+      "group": "schema_video_object",
+      "schema_metatag": true
+     }
+    },
+    "title": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "title",
+      "content": "Episodio 03 | Runtime Media"
+     }
+    },
+    "schema_video_object_thumbnail_url_0": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "thumbnailUrl",
+      "content": "https://img.static-ottera.com/prod/run/video/thumbnails/widescreen/ana_y_los_7_s1_thumbnail_16x9_widescreen_es.jpg",
+      "group": "schema_video_object",
+      "schema_metatag": true
+     }
+    },
+    "schema_video_object_description": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "description",
+      "content": "La hija del banquero Hidalgo, se siente atraida por un chico y se plantea hacer el amor por primera vez.",
+      "group": "schema_video_object",
+      "schema_metatag": true
+     }
+    },
+    "schema_video_object_name": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "name",
+      "content": "Episodio 03",
+      "group": "schema_video_object",
+      "schema_metatag": true
+     }
+    },
+    "schema_video_object_upload_date": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "uploadDate",
+      "content": "2022-05-04T23:50:01+0000",
+      "group": "schema_video_object",
+      "schema_metatag": true
+     }
+    },
+    "schema_video_object_id": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "@id",
+      "content": "http://default/node/5564",
+      "group": "schema_video_object",
+      "schema_metatag": true
+     }
+    },
+    "og_site_name": {
+     "#tag": "meta",
+     "#attributes": {
+      "property": "og:site_name",
+      "content": "Runtime Media"
+     }
+    },
+    "canonical_url": {
+     "#tag": "link",
+     "#attributes": {
+      "rel": "canonical",
+      "href": "http://default/node/5564"
+     }
+    },
+    "twitter_cards_type": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:card",
+      "content": "summary_large_image"
+     }
+    },
+    "twitter_cards_site": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:site",
+      "content": "@"
+     }
+    },
+    "twitter_cards_title": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:title",
+      "content": "Episodio 03"
+     }
+    },
+    "description": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "description",
+      "content": "La hija del banquero Hidalgo, se siente atraida por un chico y se plantea hacer el amor por primera vez."
+     }
+    },
+    "og_url": {
+     "#tag": "meta",
+     "#attributes": {
+      "property": "og:url",
+      "content": "http://default/node/5564"
+     }
+    },
+    "og_title": {
+     "#tag": "meta",
+     "#attributes": {
+      "property": "og:title",
+      "content": "Episodio 03"
+     }
+    },
+    "image_src": {
+     "#tag": "link",
+     "#attributes": {
+      "rel": "image_src",
+      "href": "https://img.static-ottera.com/prod/run/video/thumbnails/widescreen/ana_y_los_7_s1_thumbnail_16x9_widescreen_es.jpg"
+     }
+    },
+    "twitter_cards_page_url": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:url",
+      "content": "http://default/node/5564"
+     }
+    },
+    "twitter_cards_image": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:image",
+      "content": "https://img.static-ottera.com/prod/run/video/thumbnails/widescreen/ana_y_los_7_s1_thumbnail_16x9_widescreen_es.jpg"
+     }
+    },
+    "og_image_0": {
+     "#tag": "meta",
+     "#attributes": {
+      "property": "og:image",
+      "content": "https://img.static-ottera.com/prod/run/video/thumbnails/widescreen/ana_y_los_7_s1_thumbnail_16x9_widescreen_es.jpg"
+     }
+    },
+    "apple_itunes_app": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "apple-itunes-app",
+      "content": "app-id=1561426213"
+     }
+    }
+   },
+   "thumbnail_format": "widescreen",
+   "widescreen_thumbnail_url": "https://img3.static-ottera.com/prod/run/video/thumbnails/widescreen/360x180/ana_y_los_7_s1_thumbnail_16x9_widescreen_es.jpg",
+   "thumbnail_url": "https://img3.static-ottera.com/prod/run/video/thumbnails/widescreen/360x180/ana_y_los_7_s1_thumbnail_16x9_widescreen_es.jpg",
+   "last_watched": "0",
+   "watched": {
+    "state": "new"
+   },
+   "bif_url_sd": "https://cdnsecakmi.kaltura.com/api_v3/index.php/service/thumbAsset/action/serve/thumbAssetId/1_y93v3dvz/v/11?a.bif",
+   "bif_url_hd": "https://cdnsecakmi.kaltura.com/api_v3/index.php/service/thumbAsset/action/serve/thumbAssetId/1_o3dt5hba/v/11?a.bif",
+   "bif_url_fhd": "https://cdnsecakmi.kaltura.com/api_v3/index.php/service/thumbAsset/action/serve/thumbAssetId/1_1tb2jf94/v/11?a.bif"
+  }
+ ],
+ "num_results": 3,
+ "execution_time": "0.075s"
+}

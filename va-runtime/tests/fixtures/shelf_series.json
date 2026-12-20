@@ -1,0 +1,2008 @@
+{
+ "start_index": "0",
+ "total_results": 3,
+ "es_execution_time": "0.005s",
+ "objects": [
+  {
+   "id": "24852",
+   "primary_id": "24852",
+   "created": "1754508154",
+   "modified": "1792403572",
+   "published_on": "1759276800",
+   "unpublished_on": "",
+   "type": "show",
+   "name": "Rebelde",
+   "admin_name": "Rebelde - ES",
+   "short_description": "Seis jóvenes distintos asisten a un colegio privado unidos por su pasión por la música.",
+   "long_description": "Seis adolescentes con vidas y personalidades diferentes asisten a un colegio privado con una cosa en común: su vocación y pasión por la música.",
+   "extended_description": "",
+   "promotional_text": "",
+   "reg_users_only": "false",
+   "meta": {
+    "langcode": "es",
+    "language": "Spanish",
+    "categories": [
+     {
+      "id": "4",
+      "name": "Dramático"
+     },
+     {
+      "id": "63",
+      "name": "Música"
+     }
+    ],
+    "actors": [
+     {
+      "id": "19246",
+      "name": "Anahí"
+     },
+     {
+      "id": "19247",
+      "name": "Dulce María"
+     },
+     {
+      "id": "19248",
+      "name": "Alfonso Herrera"
+     },
+     {
+      "id": "19249",
+      "name": "Christopher Uckermann"
+     },
+     {
+      "id": "19250",
+      "name": "Ninel Conde"
+     },
+     {
+      "id": "19251",
+      "name": "Juan Ferrara"
+     },
+     {
+      "id": "19252",
+      "name": "Enrique Rocha"
+     },
+     {
+      "id": "19253",
+      "name": "Karla Cossío"
+     },
+     {
+      "id": "19254",
+      "name": "Angelique Boyer"
+     }
+    ],
+    "directors": [
+     {
+      "id": "19255",
+      "name": "Pedro Damián"
+     },
+     {
+      "id": "19256",
+      "name": "Juan Carlos Muñoz"
+     },
+     {
+      "id": "19257",
+      "name": "Luis Pardo"
+     },
+     {
+      "id": "19258",
+      "name": "Felipe Nájera"
+     }
+    ],
+    "tags": [
+     {
+      "id": "388",
+      "name": "Spanish"
+     }
+    ],
+    "theme": [],
+    "mood": []
+   },
+   "user_generated": "false",
+   "detail_disabled": "false",
+   "url": "/es/shows/rebelde",
+   "unpublished_date": "",
+   "rh_uid": "529752",
+   "rightsholder": "Televisa",
+   "category": "4",
+   "origin_country": [
+    {
+     "code": "MX",
+     "name": "Mexico"
+    }
+   ],
+   "allowed_countries": [
+    {
+     "code": "ES",
+     "name": "Spain"
+    }
+   ],
+   "has_geo_restrictions": "true",
+   "age_restricted": "false",
+   "thumb_poster_alt": "",
+   "thumb_widescreen_alt": "",
+   "thumb_square_gif": "",
+   "thumb_standard_gif": "",
+   "thumb_poster_gif": "",
+   "thumb_widescreen_gif": "",
+   "thumb_vertical_standard_gif": "",
+   "thumb_univisium_gif": "",
+   "img_info": {
+    "thumb_poster": {
+     "aspect_ratio": "7x10",
+     "orig_size": "2000x2857"
+    },
+    "thumb_widescreen": {
+     "aspect_ratio": "16x9",
+     "orig_size": "1920x1080"
+    },
+    "banner_rebelde_ep_01_banner_es": {
+     "aspect_ratio": "16x9",
+     "orig_size": "1920x1080"
+    }
+   },
+   "has_skip_cues": false,
+   "legacy_id": "1f3819ff-1fb3-4a3e-97cf-cab4634f7d48",
+   "mpaa_rating": "",
+   "tv_rating": "TV-G",
+   "bbfc_rating": "",
+   "content_ratings": {
+    "TVPG": {
+     "rating": "TV-G",
+     "system": "TVPG",
+     "notes": "",
+     "inferred": false,
+     "rec_age_low": 0,
+     "type": "tv",
+     "country_codes": [
+      "US"
+     ]
+    },
+    "BBFC": {
+     "rating": "U",
+     "system": "BBFC",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "GB"
+     ]
+    },
+    "CHVRS": {
+     "rating": "E",
+     "system": "CHVRS",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "CA"
+     ]
+    },
+    "IMDA": {
+     "rating": "G",
+     "system": "IMDA",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "SG"
+     ]
+    },
+    "OFLC": {
+     "rating": "G",
+     "system": "OFLC",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "NZ"
+     ]
+    },
+    "RCQ": {
+     "rating": "G",
+     "system": "RCQ",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "CA"
+     ]
+    },
+    "RTC": {
+     "rating": "A",
+     "system": "RTC",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "MX"
+     ]
+    },
+    "DJCTQ": {
+     "rating": "L",
+     "system": "DJCTQ",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "BR"
+     ]
+    },
+    "DJCTQAC": {
+     "rating": "AL",
+     "system": "DJCTQAC",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "BR"
+     ]
+    },
+    "ICAA": {
+     "rating": "APTA",
+     "system": "ICAA",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "ES"
+     ]
+    },
+    "MKRF": {
+     "rating": "0+",
+     "system": "MKRF",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "RU"
+     ]
+    },
+    "UKRAINE": {
+     "rating": "3A",
+     "system": "UKRAINE",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "UA"
+     ]
+    },
+    "CBFC": {
+     "rating": "U",
+     "system": "CBFC",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "IN"
+     ]
+    },
+    "CBSC": {
+     "rating": "E",
+     "system": "CBSC",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "CA"
+     ]
+    },
+    "CBSC-F": {
+     "rating": "EC",
+     "system": "CBSC-F",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "CA"
+     ]
+    },
+    "FPB": {
+     "rating": "A",
+     "system": "FPB",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "ZA"
+     ]
+    },
+    "FSK": {
+     "rating": 0,
+     "system": "FSK",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "DE"
+     ]
+    },
+    "FSF": {
+     "rating": 0,
+     "system": "FSF",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "DE"
+     ]
+    },
+    "EIRIN": {
+     "rating": "G",
+     "system": "EIRIN",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "JP"
+     ]
+    },
+    "ACMA": {
+     "rating": "G",
+     "system": "ACMA",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "AU"
+     ]
+    },
+    "NCS": {
+     "rating": "G",
+     "system": "NCS",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "AU"
+     ]
+    },
+    "EU-LG": {
+     "rating": "4+",
+     "system": "EU-LG",
+     "inferred": true,
+     "rec_age_low": 4,
+     "country_codes": [
+      "GB",
+      "FR",
+      "DE",
+      "IT",
+      "ES",
+      "IE",
+      "PT",
+      "FI",
+      "CH",
+      "AT",
+      "NO",
+      "SE",
+      "NL",
+      "FI",
+      "DK"
+     ]
+    },
+    "CCC": {
+     "rating": "TE",
+     "system": "CCC",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "CL"
+     ]
+    },
+    "AGCOM": {
+     "rating": "T",
+     "system": "AGCOM",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "IT"
+     ]
+    },
+    "MBACT": {
+     "rating": "T",
+     "system": "MBACT",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "IT"
+     ]
+    },
+    "CSA": {
+     "rating": 10,
+     "system": "CSA",
+     "inferred": true,
+     "rec_age_low": 10,
+     "country_codes": [
+      "FR"
+     ]
+    },
+    "CNC": {
+     "rating": "T",
+     "system": "CNC",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "FR"
+     ]
+    },
+    "NBC-PL": {
+     "rating": "All",
+     "system": "NBC-PL",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "PL"
+     ]
+    },
+    "NMC": {
+     "rating": "G",
+     "system": "NMC",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "AE"
+     ]
+    },
+    "NBC-NG": {
+     "rating": "G",
+     "system": "NBC-NG",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "NG"
+     ]
+    },
+    "CCE": {
+     "rating": "A",
+     "system": "CCE",
+     "inferred": true,
+     "rec_age_low": 0,
+     "country_codes": [
+      "PT"
+     ]
+    }
+   },
+   "groups": [
+    {
+     "season_id": "706918",
+     "updated": "1792403572",
+     "group_by": "season",
+     "group_filter": "1",
+     "group_title": "Temporada 1",
+     "num_episodes": 215
+    }
+   ],
+   "child_count": "215",
+   "res_flags": "HD,FHD",
+   "year": "2025",
+   "premium_content": "false",
+   "is_premium": "false",
+   "allow_wallet": false,
+   "allow_wallet_global": false,
+   "allow_wallet_countries": [],
+   "allow_linear_rights": false,
+   "allow_linear_rights_global": false,
+   "allow_linear_rights_countries": [],
+   "has_cues": "false",
+   "total_views": 785318,
+   "prevday_views": 441,
+   "parent_type": "collection",
+   "parent_id": "799",
+   "parent_name": "Séries",
+   "node_metadata": {
+    "schema_movie_type": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "@type",
+      "content": "TVSeries",
+      "group": "schema_movie",
+      "schema_metatag": true
+     }
+    },
+    "title": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "title",
+      "content": "Rebelde | Runtime Media"
+     }
+    },
+    "schema_movie_same_as_0": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "sameAs",
+      "content": "https://www.imdb.com/title//",
+      "group": "schema_movie",
+      "schema_metatag": true
+     }
+    },
+    "schema_movie_name": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "name",
+      "content": "Rebelde",
+      "group": "schema_movie",
+      "schema_metatag": true
+     }
+    },
+    "schema_movie_id": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "@id",
+      "content": "http://default/node/24852",
+      "group": "schema_movie",
+      "schema_metatag": true
+     }
+    },
+    "canonical_url": {
+     "#tag": "link",
+     "#attributes": {
+      "rel": "canonical",
+      "href": "http://default/node/24852"
+     }
+    },
+    "schema_movie_description": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "description",
+      "content": "Seis jóvenes distintos asisten a un colegio privado unidos por su pasión por la música.",
+      "group": "schema_movie",
+      "schema_metatag": true
+     }
+    },
+    "twitter_cards_type": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:card",
+      "content": "summary_large_image"
+     }
+    },
+    "og_site_name": {
+     "#tag": "meta",
+     "#attributes": {
+      "property": "og:site_name",
+      "content": "Runtime Media"
+     }
+    },
+    "description": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "description",
+      "content": "Seis jóvenes distintos asisten a un colegio privado unidos por su pasión por la música."
+     }
+    },
+    "schema_movie_image": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "image",
+      "content": {
+       "@type": "ImageObject",
+       "url": "https://img.static-ottera.com/prod/run/show/thumbnails/widescreen/rebelde_thumbnail_16x9_widescreen_es.jpg"
+      },
+      "group": "schema_movie",
+      "schema_metatag": true
+     }
+    },
+    "twitter_cards_title": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:title",
+      "content": "Rebelde"
+     }
+    },
+    "twitter_cards_site": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:site",
+      "content": "@"
+     }
+    },
+    "og_url": {
+     "#tag": "meta",
+     "#attributes": {
+      "property": "og:url",
+      "content": "http://default/node/24852"
+     }
+    },
+    "schema_movie_date_created": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "dateCreated",
+      "content": "2025-08-06T19:22:34+0000",
+      "group": "schema_movie",
+      "schema_metatag": true
+     }
+    },
+    "image_src": {
+     "#tag": "link",
+     "#attributes": {
+      "rel": "image_src",
+      "href": "https://img.static-ottera.com/prod/run/show/thumbnails/widescreen/rebelde_thumbnail_16x9_widescreen_es.jpg"
+     }
+    },
+    "og_title": {
+     "#tag": "meta",
+     "#attributes": {
+      "property": "og:title",
+      "content": "Rebelde"
+     }
+    },
+    "twitter_cards_page_url": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:url",
+      "content": "http://default/node/24852"
+     }
+    },
+    "twitter_cards_image": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:image",
+      "content": "https://img.static-ottera.com/prod/run/show/thumbnails/widescreen/rebelde_thumbnail_16x9_widescreen_es.jpg"
+     }
+    },
+    "og_image_0": {
+     "#tag": "meta",
+     "#attributes": {
+      "property": "og:image",
+      "content": "https://img.static-ottera.com/prod/run/show/thumbnails/widescreen/rebelde_thumbnail_16x9_widescreen_es.jpg"
+     }
+    },
+    "apple_itunes_app": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "apple-itunes-app",
+      "content": "app-id=1561426213"
+     }
+    }
+   },
+   "thumbnail_format": "poster",
+   "widescreen_thumbnail_url": "https://img2.static-ottera.com/prod/run/show/thumbnails/widescreen/366x206/rebelde_thumbnail_16x9_widescreen_es.jpg",
+   "thumbnail_url": "https://img2.static-ottera.com/prod/run/show/thumbnails/poster/366x523/rebelde_thumbnail_7x10_poster_es.jpg",
+   "last_watched": "0",
+   "watched": {
+    "state": "new"
+   }
+  },
+  {
+   "id": "29999",
+   "primary_id": "29999",
+   "created": "1795673939",
+   "modified": "1796062982",
+   "published_on": "1796062986",
+   "unpublished_on": "",
+   "type": "show",
+   "name": "Máquinas de Guerra Nazi",
+   "admin_name": "Nazi War Machines - USH | LATAM | ES",
+   "short_description": "El historiador James Holland revela por qué las brillantes máquinas de guerra nazis fracasaron en combate.",
+   "long_description": "El reconocido historiador de la Segunda Guerra Mundial James Holland se adentra en la maquinaria bélica nazi. Recorre Europa para conocer los extraordinarios aviones, tanques, submarinos y armas que produjo Alemania, y con material de archivo poco visto descubre quiénes los construyeron, cómo evolucionaron y por qué sus diseños, técnicamente brillantes, tenían fallas militares.",
+   "extended_description": "",
+   "promotional_text": "",
+   "reg_users_only": "false",
+   "meta": {
+    "langcode": "es",
+    "language": "Spanish",
+    "categories": [
+     {
+      "id": "7",
+      "name": "Documental"
+     },
+     {
+      "id": "584",
+      "name": "Historia"
+     },
+     {
+      "id": "1077",
+      "name": "Guerra"
+     }
+    ],
+    "actors": [
+     {
+      "id": "22269",
+      "name": "James Holland"
+     }
+    ],
+    "directors": [
+     {
+      "id": "22270",
+      "name": "Ruth Mulcahy"
+     }
+    ],
+    "tags": [
+     {
+      "id": "388",
+      "name": "Spanish"
+     },
+     {
+      "id": "17162",
+      "name": "Show"
+     }
+    ],
+    "theme": [],
+    "mood": []
+   },
+   "user_generated": "false",
+   "detail_disabled": "false",
+   "url": "/es/shows/maquinas-de-guerra-nazi",
+   "unpublished_date": "",
+   "rh_uid": "98",
+   "rightsholder": "dcd-rights",
+   "category": "7",
+   "origin_country": [
+    {
+     "code": "GB",
+     "name": "United Kingdom"
+    }
+   ],
+   "allowed_countries": [
+    {
+     "code": "US",
+     "name": "United States"
+    },
+    {
+     "code": "AR",
+     "name": "Argentina"
+    },
+    {
+     "code": "BO",
+     "name": "Bolivia"
+    },
+    {
+     "code": "CL",
+     "name": "Chile"
+    },
+    {
+     "code": "CO",
+     "name": "Colombia"
+    },
+    {
+     "code": "CR",
+     "name": "Costa Rica"
+    },
+    {
+     "code": "CU",
+     "name": "Cuba"
+    },
+    {
+     "code": "DO",
+     "name": "Dominican Republic"
+    },
+    {
+     "code": "EC",
+     "name": "Ecuador"
+    },
+    {
+     "code": "SV",
+     "name": "El Salvador"
+    },
+    {
+     "code": "GT",
+     "name": "Guatemala"
+    },
+    {
+     "code": "HN",
+     "name": "Honduras"
+    },
+    {
+     "code": "MX",
+     "name": "Mexico"
+    },
+    {
+     "code": "NI",
+     "name": "Nicaragua"
+    },
+    {
+     "code": "PA",
+     "name": "Panama"
+    },
+    {
+     "code": "PY",
+     "name": "Paraguay"
+    },
+    {
+     "code": "PE",
+     "name": "Peru"
+    },
+    {
+     "code": "ES",
+     "name": "Spain"
+    },
+    {
+     "code": "UY",
+     "name": "Uruguay"
+    },
+    {
+     "code": "VE",
+     "name": "Venezuela"
+    }
+   ],
+   "has_geo_restrictions": "true",
+   "age_restricted": "false",
+   "thumb_poster_alt": "",
+   "thumb_widescreen_alt": "",
+   "thumb_square_gif": "",
+   "thumb_standard_gif": "",
+   "thumb_poster_gif": "",
+   "thumb_widescreen_gif": "",
+   "thumb_vertical_standard_gif": "",
+   "thumb_univisium_gif": "",
+   "img_info": {
+    "thumb_poster": {
+     "aspect_ratio": "7x10",
+     "orig_size": "1400x2000"
+    },
+    "thumb_widescreen": {
+     "aspect_ratio": "16x9",
+     "orig_size": "1920x1080"
+    },
+    "banner_nazi_war_machines_ep_01_banner_las": {
+     "aspect_ratio": "16x9",
+     "orig_size": "1920x1080"
+    }
+   },
+   "has_skip_cues": false,
+   "legacy_id": "20015947-7739-48A0-875E-9B40C3F6CF80",
+   "mpaa_rating": "",
+   "tv_rating": "TV-14",
+   "bbfc_rating": "",
+   "content_ratings": {
+    "TVPG": {
+     "rating": "TV-14",
+     "system": "TVPG",
+     "notes": "",
+     "inferred": false,
+     "rec_age_low": 14,
+     "type": "tv",
+     "country_codes": [
+      "US"
+     ]
+    },
+    "BBFC": {
+     "rating": 15,
+     "system": "BBFC",
+     "inferred": true,
+     "rec_age_low": 15,
+     "country_codes": [
+      "GB"
+     ]
+    },
+    "CHVRS": {
+     "rating": "14A",
+     "system": "CHVRS",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "CA"
+     ]
+    },
+    "IMDA": {
+     "rating": "M18",
+     "system": "IMDA",
+     "inferred": true,
+     "rec_age_low": 18,
+     "country_codes": [
+      "SG"
+     ]
+    },
+    "OFLC": {
+     "rating": "M",
+     "system": "OFLC",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "NZ"
+     ]
+    },
+    "RCQ": {
+     "rating": "16+",
+     "system": "RCQ",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "CA"
+     ]
+    },
+    "RTC": {
+     "rating": "B15",
+     "system": "RTC",
+     "inferred": true,
+     "rec_age_low": 15,
+     "country_codes": [
+      "MX"
+     ]
+    },
+    "DJCTQ": {
+     "rating": 14,
+     "system": "DJCTQ",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "BR"
+     ]
+    },
+    "DJCTQAC": {
+     "rating": "A14",
+     "system": "DJCTQAC",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "BR"
+     ]
+    },
+    "ICAA": {
+     "rating": 16,
+     "system": "ICAA",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "ES"
+     ]
+    },
+    "MKRF": {
+     "rating": "14+",
+     "system": "MKRF",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "RU"
+     ]
+    },
+    "UKRAINE": {
+     "rating": 14,
+     "system": "UKRAINE",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "UA"
+     ]
+    },
+    "CBFC": {
+     "rating": "U/A-16+",
+     "system": "CBFC",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "IN"
+     ]
+    },
+    "CBSC": {
+     "rating": 14,
+     "system": "CBSC",
+     "inferred": true,
+     "rec_age_low": 18,
+     "country_codes": [
+      "CA"
+     ]
+    },
+    "CBSC-F": {
+     "rating": "16+",
+     "system": "CBSC-F",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "CA"
+     ]
+    },
+    "FPB": {
+     "rating": 16,
+     "system": "FPB",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "ZA"
+     ]
+    },
+    "FSK": {
+     "rating": 16,
+     "system": "FSK",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "DE"
+     ]
+    },
+    "FSF": {
+     "rating": 16,
+     "system": "FSF",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "DE"
+     ]
+    },
+    "EIRIN": {
+     "rating": "R15+",
+     "system": "EIRIN",
+     "inferred": true,
+     "rec_age_low": 15,
+     "country_codes": [
+      "JP"
+     ]
+    },
+    "ACMA": {
+     "rating": "M",
+     "system": "ACMA",
+     "inferred": true,
+     "rec_age_low": 15,
+     "country_codes": [
+      "AU"
+     ]
+    },
+    "NCS": {
+     "rating": "M",
+     "system": "NCS",
+     "inferred": true,
+     "rec_age_low": 15,
+     "country_codes": [
+      "AU"
+     ]
+    },
+    "EU-LG": {
+     "rating": "14+",
+     "system": "EU-LG",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "GB",
+      "FR",
+      "DE",
+      "IT",
+      "ES",
+      "IE",
+      "PT",
+      "FI",
+      "CH",
+      "AT",
+      "NO",
+      "SE",
+      "NL",
+      "FI",
+      "DK"
+     ]
+    },
+    "CCC": {
+     "rating": 14,
+     "system": "CCC",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "CL"
+     ]
+    },
+    "AGCOM": {
+     "rating": "VM14",
+     "system": "AGCOM",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "IT"
+     ]
+    },
+    "MBACT": {
+     "rating": "VM14",
+     "system": "MBACT",
+     "inferred": true,
+     "rec_age_low": 14,
+     "country_codes": [
+      "IT"
+     ]
+    },
+    "CSA": {
+     "rating": 16,
+     "system": "CSA",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "FR"
+     ]
+    },
+    "CNC": {
+     "rating": 16,
+     "system": "CNC",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "FR"
+     ]
+    },
+    "NBC-PL": {
+     "rating": 16,
+     "system": "NBC-PL",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "PL"
+     ]
+    },
+    "NMC": {
+     "rating": "PG-15",
+     "system": "NMC",
+     "inferred": true,
+     "rec_age_low": 15,
+     "country_codes": [
+      "AE"
+     ]
+    },
+    "NBC-NG": {
+     "rating": 18,
+     "system": "NBC-NG",
+     "inferred": true,
+     "rec_age_low": 18,
+     "country_codes": [
+      "NG"
+     ]
+    },
+    "CCE": {
+     "rating": "M/16",
+     "system": "CCE",
+     "inferred": true,
+     "rec_age_low": 16,
+     "country_codes": [
+      "PT"
+     ]
+    }
+   },
+   "groups": [
+    {
+     "season_id": "927636",
+     "updated": "1796062982",
+     "group_by": "season",
+     "group_filter": "1",
+     "group_title": "Temporada 1",
+     "num_episodes": 4
+    }
+   ],
+   "child_count": "4",
+   "res_flags": "FHD",
+   "year": "2019",
+   "premium_content": "false",
+   "is_premium": "false",
+   "allow_wallet": false,
+   "allow_wallet_global": false,
+   "allow_wallet_countries": [],
+   "allow_linear_rights": false,
+   "allow_linear_rights_global": false,
+   "allow_linear_rights_countries": [],
+   "has_cues": "false",
+   "total_views": 215,
+   "prevday_views": 6,
+   "parent_type": "collection",
+   "parent_id": "799",
+   "parent_name": "Séries",
+   "node_metadata": {
+    "schema_movie_type": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "@type",
+      "content": "TVSeries",
+      "group": "schema_movie",
+      "schema_metatag": true
+     }
+    },
+    "title": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "title",
+      "content": "Máquinas de Guerra Nazi | Runtime Media"
+     }
+    },
+    "schema_movie_same_as_0": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "sameAs",
+      "content": "https://www.imdb.com/title//",
+      "group": "schema_movie",
+      "schema_metatag": true
+     }
+    },
+    "schema_movie_name": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "name",
+      "content": "Máquinas de Guerra Nazi",
+      "group": "schema_movie",
+      "schema_metatag": true
+     }
+    },
+    "schema_movie_id": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "@id",
+      "content": "http://default/node/29999",
+      "group": "schema_movie",
+      "schema_metatag": true
+     }
+    },
+    "canonical_url": {
+     "#tag": "link",
+     "#attributes": {
+      "rel": "canonical",
+      "href": "http://default/node/29999"
+     }
+    },
+    "schema_movie_description": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "description",
+      "content": "El historiador James Holland revela por qué las brillantes máquinas de guerra nazis fracasaron en combate.",
+      "group": "schema_movie",
+      "schema_metatag": true
+     }
+    },
+    "twitter_cards_type": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:card",
+      "content": "summary_large_image"
+     }
+    },
+    "og_site_name": {
+     "#tag": "meta",
+     "#attributes": {
+      "property": "og:site_name",
+      "content": "Runtime Media"
+     }
+    },
+    "description": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "description",
+      "content": "El historiador James Holland revela por qué las brillantes máquinas de guerra nazis fracasaron en combate."
+     }
+    },
+    "schema_movie_image": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "image",
+      "content": {
+       "@type": "ImageObject",
+       "url": "https://img.static-ottera.com/prod/run/show/thumbnails/widescreen/nazi_war_machines_thumbnail_16x9_widescreen_las.jpg"
+      },
+      "group": "schema_movie",
+      "schema_metatag": true
+     }
+    },
+    "twitter_cards_title": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:title",
+      "content": "Máquinas de Guerra Nazi"
+     }
+    },
+    "twitter_cards_site": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:site",
+      "content": "@"
+     }
+    },
+    "og_url": {
+     "#tag": "meta",
+     "#attributes": {
+      "property": "og:url",
+      "content": "http://default/node/29999"
+     }
+    },
+    "schema_movie_date_created": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "dateCreated",
+      "content": "2026-11-26T06:18:59+0000",
+      "group": "schema_movie",
+      "schema_metatag": true
+     }
+    },
+    "image_src": {
+     "#tag": "link",
+     "#attributes": {
+      "rel": "image_src",
+      "href": "https://img.static-ottera.com/prod/run/show/thumbnails/widescreen/nazi_war_machines_thumbnail_16x9_widescreen_las.jpg"
+     }
+    },
+    "og_title": {
+     "#tag": "meta",
+     "#attributes": {
+      "property": "og:title",
+      "content": "Máquinas de Guerra Nazi"
+     }
+    },
+    "twitter_cards_page_url": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:url",
+      "content": "http://default/node/29999"
+     }
+    },
+    "twitter_cards_image": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:image",
+      "content": "https://img.static-ottera.com/prod/run/show/thumbnails/widescreen/nazi_war_machines_thumbnail_16x9_widescreen_las.jpg"
+     }
+    },
+    "og_image_0": {
+     "#tag": "meta",
+     "#attributes": {
+      "property": "og:image",
+      "content": "https://img.static-ottera.com/prod/run/show/thumbnails/widescreen/nazi_war_machines_thumbnail_16x9_widescreen_las.jpg"
+     }
+    },
+    "apple_itunes_app": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "apple-itunes-app",
+      "content": "app-id=1561426213"
+     }
+    }
+   },
+   "thumbnail_format": "poster",
+   "widescreen_thumbnail_url": "https://img3.static-ottera.com/prod/run/show/thumbnails/widescreen/366x206/nazi_war_machines_thumbnail_16x9_widescreen_las.jpg",
+   "thumbnail_url": "https://img3.static-ottera.com/prod/run/show/thumbnails/poster/366x523/nazi_war_machines_thumbnail_7x10_poster_las.jpg",
+   "last_watched": "0",
+   "watched": {
+    "state": "new"
+   }
+  },
+  {
+   "id": "18410",
+   "primary_id": "18410",
+   "created": "1725327745",
+   "modified": "1790378321",
+   "published_on": "1725321600",
+   "unpublished_on": "",
+   "type": "show",
+   "name": "La Promesa",
+   "admin_name": "La Promesa - USH | LATAM | ES",
+   "short_description": "Tres jóvenes, atraídas por la promesa de una vida mejor, son engañadas y llevadas a un oscuro submundo.",
+   "long_description": "Cada año, cientos de mujeres caen en las redes de traficantes. Ana, Frida y Seleni, tres jóvenes atraídas por la promesa de una vida mejor, son engañadas y llevadas a un oscuro submundo. Inocentes y vulnerables, sus sueños se desvanecen mientras enfrentan condiciones adversas. Bajo la sombra de una cruel esclavitud, su lucha por la supervivencia revela un drama lleno de intriga y suspenso.",
+   "extended_description": "",
+   "promotional_text": "",
+   "reg_users_only": "false",
+   "meta": {
+    "langcode": "es",
+    "language": "Spanish",
+    "categories": [
+     {
+      "id": "124",
+      "name": "Crimen"
+     }
+    ],
+    "actors": [
+     {
+      "id": "17250",
+      "name": "Julieth Restrepo"
+     },
+     {
+      "id": "17251",
+      "name": "Aislinn Derbez"
+     },
+     {
+      "id": "17252",
+      "name": "Nicole Santamaría"
+     },
+     {
+      "id": "17253",
+      "name": "Luis Roberto Guzmán"
+     }
+    ],
+    "directors": [
+     {
+      "id": "17254",
+      "name": "Klych López"
+     },
+     {
+      "id": "17255",
+      "name": "Liliana Bocanegra"
+     }
+    ],
+    "tags": [
+     {
+      "id": "388",
+      "name": "Spanish"
+     },
+     {
+      "id": "17162",
+      "name": "Show"
+     },
+     {
+      "id": "17544",
+      "name": "dramasnovelas"
+     },
+     {
+      "id": "18560",
+      "name": "Telenovelas"
+     },
+     {
+      "id": "21904",
+      "name": "madeinlatam"
+     }
+    ],
+    "theme": [],
+    "mood": []
+   },
+   "user_generated": "false",
+   "detail_disabled": "false",
+   "url": "/es/shows/la-promesa",
+   "unpublished_date": "",
+   "rh_uid": "352256",
+   "rightsholder": "Caracol TV",
+   "category": "124",
+   "origin_country": [
+    {
+     "code": "CO",
+     "name": "Colombia"
+    }
+   ],
+   "allowed_countries": [
+    {
+     "code": "US",
+     "name": "United States"
+    },
+    {
+     "code": "AR",
+     "name": "Argentina"
+    },
+    {
+     "code": "BO",
+     "name": "Bolivia"
+    },
+    {
+     "code": "CL",
+     "name": "Chile"
+    },
+    {
+     "code": "CO",
+     "name": "Colombia"
+    },
+    {
+     "code": "CR",
+     "name": "Costa Rica"
+    },
+    {
+     "code": "CU",
+     "name": "Cuba"
+    },
+    {
+     "code": "DO",
+     "name": "Dominican Republic"
+    },
+    {
+     "code": "EC",
+     "name": "Ecuador"
+    },
+    {
+     "code": "SV",
+     "name": "El Salvador"
+    },
+    {
+     "code": "GT",
+     "name": "Guatemala"
+    },
+    {
+     "code": "HN",
+     "name": "Honduras"
+    },
+    {
+     "code": "MX",
+     "name": "Mexico"
+    },
+    {
+     "code": "NI",
+     "name": "Nicaragua"
+    },
+    {
+     "code": "PA",
+     "name": "Panama"
+    },
+    {
+     "code": "PY",
+     "name": "Paraguay"
+    },
+    {
+     "code": "PE",
+     "name": "Peru"
+    },
+    {
+     "code": "ES",
+     "name": "Spain"
+    },
+    {
+     "code": "UY",
+     "name": "Uruguay"
+    },
+    {
+     "code": "VE",
+     "name": "Venezuela"
+    }
+   ],
+   "has_geo_restrictions": "true",
+   "age_restricted": "false",
+   "thumb_poster_alt": "",
+   "thumb_widescreen_alt": "",
+   "thumb_square_gif": "",
+   "thumb_standard_gif": "",
+   "thumb_poster_gif": "",
+   "thumb_widescreen_gif": "",
+   "thumb_vertical_standard_gif": "",
+   "thumb_univisium_gif": "",
+   "img_info": {
+    "thumb_poster": {
+     "aspect_ratio": "7x10",
+     "orig_size": "2000x2857"
+    },
+    "thumb_widescreen": {
+     "aspect_ratio": "16x9",
+     "orig_size": "1920x1080"
+    },
+    "banner_la_promesa_ep_01_banner_las": {
+     "aspect_ratio": "16x9",
+     "orig_size": "1920x1080"
+    }
+   },
+   "has_skip_cues": false,
+   "legacy_id": "168591a5-47b4-4503-be21-933cd7cdb93c",
+   "mpaa_rating": "",
+   "tv_rating": "TV-MA",
+   "bbfc_rating": "",
+   "content_ratings": {
+    "TVPG": {
+     "rating": "TV-MA",
+     "system": "TVPG",
+     "notes": "",
+     "inferred": false,
+     "rec_age_low": 17,
+     "type": "tv",
+     "country_codes": [
+      "US"
+     ]
+    },
+    "BBFC": {
+     "rating": 18,
+     "system": "BBFC",
+     "inferred": true,
+     "rec_age_low": 18,
+     "country_codes": [
+      "GB"
+     ]
+    },
+    "CHVRS": {
+     "rating": "18A",
+     "system": "CHVRS",
+     "inferred": true,
+     "rec_age_low": 18,
+     "country_codes": [
+      "CA"
+     ]
+    },
+    "IMDA": {
+     "rating": "M18",
+     "system": "IMDA",
+     "inferred": true,
+     "rec_age_low": 18,
+     "country_codes": [
+      "SG"
+     ]
+    },
+    "OFLC": {
+     "rating": 18,
+     "system": "OFLC",
+     "inferred": true,
+     "rec_age_low": 18,
+     "country_codes": [
+      "NZ"
+     ]
+    },
+    "RCQ": {
+     "rating": "18+",
+     "system": "RCQ",
+     "inferred": true,
+     "rec_age_low": 18,
+     "country_codes": [
+      "CA"
+     ]
+    },
+    "RTC": {
+     "rating": "C",
+     "system": "RTC",
+     "inferred": true,
+     "rec_age_low": 18,
+     "country_codes": [
+      "MX"
+     ]
+    },
+    "DJCTQ": {
+     "rating": 18,
+     "system": "DJCTQ",
+     "inferred": true,
+     "rec_age_low": 18,
+     "country_codes": [
+      "BR"
+     ]
+    },
+    "DJCTQAC": {
+     "rating": "A18",
+     "system": "DJCTQAC",
+     "inferred": true,
+     "rec_age_low": 18,
+     "country_codes": [
+      "BR"
+     ]
+    },
+    "ICAA": {
+     "rating": 18,
+     "system": "ICAA",
+     "inferred": true,
+     "rec_age_low": 18,
+     "country_codes": [
+      "ES"
+     ]
+    },
+    "MKRF": {
+     "rating": "18+",
+     "system": "MKRF",
+     "inferred": true,
+     "rec_age_low": 18,
+     "country_codes": [
+      "RU"
+     ]
+    },
+    "UKRAINE": {
+     "rating": 18,
+     "system": "UKRAINE",
+     "inferred": true,
+     "rec_age_low": 18,
+     "country_codes": [
+      "UA"
+     ]
+    },
+    "CBFC": {
+     "rating": "A",
+     "system": "CBFC",
+     "inferred": true,
+     "rec_age_low": 18,
+     "country_codes": [
+      "IN"
+     ]
+    },
+    "CBSC": {
+     "rating": 14,
+     "system": "CBSC",
+     "inferred": true,
+     "rec_age_low": 18,
+     "country_codes": [
+      "CA"
+     ]
+    },
+    "CBSC-F": {
+     "rating": "18+",
+     "system": "CBSC-F",
+     "inferred": true,
+     "rec_age_low": 18,
+     "country_codes": [
+      "CA"
+     ]
+    },
+    "FPB": {
+     "rating": 18,
+     "system": "FPB",
+     "inferred": true,
+     "rec_age_low": 18,
+     "country_codes": [
+      "ZA"
+     ]
+    },
+    "FSK": {
+     "rating": 18,
+     "system": "FSK",
+     "inferred": true,
+     "rec_age_low": 18,
+     "country_codes": [
+      "DE"
+     ]
+    },
+    "FSF": {
+     "rating": 18,
+     "system": "FSF",
+     "inferred": true,
+     "rec_age_low": 18,
+     "country_codes": [
+      "DE"
+     ]
+    },
+    "EIRIN": {
+     "rating": "R18+",
+     "system": "EIRIN",
+     "inferred": true,
+     "rec_age_low": 18,
+     "country_codes": [
+      "JP"
+     ]
+    },
+    "NCS": {
+     "rating": "R18+",
+     "system": "NCS",
+     "inferred": true,
+     "rec_age_low": 18,
+     "country_codes": [
+      "AU"
+     ]
+    },
+    "EU-LG": {
+     "rating": "17+",
+     "system": "EU-LG",
+     "inferred": true,
+     "rec_age_low": 17,
+     "country_codes": [
+      "GB",
+      "FR",
+      "DE",
+      "IT",
+      "ES",
+      "IE",
+      "PT",
+      "FI",
+      "CH",
+      "AT",
+      "NO",
+      "SE",
+      "NL",
+      "FI",
+      "DK"
+     ]
+    },
+    "CCC": {
+     "rating": 18,
+     "system": "CCC",
+     "inferred": true,
+     "rec_age_low": 18,
+     "country_codes": [
+      "CL"
+     ]
+    },
+    "AGCOM": {
+     "rating": "VM18",
+     "system": "AGCOM",
+     "inferred": true,
+     "rec_age_low": 18,
+     "country_codes": [
+      "IT"
+     ]
+    },
+    "MBACT": {
+     "rating": "VM18",
+     "system": "MBACT",
+     "inferred": true,
+     "rec_age_low": 18,
+     "country_codes": [
+      "IT"
+     ]
+    },
+    "CSA": {
+     "rating": 18,
+     "system": "CSA",
+     "inferred": true,
+     "rec_age_low": 18,
+     "country_codes": [
+      "FR"
+     ]
+    },
+    "CNC": {
+     "rating": 18,
+     "system": "CNC",
+     "inferred": true,
+     "rec_age_low": 18,
+     "country_codes": [
+      "FR"
+     ]
+    },
+    "NBC-PL": {
+     "rating": 18,
+     "system": "NBC-PL",
+     "inferred": true,
+     "rec_age_low": 18,
+     "country_codes": [
+      "PL"
+     ]
+    },
+    "NBC-NG": {
+     "rating": 18,
+     "system": "NBC-NG",
+     "inferred": true,
+     "rec_age_low": 18,
+     "country_codes": [
+      "NG"
+     ]
+    },
+    "CCE": {
+     "rating": "M/18",
+     "system": "CCE",
+     "inferred": true,
+     "rec_age_low": 18,
+     "country_codes": [
+      "PT"
+     ]
+    }
+   },
+   "groups": [
+    {
+     "season_id": "533100",
+     "updated": "1790378321",
+     "group_by": "season",
+     "group_filter": "1",
+     "group_title": "Temporada 1",
+     "num_episodes": 60
+    }
+   ],
+   "child_count": "60",
+   "res_flags": "HD,FHD",
+   "year": "2024",
+   "premium_content": "false",
+   "is_premium": "false",
+   "allow_wallet": false,
+   "allow_wallet_global": false,
+   "allow_wallet_countries": [],
+   "allow_linear_rights": false,
+   "allow_linear_rights_global": false,
+   "allow_linear_rights_countries": [],
+   "has_cues": "false",
+   "total_views": 541124,
+   "prevday_views": 93,
+   "parent_type": "collection",
+   "parent_id": "799",
+   "parent_name": "Séries",
+   "node_metadata": {
+    "schema_movie_type": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "@type",
+      "content": "TVSeries",
+      "group": "schema_movie",
+      "schema_metatag": true
+     }
+    },
+    "title": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "title",
+      "content": "La Promesa | Runtime Media"
+     }
+    },
+    "schema_movie_same_as_0": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "sameAs",
+      "content": "https://www.imdb.com/title//",
+      "group": "schema_movie",
+      "schema_metatag": true
+     }
+    },
+    "schema_movie_name": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "name",
+      "content": "La Promesa",
+      "group": "schema_movie",
+      "schema_metatag": true
+     }
+    },
+    "schema_movie_id": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "@id",
+      "content": "http://default/node/18410",
+      "group": "schema_movie",
+      "schema_metatag": true
+     }
+    },
+    "canonical_url": {
+     "#tag": "link",
+     "#attributes": {
+      "rel": "canonical",
+      "href": "http://default/node/18410"
+     }
+    },
+    "schema_movie_description": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "description",
+      "content": "Tres jóvenes, atraídas por la promesa de una vida mejor, son engañadas y llevadas a un oscuro submundo.",
+      "group": "schema_movie",
+      "schema_metatag": true
+     }
+    },
+    "twitter_cards_type": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:card",
+      "content": "summary_large_image"
+     }
+    },
+    "og_site_name": {
+     "#tag": "meta",
+     "#attributes": {
+      "property": "og:site_name",
+      "content": "Runtime Media"
+     }
+    },
+    "description": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "description",
+      "content": "Tres jóvenes, atraídas por la promesa de una vida mejor, son engañadas y llevadas a un oscuro submundo."
+     }
+    },
+    "schema_movie_image": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "image",
+      "content": {
+       "@type": "ImageObject",
+       "url": "https://img.static-ottera.com/prod/run/show/thumbnails/widescreen/la_promesa_thumbnail_16x9_widescreen_las.jpg"
+      },
+      "group": "schema_movie",
+      "schema_metatag": true
+     }
+    },
+    "twitter_cards_title": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:title",
+      "content": "La Promesa"
+     }
+    },
+    "twitter_cards_site": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:site",
+      "content": "@"
+     }
+    },
+    "og_url": {
+     "#tag": "meta",
+     "#attributes": {
+      "property": "og:url",
+      "content": "http://default/node/18410"
+     }
+    },
+    "schema_movie_date_created": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "dateCreated",
+      "content": "2024-09-03T01:42:25+0000",
+      "group": "schema_movie",
+      "schema_metatag": true
+     }
+    },
+    "image_src": {
+     "#tag": "link",
+     "#attributes": {
+      "rel": "image_src",
+      "href": "https://img.static-ottera.com/prod/run/show/thumbnails/widescreen/la_promesa_thumbnail_16x9_widescreen_las.jpg"
+     }
+    },
+    "og_title": {
+     "#tag": "meta",
+     "#attributes": {
+      "property": "og:title",
+      "content": "La Promesa"
+     }
+    },
+    "twitter_cards_page_url": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:url",
+      "content": "http://default/node/18410"
+     }
+    },
+    "twitter_cards_image": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "twitter:image",
+      "content": "https://img.static-ottera.com/prod/run/show/thumbnails/widescreen/la_promesa_thumbnail_16x9_widescreen_las.jpg"
+     }
+    },
+    "og_image_0": {
+     "#tag": "meta",
+     "#attributes": {
+      "property": "og:image",
+      "content": "https://img.static-ottera.com/prod/run/show/thumbnails/widescreen/la_promesa_thumbnail_16x9_widescreen_las.jpg"
+     }
+    },
+    "apple_itunes_app": {
+     "#tag": "meta",
+     "#attributes": {
+      "name": "apple-itunes-app",
+      "content": "app-id=1561426213"
+     }
+    }
+   },
+   "thumbnail_format": "poster",
+   "widescreen_thumbnail_url": "https://img2.static-ottera.com/prod/run/show/thumbnails/widescreen/366x206/la_promesa_thumbnail_16x9_widescreen_las.jpg",
+   "thumbnail_url": "https://img2.static-ottera.com/prod/run/show/thumbnails/poster/366x523/la_promesa_thumbnail_7x10_poster_las.jpg",
+   "last_watched": "0",
+   "watched": {
+    "state": "new"
+   }
+  }
+ ],
+ "num_results": 3,
+ "execution_time": "0.051s"
+}

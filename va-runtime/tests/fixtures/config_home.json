@@ -1,0 +1,82 @@
+{
+ "sections": [
+  {
+   "section": "home",
+   "title": "::home_tab::",
+   "items": [
+    {
+     "method": "GET",
+     "style": "table",
+     "format": "widescreen",
+     "title": "Nuevo en Runtime",
+     "endpoint": "getreferencedobjects",
+     "allow_sync": false,
+     "local_store": false,
+     "authenticated": false,
+     "parameters": {
+      "image_width": 366,
+      "for_user": "0",
+      "image_format": "widescreen",
+      "parent_id": "11107",
+      "parent_type": "collection",
+      "use_device_width_widescreen": "1",
+      "banners": "0",
+      "is_af_request": "0",
+      "strip_content_ratings": 1
+     },
+     "type": "nuevo%20en%20runtime"
+    },
+    {
+     "method": "GET",
+     "style": "table",
+     "format": "widescreen",
+     "title": "Las más vistas",
+     "endpoint": "getreferencedobjects",
+     "allow_sync": false,
+     "local_store": false,
+     "authenticated": false,
+     "parameters": {
+      "image_width": 366,
+      "for_user": "0",
+      "image_format": "widescreen",
+      "parent_id": "797",
+      "parent_type": "collection",
+      "use_device_width_widescreen": "1",
+      "banners": "0",
+      "order": "mostpopular",
+      "is_af_request": "1",
+      "video_type": "non_episode",
+      "object_type": "show,video",
+      "strip_content_ratings": 1
+     },
+     "type": "las%20m%C3%A1s%20vistas"
+    },
+    {
+     "method": "GET",
+     "style": "table",
+     "format": "widescreen",
+     "title": "Series",
+     "endpoint": "getreferencedobjects",
+     "allow_sync": false,
+     "local_store": false,
+     "authenticated": false,
+     "parameters": {
+      "image_width": 366,
+      "for_user": "0",
+      "image_format": "widescreen",
+      "parent_id": "799",
+      "parent_type": "collection",
+      "use_device_width_widescreen": "1",
+      "banners": "0",
+      "order": "mostpopular",
+      "is_af_request": "1",
+      "video_type": "non_episode",
+      "object_type": "show",
+      "strip_content_ratings": 1
+     },
+     "type": "series"
+    }
+   ]
+  }
+ ]
+}
