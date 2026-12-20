@@ -34,6 +34,17 @@
       "pip": "git+https://github.com/adocampo/video-assistant-plugins.git#subdirectory=va-pluto",
       "icon": "https://raw.githubusercontent.com/adocampo/video-assistant-plugins/main/va-pluto/va_pluto/icon.png",
       "documentation": "https://github.com/adocampo/video-assistant-plugins/tree/main/va-pluto"
+    },
+    {
+      "domain": "va_runtime",
+      "name": "Runtime TV",
+      "description": "Runtime TV (el TV gratis de Sony): canales en directo con EPG ahora/después, películas y series bajo demanda con escaparate navegable (los estantes del portal, paginados: 994 pelis y 69 series en ES) y ficha completa con temporadas — sin cuenta ni contraseña: el modelo gratis lleva los anuncios cosidos en el propio HLS (se pasan tal cual, es el trato). Búsqueda por canal, por lo que echan ahora o por título VOD.",
+      "stage": "experimental",
+      "version": "0.1.0",
+      "pkg": "va-runtime",
+      "pip": "git+https://github.com/adocampo/video-assistant-plugins.git#subdirectory=va-runtime",
+      "icon": "https://raw.githubusercontent.com/adocampo/video-assistant-plugins/main/va-runtime/va_runtime/icon.png",
+      "documentation": "https://github.com/adocampo/video-assistant-plugins/tree/main/va-runtime"
     }
   ]
 }
