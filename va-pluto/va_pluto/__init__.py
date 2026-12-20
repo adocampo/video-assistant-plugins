@@ -42,7 +42,8 @@ The plugin passes the master through untouched — the free model is the deal.
 
 No login is needed for anything here (live, VOD, EPG, search, streams). The
 optional Pluto account (Auth0, with Arkose) only adds a watchlist — not
-shipped in 0.1.0, see the README.
+shipped, see the README. The core's login convention is answered honestly:
+``/status`` declares ``login: false`` and ``POST /login`` answers 501.
 
 The module is deliberately self-contained: the same file can be copied as a
 drop-in to ``<VASS_DATA_DIR>/plugins/va_pluto.py`` (with its
@@ -64,7 +65,7 @@ from zoneinfo import ZoneInfo
 import httpx
 from fastapi import APIRouter, HTTPException
 
-__version__ = "0.1.2"
+__version__ = "0.1.3"
 
 log = logging.getLogger("va.pluto")
 
@@ -939,7 +940,11 @@ async def channel_epg(video_id: str):
 @router.get("/status")
 async def status():
     cfg = _api.config() if _api else {}
-    out = {"version": __version__, "country": _country(), "language": _language(),
+    # login: false — this plugin has no session to log into, and the core's
+    # SPA hides the login section by this flag (0.1.3, owner capture 20-dic:
+    # the button was offered by convention and died in a bare 405).
+    out = {"version": __version__, "login": False,
+           "country": _country(), "language": _language(),
            "config_keys": sorted(k for k in cfg if k != "password")}
     try:
         boot = await _boot()
@@ -950,6 +955,16 @@ async def status():
     except Exception as e:  # noqa: BLE001 — status must always answer
         out["boot"] = f"failed: {e}"
     return out
+
+
+@router.post("/login")
+async def login():
+    """The core offers ``POST <router>/login`` by convention to every plugin
+    with a router. Pluto has no session to log into (the account only adds a
+    watchlist — README "Known limits"), so answer 501 with the reason instead
+    of leaving the bare 405 a missing route would produce."""
+    raise HTTPException(501, "Pluto login is not supported: a session would "
+                             "only sync the watchlist (see the plugin README)")
 
 
 @router.get("/resolve")

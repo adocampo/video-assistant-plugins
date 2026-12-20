@@ -2,14 +2,16 @@
 two seams (_gql, _boot) with trimmed live responses (tests/fixtures/, captured
 2026-12-19 from the ES market), so these run offline and instantly. They cover
 the contract: opaque refs, the EPG wire format, pagination + dedup, the VOD
-fichas, the master-HLS URLs (live and episode), the old-stitcher fallback and
-the caches."""
+fichas, the master-HLS URLs (live and episode), the old-stitcher fallback,
+the caches and the login convention (status flag + honest 501)."""
+import base64
 import json
 import re
-import time
 from pathlib import Path
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 import va_pluto as vp
 
@@ -356,10 +358,35 @@ async def test_showcase_survives_grid_failure(showcase, monkeypatch):
 # ---- session ----------------------------------------------------------------------
 
 def test_token_exp_reads_jwt():
+    """The JWT's own exp claim, read back exactly. No freshness assertion:
+    the fixture is frozen evidence and its token expires like any real one
+    (the 0.1.2 suite went red on 20-dic when it did)."""
     tok = fix("boot.json")["sessionToken"]
-    exp = vp._token_exp(tok)
-    assert exp > time.time()                    # fixture JWT is fresh
+    payload = tok.split(".")[1]
+    payload += "=" * (-len(payload) % 4)
+    exp = float(json.loads(base64.urlsafe_b64decode(payload))["exp"])
+    assert vp._token_exp(tok) == exp
     assert vp._token_exp("garbage") == 0.0
+
+
+# ---- login convention (the core offers <router>/login to every router) ----------
+
+async def test_status_declares_login_false(boot):
+    """The SPA hides the login section by this flag: the plugin has no
+    session (Pluto's account would only sync a watchlist — README)."""
+    out = await vp.status()
+    assert out["login"] is False
+    assert out["boot"] == "ok"
+
+
+def test_post_login_answers_501_with_reason():
+    """POST /api/x-pluto/login exists and is honest: 501 + a readable detail,
+    not the bare 405 of a missing route (owner capture 20-dic)."""
+    app = FastAPI()
+    app.include_router(vp.router)
+    r = TestClient(app).post("/api/x-pluto/login")
+    assert r.status_code == 501
+    assert "watchlist" in r.json()["detail"]
 
 
 def test_register_wires_everything():

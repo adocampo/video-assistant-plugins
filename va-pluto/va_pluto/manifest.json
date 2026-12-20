@@ -2,7 +2,7 @@
   "domain": "va_pluto",
   "name": "Pluto TV",
   "description": "Pluto TV (Paramount's free, ad-supported TV): live channels with now/next EPG plus movies and series on demand. No account needed — the streams carry Pluto's own ad breaks (that's the free deal).",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "icon": "icon.png",
   "provides": [
     "search"

@@ -40,7 +40,8 @@ config via `PUT /api/plugins/va_pluto/config`, or environment):
 | `GET /channels` | live channels with now/next EPG |
 | `GET /categories` | the market's channel categories |
 | `GET /channels/{videoContentId}/epg` | now/next of one channel |
-| `GET /status` | version, market, boot state, token expiry |
+| `GET /status` | version, market, boot state, token expiry, `login: false` |
+| `POST /login` | always `501` with the reason — the plugin has no session (see Known limits) |
 | `GET /resolve?ref=live:…` / `movie:…` / `show:…` / `ep:…` | HLS URL for one of the plugin's refs |
 | `GET /detail?ref=movie:…` / `show:…` / `ep:…` | the ficha (`page=` picks a season for shows) |
 
@@ -110,7 +111,10 @@ Or install it like any catalog plugin:
 * **Ads**: see "The deal" above. They are part of the stream.
 * **Login (fase 2, not shipped)**: a Pluto account (Auth0 + Arkose) only adds
   a watchlist/profile. Nothing here needs it; if it ever ships, it will be an
-  optional config block, never a requirement.
+  optional config block, never a requirement. Since 0.1.3 the plugin says so
+  out loud: `GET /status` declares `login: false` (the core's settings page
+  hides the login section by that flag) and `POST /login` answers `501` with
+  this same explanation, instead of the bare 405 a missing route would give.
 * **Showcase hashes**: the poster-grid walk needs the portal's persisted
   document hashes (`PERSISTED_HASHES`). If a portal redeploy rotates them the
   showcase degrades to each category's first page (search and playback keep
