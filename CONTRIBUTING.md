@@ -71,6 +71,33 @@ def register(api):
 [`va-hello/`](va-hello/) is this example as an installable package — copy it
 as your starting point.
 
+### The wider contract (browse, detail, media)
+
+`search` + `resolve` is the floor, not the ceiling. A content provider that
+wants to be a full citizen of the UI adds three more things — the canonical
+contract for all of them lives in
+[`docs/plugins.md`](https://github.com/adocampo/video-assistant/blob/rebranding/docs/plugins.md)
+in the core repo; this is the map, not the territory:
+
+* **`media`** — a class attribute (`"tv"` / `"movie"` / `"show"`): what the
+  provider's items are, so the Movies/Series grids know where to place it.
+* **`browse(query, limit, offset=0)`** — the navigable catalog. The core
+  pages it (`GET /api/plugins/browse/{provider}`): `offset` is the third
+  positional with a default, the order must be stable between calls, and the
+  slice must be the exact `[offset, offset+limit)`. **An empty query is the
+  real showcase** — the portal's own shelves/grids, never a search slice
+  (the search is for queries only; `va-pluto` and `va-runtime` are the
+  working examples of walking a source's shelves into stable windows).
+* **`detail(ref, page=0)`** — the ficha the unified templates squeeze: title,
+  clean `year` (the core enriches against TMDB by title+year), synopsis,
+  cast as a **list**, vertical `poster` and `backdrop`, `age`, `genres`;
+  for series, `episodes[]` with `season`/`episode` markers plus `seasons`
+  and the `season` a page answered (SeasonList expands and pages by them).
+* **`capabilities`** in the manifest — only opt out of being a navigable
+  source (`{"browse": false}`) if the content genuinely can't be browsed
+  (the va-yt case). A source that can browse, browses.
+
+
 ## Two ways to load
 
 1. **Entry-points** (how published plugins ship): in your package's
