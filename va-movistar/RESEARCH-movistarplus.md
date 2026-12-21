@@ -318,3 +318,49 @@ aislado por qué la réplica Python de §5[ e] daba 4027:
   declaran `drm: keySystem`.
 * Evidencia del gauntlet: pytest 437 + web 177 verdes; captura de red completa
   (mpd 200, seg.m4s 200 ×9, license POST 200) y screenshot reproduciendo.
+
+## 10. Fase 2 — el misterio 4027 cerrado del todo y el endpoint de licencia del plugin (21-dic, verificado en vivo)
+
+Dos hallazgos más, ambos verificados en vivo con CDM real (Chrome L3) y la
+cadena del plugin, rematan lo de §9:
+
+* **La licencia «plana» se concede UNA vez por DISPOSITIVO** (no por
+  contenido): una segunda licencia en el mismo dispositivo — aunque sea otro
+  contenido, con sesión propia 201 y c-token recién cuajado — devuelve
+  `400 UNGRANTED (4027)`. Medido 21-dic: peli 200 → replay misma peli 4027;
+  live 200 → segunda licencia 4027. El portal esquiva el muro porque su
+  segunda licencia **no es plana**: lleva un *policy block* firmado por el
+  SDK Nagra del player (capturado 21-dic) que una réplica no puede
+  reproducer. Lo que el portal hace entre sesiones — y lo que hace el
+  plugin — es **rotar el dispositivo**: `POST /service/login/devices?deviceId=<old>&…`
+  reactiva el slot y devuelve un id nuevo; cada resolve rota, así cada
+  reproducción arranca en un dispositivo que nunca licenció nada.
+  Consecuencia honesta: **una reproducción viva por instancia del plugin**
+  (el segundo resolve retira el dispositivo y la sesión del primero se va
+  con él), y en live el player debe quedarse en un solo AdaptationSet
+  (pedir la licencia de un segundo KID del mismo canal → 4027).
+* **El c-token caduca con el dtok que lo cuajó (~2 min para el licensor) y
+  es de un solo uso** (§9), y el relay del core reenvía las headers congeladas
+  en el resolve → cualquier token que el resolve mintiera llega viejo o
+  gastado a las renovaciones de Shaka. **Diseño del plugin (el que pedía el
+  encargo, sin tocar el core)**: el `resolve` pone `license_url` apuntando a
+  `POST /api/x-movistar/license?h=<handle>` — endpoint **propio** del plugin
+  (loopback al puerto del core, `PORT` env). Cada petición de licencia que
+  llega por ahí re-mima la cadena fresca — initData → c-token (VOD) o
+  sspToken (live) — y reenvía el body binario al licensor real
+  (`nv-authorizations` + `x-tcdn-token` + `Content-Type: application/octet-stream`,
+  el trío con el que §9 probó 200), pasando estado y cuerpo del licensor tal
+  cual. El handle (registro en memoria, TTL 24 h) dice para qué contenido
+  hay que cuajar el c-token; sin handle no hay mint, y el licensor sigue
+  exigiendo sesión abierta para el contenido, así que un handle no regala
+  nada. El core no entera de nada: su relay POSTea a la URL que el resolve
+  declaró.
+
+Evidencia en vivo (21-dic 13:4x, `/tmp/movistar/phase2_verify.py`, cuenta
+del owner, sesión CHN del usuario libre): login ok; catálogo 86 canales /
+289 pelis / 97 series; peli 3426541 manifest 200 → **licencia 200 (632 B)
+vía el endpoint propio**; replay misma licencia mismo dispositivo →
+400/4027 (confirma el muro); live LA 1 manifest 200 → **licencia live 200
+(778 B)** con ssp fresco, segunda licencia mismo dispositivo → 4027; serie
+4050335 con 10 episodios T1, ep manifest 200 → **licencia 200 (632 B)**;
+todas las sesiones cerradas al final. pytest del plugin 28/28 offline.

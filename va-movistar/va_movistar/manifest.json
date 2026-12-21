@@ -1,0 +1,27 @@
+{
+  "domain": "va_movistar",
+  "name": "Movistar Plus+",
+  "description": "Movistar Plus+ (Telefónica's premium platform): 86 live channels with EPG, movies and series with full metadata. Needs your Movistar Plus+ account (email + password); streams are Widevine DRM and geo-blocked to Spain/EU. The account allows 2 concurrent streams — this plugin shares them with your TV.",
+  "version": "0.1.0",
+  "icon": "icon.png",
+  "provides": [
+    "search"
+  ],
+  "stage": "experimental",
+  "config": [
+    {
+      "key": "email",
+      "type": "text",
+      "label": "Movistar Plus+ account (email)",
+      "required": false,
+      "help": "Playback needs a paid account; the catalog browses without login. The token lives 24 h — the plugin re-logs in with these credentials."
+    },
+    {
+      "key": "password",
+      "type": "password",
+      "label": "Movistar Plus+ password",
+      "required": false
+    }
+  ],
+  "documentation": "https://github.com/adocampo/video-assistant-plugins/tree/main/va-movistar"
+}
