@@ -227,6 +227,31 @@ re-abrir sesión).
   `soterb-pf…` es lo que hace el portal al cerrar pestaña) y reutilizar
   deviceId estable en config para poder limpiar sesiones propias.
 
+### §6.1 Cierre del incidente del 21-dic (medido en vivo, 17:1x–17:5x)
+
+El «playback error para siempre» del owner: el core rotaba device sin cerrar
+las sesiones del viejo; el heartbeat (PUT) seguía alimentándolas (zombie:
+`lastModified` fresco de devices de los que ya no había token) y con las 2
+plazas llenas, **setUpStream e initData ambos dan 403**. Medido hoy:
+
+* **El índice de `DELETE /session/{n}` es POR DISPOSITIVO** (el «id numérico
+  propio» de §8), no la posición en `GET /sessions`: dos setUp en el mismo
+  device devuelven ambos `scope:0` y en la lista solo queda el último (el
+  segundo **reemplaza** a la sesión del device). El sweep que DELETEA por
+  posición global falla con sesiones ajenas presentes — corregido en el
+  plugin (mapear posición → (device, índice propio)).
+* El límite de 2 cuenta **devices emitiendo**, no sesiones: con la sesión
+  vieja del core listada, un 2º setUp en MI device pasaba (mismo device =
+  mismo slot).
+* **initData sigue dando 200 para un device RETIRADO por rotación** → sus
+  huérfanas son cerrables: la Nat Geo del incidente (device `049f1eb6…`,
+  retirada ~16:03) seguía lista a las 17:16 (**GC real > 70 min**); cerrada
+  con `initData(049f1eb6)` → 200 + `DELETE /session/0` con ese token → 204.
+  El plugin guarda ahora `device_history` en config para poder barrerlas.
+* Con las 2 plazas llenas de sesiones **propias** no hay forma de amasar
+  token para un device retirado (initData 403 por plazas): esas esperan al
+  GC. El carrusel nuevo (cerrar ANTES de rotar) evita llegar ahí.
+
 ## 7. Riesgos y notas para fase 2
 
 1. **Firma con clave estática**: funciona hoy, pero es un contrato no público;

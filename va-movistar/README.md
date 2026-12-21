@@ -117,9 +117,13 @@ of the device that opened the session (RESEARCH §6). The carousel rules:
 * **Startup sweep**: closes leftovers of the current device *and* of the
   devices a rotation retired (`device_history`): `initData` still answers
   200 for a retired device, so its orphans are closable — proven live on
-  the 21-dic Nat Geo orphan (initData 200 → DELETE 204). One limit: with
-  **both** slots already full there is no room to mint the retired device's
-  token, so those wait for the GC; the carousel prevents that state.
+  the 21-dic Nat Geo orphan (initData 200 → DELETE 204). The `DELETE`
+  index is the device's **own** numeric id (a second setUp on one device
+  reuses scope 0 — live-verified), not the position in `GET /sessions`;
+  the plugin maps one to the other so the sweep lands even with the TV's
+  sessions listed. One limit: with **both** slots already full there is no
+  room to mint the retired device's token, so those wait for the GC; the
+  carousel prevents that state.
 
 The core has no play/stop hook for plugins yet: until its stop calls
 `POST /api/x-movistar/stop` (requested in the INBOX), the carousel

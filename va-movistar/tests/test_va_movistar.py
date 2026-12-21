@@ -566,11 +566,13 @@ async def test_stream_limit_error_names_the_way_out(monkeypatch):
 
 class FakeMovistar:
     """Stateful stand-in for the playback-session semantics of RESEARCH §6,
-    live-verified 21-dic: 2 stream slots for the whole account; a DELETE only
-    honors the token of the device that opened the session (foreign → 400
-    "value is not valid"); a rotation retires the old device but initData
-    still answers 200 for it (that is what makes its orphans closable); and
-    initData itself 403s while the slots are full."""
+    live-verified 21-dic: 2 stream slots for the whole account; a second
+    setUp on the same device REPLACES its session (scope reused, proven live:
+    two setUps on one device left one session at scope 0); DELETE /session/{n}
+    closes the n-th session of the CALLING device (a foreign token owns no
+    index — §6 "value is not valid"); a rotation retires the old device but
+    initData still answers 200 for it (that is what makes its orphans
+    closable); and initData itself 403s while the slots are full."""
 
     def __init__(self):
         self.known = {"devA"}                    # devices initData answers for
@@ -611,12 +613,15 @@ class FakeMovistar:
             dev = self.dtok.get(token or "")
             if not dev:
                 return 401, b"{}"
-            if len(self.sessions) >= 2:
+            own = [s for s in self.sessions if s["device"] == dev]
+            if len(self.sessions) >= 2 and not own:
                 return 403, json.dumps({"errorCode": 40302, "message":
                                         "max concurrent streams per user has "
                                         "been reached (Out of Home)"}).encode()
+            scope = str(len(own))                # the device's own numeric id
+            self.sessions = [s for s in self.sessions if s["device"] != dev]
             self.sessions.append({"device": dev, "body": kw.get("data")})
-            return 201, json.dumps({"scope": str(len(self.sessions) - 1)}).encode()
+            return 201, json.dumps({"scope": scope}).encode()
         if url.endswith("/session") and method == "PUT":
             self.puts.append((token, self.dtok.get(token or "")))
             return 204, b""
@@ -624,12 +629,12 @@ class FakeMovistar:
         if m and method == "DELETE":
             if self.refuse_deletes:
                 return 400, b'{"message":"value is not valid"}'
-            i = int(m.group(1))
-            if i >= len(self.sessions):
+            dev = self.dtok.get(token or "")
+            mine = [i for i, s in enumerate(self.sessions) if s["device"] == dev]
+            j = int(m.group(1))                  # per-device index (§8)
+            if j >= len(mine):
                 return 404, b"{}"
-            if self.sessions[i]["device"] != self.dtok.get(token or ""):
-                return 400, b'{"message":"value is not valid"}'      # §6
-            self.sessions.pop(i)
+            self.sessions.pop(mine[j])
             return 204, b""
         raise AssertionError(f"unexpected: {method} {url}")
 
@@ -739,6 +744,17 @@ async def test_startup_sweep_closes_current_and_history(movi):
     assert await vm.sessions.sweep_own() == 2
     assert movi.sessions == []
     assert vm.auth._device_history() == []        # retired and empty: forgotten
+
+
+async def test_sweep_uses_per_device_indices_with_foreign_sessions(movi):
+    """DELETE /session/{n} closes the n-th session of the CALLING device
+    (live-verified 21-dic: two setUps on one device share scope 0), NOT the
+    position in GET /sessions: with the TV's session listed first, the sweep
+    must still close ours through /session/0."""
+    movi.add_foreign("tvSalon")
+    movi.sessions.append({"device": "devA", "body": None})
+    assert await vm.sessions.sweep_own() == 1
+    assert [s["device"] for s in movi.sessions] == ["tvSalon"]
 
 
 async def test_sweep_stuck_when_both_orphans_are_on_retired_devices(movi):

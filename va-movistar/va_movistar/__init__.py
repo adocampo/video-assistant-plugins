@@ -726,9 +726,12 @@ class _Sessions:
     async def pre_rotate_close(self, dev: str) -> tuple[bool, int]:
         """Close every session of `dev` — the device about to be rotated out —
         with its OWN token, and tear down the registry slots riding it (their
-        heartbeats die first). Returns (all_closed, sessions_found); a False
-        means the rotation must not proceed (orphaning leaks a slot until the
-        server GCs it — 70+ min live-verified)."""
+        heartbeats die first). The DELETE index is the device's own numeric id
+        (live-verified 21-dic: a second setUp on the same device reuses scope
+        0, and DELETE /session/{n} closes the n-th session of the CALLING
+        device, never a foreign one). Returns (all_closed, sessions_found);
+        a False means the rotation must not proceed (orphaning leaks a slot
+        until the server GCs it — 70+ min live-verified)."""
         for s in [x for x in list(self.slots.values()) if x.device == dev]:
             await self._teardown(s)         # cancels the heartbeat; best effort
         tok = await self._tok_for(dev)
@@ -738,12 +741,11 @@ class _Sessions:
             st, raw = await auth._raw("GET", self._sessions_url(), tok)
             if st != 200:
                 return False, -1
-            n, ok = 0, True
-            for i, sess in enumerate(json.loads(raw)):
-                if (sess.get("device") or {}).get("id") != dev:
-                    continue
-                n += 1
-                st2, _ = await auth._raw("DELETE", f"{self._url()}/{i}", tok)
+            n = sum(1 for s in json.loads(raw)
+                    if (s.get("device") or {}).get("id") == dev)
+            ok = True
+            for j in range(n):
+                st2, _ = await auth._raw("DELETE", f"{self._url()}/{j}", tok)
                 if st2 not in (200, 204, 404):
                     ok = False
             return ok, n
@@ -776,11 +778,15 @@ class _Sessions:
             if st != 200:
                 return 0
             sess = json.loads(raw)
+            # the DELETE index is the device's OWN numeric id (§8), not the
+            # position in this list: sweep our k sessions as /session/0..k-1,
+            # skipping the indices the registry still holds alive
+            k = sum(1 for s in sess if (s.get("device") or {}).get("id") == cur)
             ours = {s.idx for s in self.slots.values()}
-            for i, s in enumerate(sess):
-                if (s.get("device") or {}).get("id") != cur or str(i) in ours:
+            for j in range(k):
+                if str(j) in ours:
                     continue
-                st2, _ = await auth._raw("DELETE", f"{self._url()}/{i}", auth.dtok)
+                st2, _ = await auth._raw("DELETE", f"{self._url()}/{j}", auth.dtok)
                 if st2 in (200, 204):
                     closed += 1
             # retired devices from history: close what they still hold
@@ -821,10 +827,10 @@ class _Sessions:
             st, raw = await auth._raw("GET", self._sessions_url(), odtok)
             if st != 200:
                 return 0
-            for i, sess in enumerate(json.loads(raw)):
-                if (sess.get("device") or {}).get("id") != dev:
-                    continue
-                st2, _ = await auth._raw("DELETE", f"{self._url()}/{i}", odtok)
+            k = sum(1 for sess in json.loads(raw)
+                    if (sess.get("device") or {}).get("id") == dev)
+            for j in range(k):     # the device's own numeric ids: 0..k-1
+                st2, _ = await auth._raw("DELETE", f"{self._url()}/{j}", odtok)
                 if st2 in (200, 204):
                     closed += 1
             if closed:
@@ -843,12 +849,37 @@ class _Sessions:
         return json.loads(raw)
 
     async def close_index(self, idx: str) -> bool:
-        for s in list(self.slots.values()):
-            if s.idx == str(idx):
-                return await self._teardown(s)
+        """Close the session at a position of GET /sessions. The DELETE is
+        per-device (§8: the caller's OWN numeric id), so the position is
+        first mapped to (device, per-device index); only sessions of this
+        plugin's devices (current or in history) can be closed."""
         await auth.ensure()
-        st, _ = await auth.call("DELETE", f"{self._url()}/{idx}", delegated=True)
-        return st in (200, 204)
+        st, raw = await auth._raw("GET", self._sessions_url(), auth.dtok)
+        if st != 200:
+            return False
+        sess = json.loads(raw)
+        try:
+            pos = int(idx)
+        except (TypeError, ValueError):
+            return False
+        if not (0 <= pos < len(sess)):
+            return False
+        dev = (sess[pos].get("device") or {}).get("id")
+        per = sum(1 for s in sess[:pos]
+                  if (s.get("device") or {}).get("id") == dev)
+        if dev == auth._device_id():
+            for s in list(self.slots.values()):
+                if s.device == dev and s.idx == str(per):
+                    return await self._teardown(s)     # keeps the heartbeat honest
+            st2, _ = await auth._raw("DELETE", f"{self._url()}/{per}", auth.dtok)
+            return st2 in (200, 204)
+        if dev in auth._device_history():
+            tok = await self._tok_for(dev)
+            if not tok:
+                return False
+            st2, _ = await auth._raw("DELETE", f"{self._url()}/{per}", tok)
+            return st2 in (200, 204)
+        return False        # another device owns it: the server would refuse
 
     async def close_all(self) -> int:
         """Tear down every slot the registry holds, each with its own device's
