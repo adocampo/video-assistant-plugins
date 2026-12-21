@@ -137,8 +137,18 @@ search, series ficha with episodes; movie `3426541`: manifest 200 +
 **Widevine license 200 (632 B)** through the relay; rewatch of the same
 movie: auto-rotation → license 200 again; live LA 1: manifest 200 +
 **license 200 (778 B)**; sessions verified open (`CHN`/`AST` with
-`playing`) and all closed after. Offline: 28 pytest tests on captured
-fixtures, no real HTTP.
+`playing`) and all closed after. Offline: 39 pytest tests on captured
+fixtures + a stateful fake of the §6 semantics, no real HTTP.
+
+Carousel (the 21-dic incident, re-verified live after the fix): 4
+consecutive plays — live LA 1, VOD *La luz*, live LA 2, VOD *Outcome* —
+each stopped via the plugin's stop path; after **every** stop the account's
+`GET /sessions` held zero sessions of the plugin's devices (a foreign
+session from another device stayed untouched, as designed). The owner's
+Nat Geo orphan from the incident (device retired ~16:03) was still listed
+at 17:16 — GC real > 70 min — and the sweep mechanism closed it on demand:
+`initData(retired device)` → 200, `DELETE /session/0` with that token →
+204.
 
 ## Known limits
 
@@ -148,3 +158,8 @@ fixtures, no real HTTP.
 * No favorites, no downloads, no playback position sync with the portal.
 * Geo: streams play where the account expects them (Spain; EU for some
   offers). The VA server's egress is what counts.
+* The server's GC of abandoned sessions is slow (**> 70 min measured**):
+  anything the plugin cannot close (a foreign device's session, or a
+  retired device's when both slots are already stuffed so no token can be
+  minted for it) waits for that GC. The carousel is built so the plugin
+  never creates such a leak.
