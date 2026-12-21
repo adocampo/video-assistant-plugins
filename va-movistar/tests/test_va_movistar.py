@@ -12,7 +12,11 @@ contract (setUp → cdn, no c-token at resolve, no manifest pre-fetch), the
 license endpoint (fresh initData → c-token per request, ssp for live,
 honest passthrough of the licensor's refusals), the 403/40302
 stream-limit error, the one-license-per-device rotation on every resolve,
-and the login convention on /status."""
+the session carousel against a stateful fake of the §6 semantics (four plays
+ending at zero sessions, rotation that never orphans, no zombie heartbeats,
+honest full-account errors, the startup sweep of current + retired devices),
+the stop endpoint, and the login convention on /status."""
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -161,7 +165,11 @@ def api(monkeypatch):
 
 @pytest.fixture
 def logged_api(api, monkeypatch):
-    """The api seam plus a session already logged in (skips the chain)."""
+    """The api seam plus a session already logged in (skips the chain). The
+    config carries a device_id: every resolve rotates, and rotation refuses
+    to run without one."""
+    monkeypatch.setattr(vm, "_api", FakeApi({"email": "u@x.es", "password": "pw",
+                                             "device_id": "0123456789abcdef0123456789abcdef"}))
     vm.auth.token, vm.auth.token_exp = "TOK", time.time() + 3600
     vm.auth.dtok, vm.auth.ssp = "DTOK", "SSP"
     vm.auth.account = "00QSpTESTACCOUNT-L"
@@ -544,6 +552,226 @@ async def test_stream_limit_error_names_the_way_out(monkeypatch):
     assert "40302" in msg and "2 concurrent" in msg and "/api/x-movistar/sessions" in msg
 
 
+# ---- the session carousel: a stateful fake of the §6 semantics -------------------------------
+#
+# The 21-dic incident (owner): after ~3 consecutive plays everything answered
+# "playback error" forever. The account's 2 Out-of-Home slots had filled with
+# leaked live sessions — the plugin rotated devices while heartbeats kept
+# feeding sessions of devices it no longer held tokens for, and a DELETE with
+# a foreign token is refused (§6). With the slots stuffed, setUpStream AND
+# initData both answer 403. FakeMovistar enforces exactly those rules so the
+# carousel can be proven offline: stop closes, rotation never orphans, no
+# zombie heartbeats, and a full account answers with an honest error.
+
+
+class FakeMovistar:
+    """Stateful stand-in for the playback-session semantics of RESEARCH §6,
+    live-verified 21-dic: 2 stream slots for the whole account; a DELETE only
+    honors the token of the device that opened the session (foreign → 400
+    "value is not valid"); a rotation retires the old device but initData
+    still answers 200 for it (that is what makes its orphans closable); and
+    initData itself 403s while the slots are full."""
+
+    def __init__(self):
+        self.known = {"devA"}                    # devices initData answers for
+        self.dtok = {"DTOK-devA": "devA"}        # delegated token -> device
+        self.sessions = []                       # [{device, body}] — the account's slots
+        self.rotations = 0
+        self.puts = []                           # every keepAlive: (token, device)
+        self.refuse_deletes = False              # test hook: the server won't close
+        self.n = 0
+
+    def add_foreign(self, dev: str) -> None:
+        """A session owned by another device (the user's TV): untouchable."""
+        self.sessions.append({"device": dev, "body": None})
+
+    async def raw(self, method, url, token=None, **kw):
+        if "/service/login/initData" in url:
+            dev = (kw.get("data") or {}).get("deviceId")
+            if dev not in self.known:
+                return 403, b'{"errorCode":40302}'
+            if len(self.sessions) >= 2:          # slots full → initData 403
+                return 403, json.dumps({"errorCode": 40302,
+                                        "message": "max concurrent streams"}).encode()
+            self.dtok[f"DTOK-{dev}"] = dev
+            return 200, json.dumps({"accessToken": f"DTOK-{dev}",
+                                    "sspToken": "SSP"}).encode()
+        if "/service/login/devices" in url:
+            self.n += 1
+            new = f"dev{chr(ord('A') + self.n)}"
+            if "deviceId=" in url:               # rotation: the old device retires
+                self.rotations += 1
+                self.known.discard(re.search(r"deviceId=([^&]+)", url).group(1))
+            self.known.add(new)
+            return 201, json.dumps(new).encode()
+        if url.endswith("/sessions"):
+            return 200, json.dumps([{"device": {"id": s["device"]}}
+                                    for s in self.sessions]).encode()
+        if url.endswith("/session") and method == "POST":
+            dev = self.dtok.get(token or "")
+            if not dev:
+                return 401, b"{}"
+            if len(self.sessions) >= 2:
+                return 403, json.dumps({"errorCode": 40302, "message":
+                                        "max concurrent streams per user has "
+                                        "been reached (Out of Home)"}).encode()
+            self.sessions.append({"device": dev, "body": kw.get("data")})
+            return 201, json.dumps({"scope": str(len(self.sessions) - 1)}).encode()
+        if url.endswith("/session") and method == "PUT":
+            self.puts.append((token, self.dtok.get(token or "")))
+            return 204, b""
+        m = re.search(r"/session/(\d+)$", url)
+        if m and method == "DELETE":
+            if self.refuse_deletes:
+                return 400, b'{"message":"value is not valid"}'
+            i = int(m.group(1))
+            if i >= len(self.sessions):
+                return 404, b"{}"
+            if self.sessions[i]["device"] != self.dtok.get(token or ""):
+                return 400, b'{"message":"value is not valid"}'      # §6
+            self.sessions.pop(i)
+            return 204, b""
+        raise AssertionError(f"unexpected: {method} {url}")
+
+
+@pytest.fixture
+def movi(monkeypatch):
+    """The plugin wired to FakeMovistar, logged in on devA."""
+    srv = FakeMovistar()
+    monkeypatch.setattr(vm, "_api", FakeApi({"email": "u@x.es", "password": "pw"}))
+    monkeypatch.setattr(vm.auth, "_raw", srv.raw)
+    vm.auth.token, vm.auth.token_exp = "TOK", time.time() + 3600
+    vm.auth.dtok, vm.auth.ssp = "DTOK-devA", "SSP"
+    vm.auth.account = "ACCT"
+    vm.auth._set_device_id("devA")
+    return srv
+
+
+async def play(kind: str, ref: str) -> None:
+    """The session leg of a resolve: rotate for a fresh license, open the stream."""
+    assert await vm.auth.rotate_device(), vm.auth.error
+    await vm.sessions.open(kind, ref, {"x": 1}, 3600)
+
+
+async def test_carousel_four_plays_end_at_zero_sessions(movi):
+    """The owner's repro (2 live + 2 vod, stopping each): after every stop the
+    account must be back at zero sessions — no leaks, no zombies."""
+    for kind, ref in (("live", "live:444097"), ("vod", "movie:4205158"),
+                      ("live", "live:444097"), ("vod", "movie:4205158")):
+        await play(kind, ref)
+        assert len(movi.sessions) == 1, f"{ref}: one stream while playing"
+        assert await vm.sessions.close_all() == 1, "stop confirms the close"
+        assert movi.sessions == [], f"{ref}: leaked a session after stop"
+
+
+async def test_rotation_closes_the_old_device_before_minting_a_new_one(movi):
+    """Never orphan: the old device's session dies with its own token BEFORE
+    the server replaces it, and the retired id rides in config so a later
+    sweep could still close anything it left behind."""
+    await play("live", "live:444097")
+    assert movi.sessions[0]["device"] == "devB"
+    assert await vm.auth.rotate_device()          # the next play rotates
+    assert movi.sessions == []                    # the live session died with devB
+    assert "devB" not in movi.known               # retired by the server
+    assert "devB" in vm.auth._device_history()    # remembered for the sweep
+
+
+async def test_rotation_refuses_to_orphan_when_the_close_fails(movi):
+    """If the old device's sessions can't be closed, the rotation is refused
+    with an honest error — the device is NOT replaced and nothing is orphaned."""
+    await play("live", "live:444097")
+    movi.refuse_deletes = True
+    assert not await vm.auth.rotate_device()
+    assert "could not all be closed" in vm.auth.error
+    assert movi.rotations == 1                    # no second rotation happened
+    assert vm.auth._device_id() == "devB"         # still the old device
+    assert len(movi.sessions) == 1                # the session stays, closable later
+
+
+async def test_heartbeat_never_feeds_a_rotated_out_session(movi, monkeypatch):
+    """The 21-dic zombie: keepAlive fed sessions of devices the plugin no
+    longer held a token for. A slot whose device is no longer ours must die
+    without a single PUT."""
+    monkeypatch.setattr(vm, "HEARTBEAT_S", 0.01)
+    await play("live", "live:444097")
+    s = vm.sessions.slots["live"]
+    vm.auth._set_device_id("devZombie")           # the plugin moves on, uncleanly
+    await asyncio.sleep(0.05)
+    assert movi.puts == []                        # not one keepAlive after the move
+    assert s.dead and "live" not in vm.sessions.slots
+
+
+async def test_stream_full_names_the_count_and_the_way_out(movi):
+    """Both slots held by other devices (the user's TVs): the play error says
+    how many are open and how to free them — never a generic playback error —
+    and the sweep leaves the foreign sessions alone."""
+    movi.add_foreign("tvSalon")
+    movi.add_foreign("tvDormitorio")
+    with pytest.raises(RuntimeError) as e:
+        await vm.sessions.open("vod", "movie:1", {"x": 1}, 60)
+    msg = str(e.value)
+    assert "40302" in msg and "2 open" in msg and "garbage-collect" in msg
+    assert "/api/x-movistar/sessions" in msg
+    assert [s["device"] for s in movi.sessions] == ["tvSalon", "tvDormitorio"]
+
+
+async def test_initdata_403_names_the_full_slots(movi):
+    """initData 403s when the account's slots are stuffed (the 21-dic
+    'initData after rotation: 403'): the error names the count and the GC."""
+    movi.add_foreign("tvSalon")
+    movi.add_foreign("tvDormitorio")
+    assert not await vm.auth.rotate_device()
+    assert "initData after rotation: 403" in vm.auth.error
+    assert "stream slots are full (2 open, limit 2)" in vm.auth.error
+
+
+async def test_startup_sweep_closes_current_and_history(movi):
+    """Leftovers of a crash: one session on the current device (closed with
+    the live token) and one on a device a rotation retired (closed with a
+    token minted for it — initData still answers for retired devices, as
+    long as the account has room to mint one: with both slots stuffed even
+    the retired device's initData 403s and only the server GC frees them —
+    documented in the README). Retired-and-empty devices are forgotten."""
+    movi.sessions.append({"device": "devA", "body": None})
+    movi.sessions.append({"device": "devOld", "body": None})
+    movi.known.add("devOld")
+    vm.auth._remember_device("devOld")
+    assert await vm.sessions.sweep_own() == 2
+    assert movi.sessions == []
+    assert vm.auth._device_history() == []        # retired and empty: forgotten
+
+
+async def test_sweep_stuck_when_both_orphans_are_on_retired_devices(movi):
+    """The honest limit of the sweep: with BOTH slots full, even initData for
+    a retired device 403s (no room to mint a token), so orphans that the
+    current device doesn't own wait for the server GC. The carousel never
+    reaches this state (rotation closes before replacing the device); the
+    history keeps the devices remembered until they are confirmed empty."""
+    movi.sessions.append({"device": "devX", "body": None})
+    movi.sessions.append({"device": "devY", "body": None})
+    movi.known.update({"devX", "devY"})
+    vm.auth._remember_device("devX")
+    vm.auth._remember_device("devY")
+    assert await vm.sessions.sweep_own() == 0     # initData 403s: slots stuffed
+    assert len(movi.sessions) == 2                # the server GCs these
+    assert vm.auth._device_history() == ["devX", "devY"]   # still owed
+
+
+async def test_teardown_after_rotation_uses_the_slots_own_token(movi):
+    """A slot torn down after its device was retired must DELETE with that
+    device's token (a foreign one gets 400, §6): the plugin mints it via
+    initData and the close still lands."""
+    await play("live", "live:444097")             # session on devB
+    s = vm.sessions.slots["live"]
+    # simulate the crash state: the registry kept the slot, the plugin rotated
+    s.hb.cancel()
+    vm.auth._set_device_id("devC")
+    vm.auth.dtok = "DTOK-devC"
+    movi.known.add("devC")
+    assert await vm.sessions._teardown(s) is True
+    assert movi.sessions == []                    # closed with devB's own token
+
+
 # ---- router: the login convention -----------------------------------------------------------
 
 @pytest.fixture
@@ -575,3 +803,14 @@ def test_login_endpoint_honest_without_creds(client, api, monkeypatch):
 
 def test_resolve_route_rejects_unknown_refs(client):
     assert client.get("/api/x-movistar/resolve", params={"ref": "bogus:1"}).status_code == 400
+
+
+async def test_stop_endpoint_tears_down_every_slot(client, logged_api):
+    """The core's stop will call this (INBOX): every slot torn down with its
+    own device's token, the registry left empty."""
+    await vm.sessions.open("live", "live:444097", {"x": 1}, 3600)
+    assert vm.sessions.slots
+    r = client.post("/api/x-movistar/stop")
+    assert r.status_code == 200
+    assert r.json()["closed"] == 1
+    assert vm.sessions.slots == {}

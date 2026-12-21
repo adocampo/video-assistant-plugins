@@ -16,8 +16,8 @@ Plus+ email + password in the plugin config. The login token lives 24 h with
 no refresh; the plugin keeps credentials in config and re-runs the chain
 transparently on any 401. Streams are geo-blocked (Spain; the account also
 enforces an out-of-home cap of **2 concurrent streams** shared with your TV —
-the plugin opens one session per playback, heartbeats it, and closes it on
-tearDown, shutdown, or after a bounded lifetime).
+the plugin runs a strict session carousel so those two slots are never
+leaked, see "The session carousel" below).
 
 ## Configuration
 
@@ -26,19 +26,22 @@ tearDown, shutdown, or after a bounded lifetime).
 | `email` | Movistar Plus+ account (the portal login) |
 | `password` | Its password |
 
-The plugin also persists two ids it mints: `did` (the client uuid) and
-`device_id` (the server-assigned playback device — see the license rules
-below). Nothing else touches disk; tokens live in memory only.
+The plugin also persists ids it mints: `did` (the client uuid), `device_id`
+(the server-assigned playback device — see the license rules below) and
+`device_history` (the last devices a rotation retired, so their sessions
+stay recognisable and closable). Nothing else touches disk; tokens live in
+memory only.
 
 ## Own endpoints (`/api/x-movistar`)
 
 | Route | What it returns |
 |---|---|
-| `GET /status` | version, login state (`login: true/false`, `logged`, `user`), device id, open sessions |
+| `GET /status` | version, login state (`login: true/false`, `logged`, `user`), device id + history, open sessions |
 | `POST /login` | force the login chain (uses the configured credentials) |
 | `GET /channels` | live channels with now/next EPG |
-| `GET /sessions` | the account's playback sessions owned by this device |
-| `DELETE /sessions/{idx}` | tear one down (frees a stream slot) |
+| `GET /sessions` | the account's playback sessions — **all devices** (your TV included) |
+| `DELETE /sessions/{idx}` | tear one down by its index in `GET /sessions` (only sessions this plugin's devices own can close — the API enforces it) |
+| `POST /stop` | tear down every session the plugin holds (each with its own device's token); the core's playback stop should call this |
 | `GET /resolve?ref=live:…` / `movie:…` / `show:…` / `ep:…` | the playback contract for one ref |
 | `GET /detail?ref=movie:…` / `show:…` / `ep:…` | the ficha (`page=` picks a season) |
 | `POST /license?h=…` | **the plugin's license relay** (see below) |
@@ -87,9 +90,41 @@ Consequences worth knowing:
 * **Live manifests carry several `default_KID`s** (one per video ladder);
   the player must stay on a single AdaptationSet — a second license request
   for the same channel 4027s.
-* setUpStream answers `403/40302` when the account's 2-stream cap is full;
-  the plugin's error message names the way out (close its own sessions via
-  `GET/DELETE /api/x-movistar/sessions`).
+
+## The session carousel (the 21-dic leak, fixed)
+
+The account allows **2 concurrent streams** and the server is slow to GC an
+abandoned one (live-verified: an orphan was still listed 70+ min after its
+last heartbeat). A leaked session therefore blocks the user's own TV — and
+with both slots stuffed, `setUpStream` **and `initData`** answer 403, which
+is exactly how "~3 plays and then playback error forever" happened on
+21-dic: the plugin rotated devices while heartbeats kept feeding sessions of
+devices it no longer held tokens for, and a `DELETE` only honors the token
+of the device that opened the session (RESEARCH §6). The carousel rules:
+
+* **Every slot carries its device and that device's delegated token**; its
+  teardown always `DELETE`s with it — on replacement, on stop
+  (`POST /stop`), at shutdown. Verified: `GET /sessions` empty after each stop.
+* **Rotation never orphans**: before the server replaces the device, the old
+  device's sessions are closed with its own token; if any close fails the
+  rotation is refused with an honest error instead of leaking the slots.
+* **The heartbeat dies with its slot**: a session whose device is no longer
+  the plugin's is never heartbeated (no more zombie keepAlives).
+* **Full account = honest error**: a 403/40302 (or an initData 403, which
+  means the same) names how many sessions are open, what the sweep closed,
+  and to stop the other devices or wait for the server GC — never a generic
+  playback error.
+* **Startup sweep**: closes leftovers of the current device *and* of the
+  devices a rotation retired (`device_history`): `initData` still answers
+  200 for a retired device, so its orphans are closable — proven live on
+  the 21-dic Nat Geo orphan (initData 200 → DELETE 204). One limit: with
+  **both** slots already full there is no room to mint the retired device's
+  token, so those wait for the GC; the carousel prevents that state.
+
+The core has no play/stop hook for plugins yet: until its stop calls
+`POST /api/x-movistar/stop` (requested in the INBOX), the carousel
+self-heals anyway — every resolve closes the previous device's sessions
+before rotating, and bounded lifetimes + the startup sweep catch the rest.
 
 ## Evidence (21-dic-2026, full run in `verify` harness)
 

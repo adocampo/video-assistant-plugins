@@ -54,12 +54,33 @@ manifests carry several ``default_KID``s (one per video ladder); the player
 must stay on a single AdaptationSet — a second license request for the same
 channel 4027s.
 
-The plugin keeps the playback session alive (heartbeat PUT every ~15 min,
-tearDown when the stream is replaced, on shutdown, or after a bounded
-lifetime) because the account allows only **2 concurrent streams**: a stuck
-session would block the user's own TV. If setUpStream answers 403/40302 the
-error names the limit and the plugin's own ``/sessions`` endpoints that free
-it. Manifests are never pre-fetched (they 403 without a fresh cdn-token).
+**The session carousel.** The account allows only **2 concurrent streams**,
+so a leaked session blocks the user's own TV — and the server is slow to
+GC one (live-verified 21-dic: an orphan still listed 70+ min after its last
+heartbeat). The rules that keep the two slots clean (all of them live-
+verified against the §6 semantics — a DELETE only honors the token of the
+device that opened the session):
+
+  * every slot carries the device that opened it **and that device's
+    delegated token**, and its teardown always DELETEs with that token —
+    in play (replaced slot), on stop (``POST /stop``), at shutdown;
+  * **rotation never orphans**: before the server replaces the device, the
+    old device's sessions are closed with its own token; if any close
+    fails the rotation is refused with an honest error instead of leaking
+    the slots (a leaked slot makes setUpStream *and initData* answer 403 —
+    the 21-dic chronic "playback error");
+  * **the heartbeat dies with its slot**: a session whose device is no
+    longer the plugin's is never heartbeated (a zombie keepAlive feeds a
+    session the plugin can no longer close);
+  * a 403/40302 (or an initData 403, which means the same: slots full)
+    raises an honest, actionable error — how many sessions the account
+    has open, what the sweep just closed, and to wait for the server GC;
+  * the startup sweep closes leftovers of the current device *and* of the
+    devices the plugin rotated away from (their ids ride in config:
+    ``device_history`` — initData still answers 200 for a retired device,
+    live-verified, so its orphans are closable).
+
+Manifests are never pre-fetched (they 403 without a fresh cdn-token).
 
 **Login.** Email + password (no 2FA), token lives 24 h with **no refresh**:
 credentials live in the plugin config (``email``/``password``) and the plugin
@@ -258,6 +279,45 @@ class _Auth:
             except Exception:  # noqa: BLE001
                 log.warning("va-movistar: could not persist device_id")
 
+    def _device_history(self) -> list[str]:
+        """Devices the plugin owned and a rotation retired. Their sessions
+        may still need closing, and that needs a token minted for each
+        (initData still answers for retired devices — live-verified 21-dic)."""
+        return [d for d in (_cfg().get("device_history") or [])
+                if isinstance(d, str) and d]
+
+    def _set_device_history(self, devs: list[str]) -> None:
+        if _api:
+            try:
+                _api.set_config({"device_history": devs})
+            except Exception:  # noqa: BLE001
+                log.warning("va-movistar: could not persist device_history")
+
+    def _remember_device(self, dev: str) -> None:
+        if not dev:
+            return
+        hist = [d for d in self._device_history() if d != dev]
+        hist.append(dev)
+        self._set_device_history(hist[-6:])
+
+    async def init_data_error(self, where: str, st: int, raw: bytes = b"") -> str:
+        """An honest initData failure. A 403 means the account's two stream
+        slots are full (live-verified 21-dic: initData 403s while the slots
+        are stuffed with leaked sessions) — so name the count and the way
+        out instead of a bare status the player can only call "playback error"."""
+        msg = f"{where}: {st}"
+        detail = (raw or b"")[:100].decode(errors="replace").strip()
+        if detail:
+            msg += f" {detail}"
+        if st == 403:
+            n = await sessions.count_sessions()
+            msg += (" — the account's stream slots are full"
+                    + (f" ({n} open, limit 2)" if n is not None else " (limit 2)")
+                    + ": stop playback on the account's other devices or wait a"
+                    " few minutes for the server to garbage-collect stale"
+                    " sessions, then play again.")
+        return msg
+
     # -- raw signed call ----------------------------------------------------------
 
     async def _raw(self, method: str, url: str, token: str | None = None, *,
@@ -350,7 +410,10 @@ class _Auth:
 
                 st, raw = await self._init_data(dev)
                 if st != 200:
-                    # the saved device may have been deregistered: activate a fresh one
+                    # the saved device may have been deregistered: activate a
+                    # fresh one (the old one rides in history: if it still
+                    # holds sessions, the sweep must be able to close them)
+                    self._remember_device(dev)
                     st2, raw2 = await self._raw(
                         "POST", f"{BASE}/service/login/devices?deviceType={DT}&accountId={self.account}",
                         self.token, data="")
@@ -359,7 +422,7 @@ class _Auth:
                         self._set_device_id(dev)
                         st, raw = await self._init_data(dev)
                 if st != 200:
-                    self.error = f"initData {st}"
+                    self.error = await self.init_data_error("initData", st, raw)
                     return False
                 init = json.loads(raw)
                 self.dtok = init["accessToken"]
@@ -389,10 +452,28 @@ class _Auth:
         second license on the same device 400s with errorCode 4027 even for
         different content, a fresh session and a fresh c-token. Every
         playback therefore needs a device that has never licensed anything;
-        rotation gives it one."""
+        rotation gives it one.
+
+        **Never orphan**: the old device's open sessions are closed with its
+        own token BEFORE the server replaces it. Afterwards the plugin holds
+        no token for the retired device, a DELETE with a foreign token is
+        refused (§6), and every leak eats one of the account's two stream
+        slots until the server GCs it — with the slots stuffed, setUpStream
+        and initData both answer 403 (the 21-dic chronic playback error).
+        If a close fails the rotation is refused with an honest error."""
         async with self._lock:
             old = self._device_id()
             if not (self.token and old):
+                return False
+            closed_ok, n = await sessions.pre_rotate_close(old)
+            if not closed_ok:
+                self.error = ("device rotation aborted: the old device's open "
+                              "sessions could not all be closed with its own token"
+                              + (f" ({n} found)" if n >= 0 else "")
+                              + " — rotating now would orphan them and jam the "
+                              "account's stream slots. Play again in a minute; "
+                              "if it persists, check GET /api/x-movistar/sessions.")
+                log.warning("va-movistar: %s", self.error)
                 return False
             st, raw = await self._raw(
                 "POST",
@@ -400,25 +481,24 @@ class _Auth:
                 f"&accountId={self.account}", self.token)
             if st != 201:
                 log.warning("va-movistar: device rotation refused (%s)", st)
+                self.error = f"device rotation refused: {st}"
                 return False
             new = json.loads(raw)
             self._set_device_id(new)
+            self._remember_device(old)
             st, raw = await self._init_data(new)
             if st != 200:
-                self.error = f"initData after rotation: {st}"
+                self.error = await self.init_data_error("initData after rotation",
+                                                        st, raw)
+                log.warning("va-movistar: %s", self.error)
                 return False
             init = json.loads(raw)
             self.dtok = init["accessToken"]
             self.ssp = init.get("sspToken")
             for k in [k for k in _cache if k == "cdn_token" or k.startswith("ctok:")]:
                 _cache.pop(k, None)      # every playback token is device-scoped
-            log.info("va-movistar: device rotated %s → %s", old[:8], new[:8])
-            try:
-                freed = await sessions._close_device(old)   # old slots are orphans now
-                if freed:
-                    log.info("va-movistar: closed %d session(s) of the retired device", freed)
-            except Exception:  # noqa: BLE001 — the server GCs what we can't close
-                pass
+            log.info("va-movistar: device rotated %s → %s (%d old session(s) closed)",
+                     old[:8], new[:8], n)
             return True
 
     async def ensure(self) -> None:
@@ -454,7 +534,7 @@ class _Auth:
         dev = self._device_id() or self._did()
         st, raw = await self._init_data(dev)
         if st != 200:
-            raise RuntimeError(f"initData: {st} {raw[:100].decode(errors='replace')}")
+            raise RuntimeError(await self.init_data_error("initData", st, raw))
         init = json.loads(raw)
         self.dtok = init["accessToken"]
         self.ssp = init.get("sspToken")
@@ -480,25 +560,32 @@ auth = _Auth()
 # ---- playback sessions: setUpStream / heartbeat / tearDown ------------------------------
 
 class _Stream:
-    """One open playback session (the account allows two at a time)."""
+    """One open playback session (the account allows two at a time). It
+    carries the device that opened it **and that device's delegated token**:
+    the server only honors a DELETE with the owning device's token (§6), so
+    a teardown after a rotation must never use the live one."""
 
     def __init__(self, kind: str, key: str, body: dict, idx: str,
-                 max_life: float) -> None:
+                 max_life: float, device: str, dtok: str | None) -> None:
         self.kind = kind          # "live" | "vod"
         self.key = key            # the ref that opened it
         self.body = body          # the setUp body (keepAlive re-sends it)
         self.idx = idx            # our per-device session index (from setUp's scope)
-        self.device = auth._device_id()   # rotation invalidates the session
+        self.device = device      # rotation invalidates the session
+        self.dtok = dtok          # the delegated token minted for that device
         self.opened = time.monotonic()
         self.max_life = max_life  # heartbeat stops (and tears down) after this
         self.dead = False
+        self.closed = False       # a teardown was attempted
+        self.closed_ok = False    # …and the server confirmed it
         self.hb: asyncio.Task | None = None
 
 
 class _Sessions:
     """Registry of the plugin's open streams: one live + one VOD max (the
     account's 2-stream cap), heartbeated while they live, torn down when
-    replaced, after their bounded lifetime, or at shutdown."""
+    replaced, after their bounded lifetime, on stop, or at shutdown — every
+    teardown with the token of the device that opened the session."""
 
     def __init__(self) -> None:
         self.slots: dict[str, _Stream] = {}   # kind -> _Stream
@@ -506,6 +593,24 @@ class _Sessions:
 
     def _url(self) -> str:
         return f"{BASEPE}/service/session/webplayer/{auth.account}/session"
+
+    def _sessions_url(self) -> str:
+        return f"{BASEPE}/service/session/webplayer/{auth.account}/sessions"
+
+    async def _tok_for(self, dev: str) -> str | None:
+        """A delegated token for one device of the account: the live one
+        while it is still the current device, else freshly minted — initData
+        still answers 200 for a device a rotation retired (live-verified
+        21-dic), which is what makes its orphans closable."""
+        if not dev:
+            return None
+        if dev == auth._device_id() and auth.dtok:
+            return auth.dtok
+        try:
+            st, raw = await auth._init_data(dev)
+            return json.loads(raw)["accessToken"] if st == 200 else None
+        except Exception:  # noqa: BLE001
+            return None
 
     async def open(self, kind: str, key: str, body: dict, max_life: float) -> _Stream:
         async with self._lock:
@@ -518,7 +623,7 @@ class _Sessions:
             await auth.ensure()
             st, raw = await auth.call("POST", self._url(), delegated=True, data=body)
             if st == 403:
-                freed = await self._close_orphans()
+                freed = await self.sweep_own()
                 if freed:
                     st, raw = await auth.call("POST", self._url(), delegated=True, data=body)
             if st == 403:
@@ -527,11 +632,18 @@ class _Sessions:
                     code = str(json.loads(raw).get("errorCode") or "")
                 except Exception:  # noqa: BLE001
                     pass
+                n = await self.count_sessions()
                 raise RuntimeError(
                     "Movistar Plus+ refuses a new stream "
-                    f"(403{'' if not code else '/' + code}): the account allows only 2 "
-                    "concurrent streams. Stop playback on the other devices, or close "
-                    "this plugin's own sessions: GET /api/x-movistar/sessions, then "
+                    f"(403{'' if not code else '/' + code}): the account allows "
+                    f"only 2 concurrent streams and has "
+                    f"{n if n is not None else '?'} open right now"
+                    + (f" — this plugin just closed {freed} of its own stale "
+                       f"session(s)" if freed else "")
+                    + ". Stop playback on the account's other devices (its TV, "
+                    "the web portal) or wait a few minutes for the server to "
+                    "garbage-collect stale sessions, then play again. This "
+                    "plugin's own sessions: GET /api/x-movistar/sessions, then "
                     "DELETE /api/x-movistar/sessions/<idx>.")
             if st != 201:
                 raise RuntimeError(f"setUpStream: {st} {raw[:100].decode(errors='replace')}")
@@ -540,10 +652,12 @@ class _Sessions:
                 idx = str(json.loads(raw).get("scope") or "0")
             except Exception:  # noqa: BLE001 — scope is the index; default 0
                 pass
-            s = _Stream(kind, key, body, idx, max_life)
+            s = _Stream(kind, key, body, idx, max_life,
+                        auth._device_id(), auth.dtok)
             s.hb = asyncio.create_task(self._heartbeat(s))
             self.slots[kind] = s
-            log.info("va-movistar: %s session open for %s (idx %s)", kind, key, idx)
+            log.info("va-movistar: %s session open for %s (idx %s, device %s)",
+                     kind, key, idx, s.device[:8])
             return s
 
     async def _heartbeat(self, s: _Stream) -> None:
@@ -551,6 +665,13 @@ class _Sessions:
             while not s.dead:
                 await asyncio.sleep(HEARTBEAT_S)
                 if s.dead or time.monotonic() - s.opened > s.max_life:
+                    break
+                if s.device != auth._device_id():
+                    # the plugin rotated to another device: this session is
+                    # not ours to keep alive. Feeding it (the 21-dic zombie)
+                    # would hold open a session we can no longer close.
+                    log.info("va-movistar: keepAlive %s stopped: its device "
+                             "is no longer ours", s.key)
                     break
                 st, _ = await auth.call("PUT", self._url(), delegated=True, data=s.body)
                 if st not in (200, 204):
@@ -561,90 +682,143 @@ class _Sessions:
             return
         finally:
             s.dead = True
-            await self._teardown(s)
+            if not s.closed:
+                await self._teardown(s)
 
-    async def _teardown(self, s: _Stream) -> None:
+    async def _teardown(self, s: _Stream) -> bool:
+        """Close one session with the token of the device that opened it
+        (§6: a foreign token gets 400 "value is not valid"). Idempotent:
+        the heartbeat's finally and a replacement may both reach for it."""
         if s.hb and not s.hb.done() and s.hb is not asyncio.current_task():
-            s.hb.cancel()
+            try:
+                s.hb.cancel()
+            except RuntimeError:  # task bound to another loop (TestClient seam)
+                pass
         s.dead = True
         if self.slots.get(s.kind) is s:
             self.slots.pop(s.kind, None)
-        try:
-            st, raw = await auth.call("DELETE", f"{self._url()}/{s.idx}", delegated=True)
+        if s.closed:
+            return s.closed_ok
+        s.closed = True
+        url = f"{self._url()}/{s.idx}"
+        toks = [s.dtok]
+        fresh = await self._tok_for(s.device)
+        if fresh and fresh != s.dtok:
+            toks.append(fresh)
+        for tok in toks:
+            if not tok:
+                continue
+            try:
+                st, raw = await auth._raw("DELETE", url, tok)
+            except Exception as e:  # noqa: BLE001
+                log.warning("va-movistar: tearDown of %s failed: %s", s.key, e)
+                continue
             if st in (200, 204, 404):   # 404: already gone (heartbeat race or server GC)
+                s.closed_ok = True
                 log.info("va-movistar: session torn down (%s, idx %s)", s.key, s.idx)
-            else:
-                log.warning("va-movistar: tearDown %s not closed: %s %s",
-                            s.key, st, raw[:100].decode(errors="replace"))
-        except Exception as e:  # noqa: BLE001 — the server GCs what we can't close
-            log.warning("va-movistar: tearDown of %s failed: %s", s.key, e)
+                return True
+            log.warning("va-movistar: tearDown %s → %s %s", s.key, st,
+                        raw[:80].decode(errors="replace"))
+        log.warning("va-movistar: session %s (device %s) NOT closed — the "
+                    "server will GC it", s.key, s.device[:8])
+        return False
 
-    async def _close_orphans(self) -> bool:
-        """Close sessions this device owns that the registry lost track of
-        (a crash between heartbeats). Never touches other devices' sessions."""
-        dev = auth._device_id()
-        if not dev:
-            return False
+    async def pre_rotate_close(self, dev: str) -> tuple[bool, int]:
+        """Close every session of `dev` — the device about to be rotated out —
+        with its OWN token, and tear down the registry slots riding it (their
+        heartbeats die first). Returns (all_closed, sessions_found); a False
+        means the rotation must not proceed (orphaning leaks a slot until the
+        server GCs it — 70+ min live-verified)."""
+        for s in [x for x in list(self.slots.values()) if x.device == dev]:
+            await self._teardown(s)         # cancels the heartbeat; best effort
+        tok = await self._tok_for(dev)
+        if not tok:
+            return False, -1
         try:
-            st, raw = await auth.call("GET", f"{BASEPE}/service/session/webplayer/"
-                                             f"{auth.account}/sessions", delegated=True)
+            st, raw = await auth._raw("GET", self._sessions_url(), tok)
             if st != 200:
-                return False
-            ours = {s.key: s for s in self.slots.values()}
-            freed = False
+                return False, -1
+            n, ok = 0, True
             for i, sess in enumerate(json.loads(raw)):
                 if (sess.get("device") or {}).get("id") != dev:
                     continue
-                if any(s.idx == str(i) for s in ours.values()):
-                    continue
-                await auth.call("DELETE", f"{self._url()}/{i}", delegated=True)
-                freed = True
-            return freed
-        except Exception as e:  # noqa: BLE001
-            log.warning("va-movistar: orphan sweep failed: %s", e)
-            return False
+                n += 1
+                st2, _ = await auth._raw("DELETE", f"{self._url()}/{i}", tok)
+                if st2 not in (200, 204, 404):
+                    ok = False
+            return ok, n
+        except Exception:  # noqa: BLE001
+            return False, -1
+
+    async def count_sessions(self) -> int | None:
+        """How many streams the account has open right now (best effort:
+        None when the list can't be read)."""
+        if not (auth.dtok and auth.account):
+            return None
+        try:
+            st, raw = await auth._raw("GET", self._sessions_url(), auth.dtok)
+            return len(json.loads(raw)) if st == 200 else None
+        except Exception:  # noqa: BLE001
+            return None
 
     async def sweep_own(self) -> int:
-        """Close every session our device owns that the registry lost (crashes,
-        restarts). The device is dedicated to the plugin, so anything under it
-        is ours; other devices (the user's TV, the web portal) are untouched."""
-        dev = auth._device_id()
-        if not dev:
-            return 0
+        """Close every session our devices own that the registry lost (crashes,
+        restarts, a death mid-rotation). The current device is closed with the
+        live token; devices a rotation retired are retried with a token minted
+        for each (initData still answers for them — live-verified 21-dic).
+        Anything under another device (the user's TV, the web portal) is
+        never touched."""
+        closed = 0
         try:
             await auth.ensure()
-            st, raw = await auth.call("GET", f"{BASEPE}/service/session/webplayer/"
-                                             f"{auth.account}/sessions", delegated=True)
+            cur = auth._device_id()
+            st, raw = await auth._raw("GET", self._sessions_url(), auth.dtok)
             if st != 200:
                 return 0
+            sess = json.loads(raw)
             ours = {s.idx for s in self.slots.values()}
-            closed = 0
-            for i, sess in enumerate(json.loads(raw)):
-                if (sess.get("device") or {}).get("id") != dev or str(i) in ours:
+            for i, s in enumerate(sess):
+                if (s.get("device") or {}).get("id") != cur or str(i) in ours:
                     continue
-                st2, _ = await auth.call("DELETE", f"{self._url()}/{i}", delegated=True)
+                st2, _ = await auth._raw("DELETE", f"{self._url()}/{i}", auth.dtok)
                 if st2 in (200, 204):
                     closed += 1
+            # retired devices from history: close what they still hold
+            live_devs = {(s.get("device") or {}).get("id") for s in sess}
+            for dev in auth._device_history():
+                if dev and dev != cur and dev in live_devs:
+                    closed += await self._close_device(dev)
             if closed:
-                log.info("va-movistar: swept %d stale session(s) of our device", closed)
+                log.info("va-movistar: swept %d stale session(s) of our device(s)",
+                         closed)
+                # forget history devices confirmed empty (a retired device
+                # can never open more, so once gone they are gone for good)
+                st, raw = await auth._raw("GET", self._sessions_url(), auth.dtok)
+                if st == 200:
+                    still = {(s.get("device") or {}).get("id")
+                             for s in json.loads(raw)}
+                    keep = [d for d in auth._device_history() if d in still]
+                    if len(keep) != len(auth._device_history()):
+                        auth._set_device_history(keep)
             return closed
         except Exception as e:  # noqa: BLE001
             log.warning("va-movistar: startup sweep failed: %s", e)
-            return 0
+            return closed
 
     async def _close_device(self, dev: str) -> int:
         """Close every session owned by one device of this account. The DELETE
         index is scoped to the caller's delegated token, so we mint that
         device's own token via initData (works for any device of the account).
-        Used after a device rotation to free the retired device's slots."""
+        Used by the sweep for devices a rotation retired."""
         closed = 0
         try:
             st, raw = await auth._init_data(dev)
             if st != 200:
+                log.warning("va-movistar: no token for retired device %s (%s) "
+                            "— the server will GC its sessions", dev[:8], st)
                 return 0
             odtok = json.loads(raw)["accessToken"]
-            st, raw = await auth._raw("GET", f"{BASEPE}/service/session/webplayer/"
-                                             f"{auth.account}/sessions", odtok)
+            st, raw = await auth._raw("GET", self._sessions_url(), odtok)
             if st != 200:
                 return 0
             for i, sess in enumerate(json.loads(raw)):
@@ -653,6 +827,9 @@ class _Sessions:
                 st2, _ = await auth._raw("DELETE", f"{self._url()}/{i}", odtok)
                 if st2 in (200, 204):
                     closed += 1
+            if closed:
+                log.info("va-movistar: closed %d session(s) of retired device %s",
+                         closed, dev[:8])
             return closed
         except Exception as e:  # noqa: BLE001
             log.warning("va-movistar: device sweep failed: %s", e)
@@ -660,26 +837,27 @@ class _Sessions:
 
     async def list_sessions(self) -> list[dict]:
         await auth.ensure()
-        st, raw = await auth.call("GET", f"{BASEPE}/service/session/webplayer/"
-                                         f"{auth.account}/sessions", delegated=True)
+        st, raw = await auth.call("GET", self._sessions_url(), delegated=True)
         if st != 200:
             raise RuntimeError(f"sessions: {st}")
         return json.loads(raw)
 
     async def close_index(self, idx: str) -> bool:
-        await auth.ensure()
-        st, _ = await auth.call("DELETE", f"{self._url()}/{idx}", delegated=True)
         for s in list(self.slots.values()):
             if s.idx == str(idx):
-                s.dead = True
-                if s.hb and not s.hb.done():
-                    s.hb.cancel()
-                self.slots.pop(s.kind, None)
+                return await self._teardown(s)
+        await auth.ensure()
+        st, _ = await auth.call("DELETE", f"{self._url()}/{idx}", delegated=True)
         return st in (200, 204)
 
-    async def close_all(self) -> None:
+    async def close_all(self) -> int:
+        """Tear down every slot the registry holds, each with its own device's
+        token. Returns how many the server confirmed closed."""
+        n = 0
         for s in list(self.slots.values()):
-            await self._teardown(s)
+            if await self._teardown(s):
+                n += 1
+        return n
 
 
 sessions = _Sessions()
@@ -696,12 +874,16 @@ async def _fresh_license(ref: str) -> None:
     SDK (captured 21-dic) that a naive player cannot reproduce, so the only
     way to keep every playback licensable is a device that has never
     licensed anything: rotation replaces the account's device slot with a
-    fresh id (the portal itself rotates this way between sessions).
-    Best effort: if rotation is refused the playback still rides the old
-    device and fails at license time with a clear 4027."""
+    fresh id (the portal itself rotates this way between sessions), closing
+    the old device's sessions on the way (rotate_device: never orphan).
+
+    A failed rotation is a failed play: the honest, actionable error surfaces
+    here — at play time — instead of limping into a 4027 at license time."""
     await auth.ensure()
-    if await auth.rotate_device():
-        log.debug("va-movistar: %s resolved on freshly rotated device", ref)
+    if not await auth.rotate_device():
+        raise RuntimeError("Movistar Plus+ cannot start this playback: "
+                           + (auth.error or "device rotation refused"))
+    log.debug("va-movistar: %s resolved on freshly rotated device", ref)
 
 
 # ---- license handoff --------------------------------------------------------------------
@@ -1358,7 +1540,9 @@ async def status():
            "login_error": auth.error or None,
            "has_credentials": auth.has_creds(),
            "device_id": auth._device_id() or None,
-           "streams": [{"kind": s.kind, "ref": s.key, "idx": s.idx}
+           "device_history": auth._device_history(),
+           "streams": [{"kind": s.kind, "ref": s.key, "idx": s.idx,
+                        "device": s.device[:8]}
                        for s in sessions.slots.values()],
            "config_keys": sorted(k for k in cfg if k != "password")}
     return out
@@ -1393,6 +1577,19 @@ async def close_session(idx: str):
         raise HTTPException(400, f"session {idx} could not be closed "
                                  "(another device owns it, or it is gone)")
     return {"ok": True, "closed": idx}
+
+
+@router.post("/stop")
+async def stop_playback():
+    """Tear down every playback session the plugin holds, each with the token
+    of the device that opened it, so the account's two stream slots are free
+    the moment playback ends. The core has no play/stop hook for plugins yet
+    (INBOX note of 21-dic): until its stop calls this endpoint, the carousel
+    still self-heals — every resolve closes the previous device's sessions
+    before rotating, heartbeats die with their slot, and the startup sweep
+    closes whatever survived a crash."""
+    closed = await sessions.close_all()
+    return {"ok": True, "closed": closed}
 
 
 @router.get("/resolve")
@@ -1477,10 +1674,14 @@ async def _arranque() -> None:
     if auth.has_creds():
         try:
             await auth.login()
-            # free any slot a previous crash left hanging on our device
-            await sessions.sweep_own()
         except Exception:  # noqa: BLE001
             log.exception("va-movistar: startup login")
+        try:
+            # free any slot a previous crash left hanging on our devices
+            # (current and retired-but-remembered) even if the login limped
+            await sessions.sweep_own()
+        except Exception:  # noqa: BLE001
+            log.exception("va-movistar: startup sweep")
     try:
         chans = await live_channels()
         log.info("va-movistar up: %d live TV channels", len(chans))
