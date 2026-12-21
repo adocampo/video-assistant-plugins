@@ -169,9 +169,19 @@ Python puro. Orden exacto que sigue el player (Shaka, `js/yomvi/player/multidrm.
                   → 200 licencia Widevine (632 B, KID 6624a74f-…) — **PROBADO 200**
 ```
 
-* La licencia **exige sesión [a] activa para ese contenido**: con sesión de
-  "La luz" abierta, la licencia de otra peli devolvió
-  `400 {"errorCode":4027,"message":"Invalid request"}` (UNGRANTED_REQUEST).
+* La licencia **no se concede con la cadena de API sola**, por mucho que se
+  imite al navegador: con sesión propia 201 + keepAlive 204 (`isPlaying:true`
+  desde la creación) + c-token fresco + manifest 200 + segmentos 200, la
+  licencia sigue dando `400 {"errorCode":4027,"message":"Invalid request"}`
+  (UNGRANTED_REQUEST). Descartado por experimento (21-dic): falta de keepAlive,
+  sesión `isPlaying` de otro dispositivo (reprobar con sesión real del usuario
+  activa: 400 igual), headless vs headed del CDM, `persistentStateRequired`,
+  tráfico de segmentos previo. **El único 200 observado** (632 B, KID y clave
+  correctos) ocurrió con una sesión de navegador que había llegado a descargar
+  segmentos. **Tarea abierta fase 2**: capturar el POST de licencia real del
+  navegador (headers + body) cuando haya slot libre y diffear contra la
+  réplica; sospecha restante: algo en el mensaje que firma el CDM del player
+  real (registro/identidad del CDM) que nuestra réplica EME no reproduce.
 * El PSSH Widevine va embebido en el manifest (`<cenc:pssh>` bajo el
   `ContentProtection` `urn:uuid:edef8ba9-…`); en live hay varios (PlayReady
   primero) — elegir el que contenga el `cenc:default_KID`.
@@ -251,7 +261,60 @@ re-abrir sesión).
 * Pruebas de contenido: pelis 3426541 (La luz) y 4282096 (Outcome); serie
   4050335 (Legítima defensa, ep 4050343); live LA 1 (`channelCode=TVE`,
   `channelId=1`).
-* Licencia Widevine **200 probada** en VOD (632 B). Live: cadena verificada
-  hasta manifest 200; la licencia live queda pendiente de re-verificación con
-  sesión CHN propia (los slots estaban bloqueados por sesiones huérfanas de
-  la captura; ver `proof_result.txt`).
+* **Matriz de playback con sesión propia** (21-dic 08:48, `proof_result.txt`):
+  setUpStream **201** para AST (2 pelis + 1 episodio) y CHN (LA 1) desde
+  Python puro; manifests 200 en los cuatro; teardown propio con
+  `DELETE …/session/0` → **204** (los ids hex de `GET /sessions` se rechazan:
+  el teardown es por dispositivo y usa el id numérico propio). **Licencias:
+  las cuatro devolvieron 400 UNGRANTED (4027)** — ver §5: el 200 de VOD sigue
+  siendo el único observado con el player del navegador reproduciendo. Live
+  incluido (CHN 201 + manifest 200 + sspToken → 400). Re-intento con keepAlive
+  pre-licencia en cola para cuando el usuario libere slots.
+
+## 9. Fase 3 — el misterio 4027 resuelto y el contrato ya vive en el core (21-dic, gauntlet VA)
+
+El core de Video Assistant implementó y verificó el contrato de §5 con tokens
+reales (Chrome real Widevine L3 + Shaka, «La luz» 3426541): manifest 200 por
+el relay, 9 segmentos 200, **licencia 200 (632 B) por el relay de licencias**
+y vídeo reproduciendo (readyState 4, currentTime avanzando). Con ello quedó
+aislado por qué la réplica Python de §5[ e] daba 4027:
+
+* **El accessToken delegado de initData caduca muy corto para el licensor.**
+  Un c-token cuajado con un dtok de ~35 min pasa en soter (setUpStream 201,
+  c-token 200, manifest 200) pero el licensor lo rechaza con
+  `400 {"errorCode":4027}`. Con login+initData hechos **segundos antes** de
+  la licencia, la misma cadena da **200**. Regla práctica para el plugin:
+  encadenar [a]→[e] con un dtok de < ~2 min; si la reproducción empieza
+  tarde, re-hacer initData antes de mintar el c-token.
+* **La licencia se probó 200 con `nv-authorizations` + `x-tcdn-token` ambos
+  válidos** (el contrato de §5 tal cual). Con x-tcdn-token basura → 4006.
+* **El c-token es de un solo uso para licencias**: un segundo POST de licencia
+  con el mismo c-token → `400 {"errorCode":4006}`. Consecuencia de contrato:
+  cada petición de licencia necesita un c-token fresco. El core actual reenvía
+  las headers guardadas en el resolve, así que sirve bien la primera licencia
+  (suficiente para VOD entero); si Shaka renueva (sesiones largas/live), el
+  plugin necesitará poder refrescar headers — pendiente de hablar si a fase 2
+  le afecta.
+* **El licensor mira «sesión abierta para este contenido en la cuenta», no por
+  dispositivo**: con setUpStream 403 (slots llenos por otra sesión del mismo
+  contenido) la licencia dio igualmente 200.
+* **Sesiones por dispositivo** (confirma §6): con un dtok nuevo no se pueden
+  cerrar sesiones de otros dispositivos (400; `session/0` solo cierra las
+  propias → 404 si no hay). El teardown del plugin debe usar el mismo dtok
+  que abrió la sesión y hacerlo antes de que caduque; si no, la huérfana la
+  recoge el GC del servidor por heartbeat.
+
+### Qué implementó el core (para el resolve del plugin)
+
+* `resolve()` puede devolver `{url, license_url, keySystem, headers}` (exactamente
+  el contrato de §5). El navegador **nunca ve los tokens**: el core sirve el
+  manifest por `GET /play/plugin/{tok}?fmt=mpd` (inyecta `<BaseURL>` con la URL
+  final tras redirects y registra en la sesión los hosts que nombra el
+  manifest), los segmentos por `GET /play/plugin/{tok}/seg.{ext}?u=<b64u>` con
+  las headers del resolve, y la licencia por `POST /play/plugin/{tok}/license`
+  (cuerpo binario reenviado tal cual, estado/cuerpo del licensor pasados sin
+  tocar). El web player monta Shaka solo cuando el play declara DRM; ítems DRM
+  se rechazan con honestidad en Plex/Dispatcharr/aparatos. Ficha y play
+  declaran `drm: keySystem`.
+* Evidencia del gauntlet: pytest 437 + web 177 verdes; captura de red completa
+  (mpd 200, seg.m4s 200 ×9, license POST 200) y screenshot reproduciendo.
