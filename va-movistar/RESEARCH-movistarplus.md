@@ -169,19 +169,20 @@ Python puro. Orden exacto que sigue el player (Shaka, `js/yomvi/player/multidrm.
                   → 200 licencia Widevine (632 B, KID 6624a74f-…) — **PROBADO 200**
 ```
 
-* La licencia **no se concede con la cadena de API sola**, por mucho que se
-  imite al navegador: con sesión propia 201 + keepAlive 204 (`isPlaying:true`
-  desde la creación) + c-token fresco + manifest 200 + segmentos 200, la
-  licencia sigue dando `400 {"errorCode":4027,"message":"Invalid request"}`
-  (UNGRANTED_REQUEST). Descartado por experimento (21-dic): falta de keepAlive,
-  sesión `isPlaying` de otro dispositivo (reprobar con sesión real del usuario
-  activa: 400 igual), headless vs headed del CDM, `persistentStateRequired`,
-  tráfico de segmentos previo. **El único 200 observado** (632 B, KID y clave
-  correctos) ocurrió con una sesión de navegador que había llegado a descargar
-  segmentos. **Tarea abierta fase 2**: capturar el POST de licencia real del
-  navegador (headers + body) cuando haya slot libre y diffear contra la
-  réplica; sospecha restante: algo en el mensaje que firma el CDM del player
-  real (registro/identidad del CDM) que nuestra réplica EME no reproduce.
+* **La licencia «plana» de réplica solo se concede con la cadena recién cuajada
+  y una vez por dispositivo** — resuelto del todo en §9/§10 (dtok de < ~2 min
+  para el licensor; segunda licencia plana en el mismo dispositivo → 4027
+  aunque otro contenido con sesión y c-token frescos). En el diff byte a byte
+  entre la licencia 200 del navegador (capturada 21-dic 12:31/12:44, headers +
+  body completo) y nuestra réplica EME la única diferencia sistemática era un
+  flag dentro del client_id firmado por el CDM (sub-mensaje f6 campo 1:
+  navegador=1, réplica=0) — **incidental**: §10 probó 200 con réplica Python
+  cumpliendo frescura + rotación de dispositivo, el flag no es la llave. El
+  POST de licencia del player real lleva solo `Referer` + `nv-authorizations`
+  (sin Content-Type ni Origin); el licensor además es de un solo uso por
+  request (replay → 4006) y **peticiones mal encaminadas (urllib plano sin
+  contexto) las traga la WAF con un 200 HTML "Request Rejected"** — validar
+  siempre `application/octet-stream` en la respuesta, nunca `text/html`.
 * El PSSH Widevine va embebido en el manifest (`<cenc:pssh>` bajo el
   `ContentProtection` `urn:uuid:edef8ba9-…`); en live hay varios (PlayReady
   primero) — elegir el que contenga el `cenc:default_KID`.
@@ -266,10 +267,13 @@ re-abrir sesión).
   Python puro; manifests 200 en los cuatro; teardown propio con
   `DELETE …/session/0` → **204** (los ids hex de `GET /sessions` se rechazan:
   el teardown es por dispositivo y usa el id numérico propio). **Licencias:
-  las cuatro devolvieron 400 UNGRANTED (4027)** — ver §5: el 200 de VOD sigue
-  siendo el único observado con el player del navegador reproduciendo. Live
-  incluido (CHN 201 + manifest 200 + sspToken → 400). Re-intento con keepAlive
-  pre-licencia en cola para cuando el usuario libere slots.
+  las cuatro devolvieron 400 UNGRANTED (4027)** — live incluido (CHN 201 +
+  manifest 200 + sspToken → 400). Re-intento con keepAlive pre-licencia
+  (21-dic 10:39): `keepAlive PUT` → 204, sesión `isPlaying:true`, licencias
+  400 igual — el motivo real (frescura del dtok + licencia plana una vez por
+  dispositivo) se cerró después en §9/§10. Captura completa del POST de
+  licencia real del navegador (headers + body + 200): `license_capture.json`,
+  diff documentado en §5.
 
 ## 9. Fase 3 — el misterio 4027 resuelto y el contrato ya vive en el core (21-dic, gauntlet VA)
 
