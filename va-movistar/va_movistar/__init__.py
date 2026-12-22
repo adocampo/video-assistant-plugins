@@ -1373,6 +1373,16 @@ class MovistarLiveProvider:
             out["description"] = now["sinopsis"]
         return out
 
+    async def playback_requirements(self, ref: str) -> dict | None:
+        """Side-effect-free DRM declaration (P contract, V3 §4). Every
+        Movistar+ stream is Widevine (MDRM): the portal's own player runs
+        multidrm.js with com.widevine.alpha, and this provider's resolve
+        returns that key system for every channel. Unknown refs answer
+        None — the legacy road stays for them."""
+        if not ref.startswith("live:"):
+            return None
+        return {"key_system": "com.widevine.alpha"}
+
 
 class _MovistarVodProvider:
     """Base of the two VOD providers. Subclasses set ``id``/``title``/``kind``
@@ -1534,6 +1544,17 @@ class _MovistarVodProvider:
                                 "file": {"container": "dash", "duration": dur or None}}
             raise LookupError(f"unknown episode: {ep_id}")
         raise LookupError(f"unknown ref: {ref}")
+
+    async def playback_requirements(self, ref: str) -> dict | None:
+        """Side-effect-free DRM declaration (P contract, V3 §4). Every
+        playable Movistar+ asset is Widevine (MDRM): the portal's own
+        player runs multidrm.js with com.widevine.alpha, and the resolve
+        above returns that key system for movies, series and episodes.
+        Unknown refs answer None — the legacy road stays for them."""
+        kind = ref.split(":", 1)[0]
+        if kind not in ("movie", "show", "ep"):
+            return None
+        return {"key_system": "com.widevine.alpha"}
 
 
 class MovistarMoviesProvider(_MovistarVodProvider):

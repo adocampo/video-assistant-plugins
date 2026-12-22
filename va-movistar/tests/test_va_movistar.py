@@ -830,3 +830,21 @@ async def test_stop_endpoint_tears_down_every_slot(client, logged_api):
     assert r.status_code == 200
     assert r.json()["closed"] == 1
     assert vm.sessions.slots == {}
+
+
+# ---- DRM declaration (P contract, V3 §4) ----------------------------------------------
+
+async def test_playback_requirements_declare_widevine_on_playable_refs():
+    live = vm.MovistarLiveProvider()
+    assert await live.playback_requirements("live:1234") == \
+        {"key_system": "com.widevine.alpha"}
+    assert await live.playback_requirements("movie:1") is None
+
+    movies = vm.MovistarMoviesProvider()
+    series = vm.MovistarSeriesProvider()
+    for prov, ref in ((movies, "movie:3426541"), (series, "show:4050345"),
+                      (series, "ep:4050345:1:4050347")):
+        assert await prov.playback_requirements(ref) == \
+            {"key_system": "com.widevine.alpha"}
+    assert await movies.playback_requirements("nonsense") is None
+    assert await movies.playback_requirements("") is None
