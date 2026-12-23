@@ -116,7 +116,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 
 from . import opplus
 
-__version__ = "0.1.1"
+__version__ = "0.1.2"
 
 log = logging.getLogger("va.movistar")
 

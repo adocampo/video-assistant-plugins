@@ -2,7 +2,7 @@
   "domain": "va_movistar",
   "name": "Movistar Plus+",
   "description": "Movistar Plus+ (Telefónica's premium platform): 86 live channels with EPG, movies and series with full metadata. Needs your Movistar Plus+ account (email + password); streams are Widevine DRM and geo-blocked to Spain/EU. The account allows 2 concurrent streams — this plugin shares them with your TV.",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "icon": "icon.png",
   "provides": [
     "search"
