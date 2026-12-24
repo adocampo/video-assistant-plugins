@@ -3375,22 +3375,23 @@ async def test_tv_feed_page_announces_progress_on_rows(monkeypatch):
     assert "progress_pct" not in by_ref["yt:bbb222bbb222"]
 
 
-async def test_discover_flag_off_by_default_on_with_session(monkeypatch):
-    """The Discover opt-in (owner's 18-dic): OFF by default — the flag
-    simply doesn't exist; ON with a live session, the Continuar viendo
-    section declares discover: true; ON without a session, no flag (the
-    rows wouldn't exist to mount)."""
+async def test_discover_flag_on_by_default_off_on_request(monkeypatch):
+    """The Discover opt-in (owner's 24-dic: one continue-watching row with
+    everything half-watched): ON by default — with a live session the
+    Continuar viendo section declares discover: true right away; without a
+    session there are no rows to mount, so no flag; an explicit 'off' keeps
+    the flag out even with a session."""
     va._api = FakeApi()                       # no config, no session
     secs = {s["id"]: s for s in await va.YoutubeProvider().sections()}
-    assert "discover" not in secs["continuar-viendo"]
+    assert "discover" not in secs["continuar-viendo"]   # default ON, no rows
 
-    va._api = FakeApi({"discover_continue": "on"})    # ON, still no session
-    secs = {s["id"]: s for s in await va.YoutubeProvider().sections()}
-    assert "discover" not in secs["continuar-viendo"]
-
-    _session()                                        # session, config off
+    _session()                                        # session, default ON
     va._api = FakeApi({"yt_tokens": {"access_token": "AT",
                                      "expires": time.time() + 3600}})
+    secs = {s["id"]: s for s in await va.YoutubeProvider().sections()}
+    assert secs["continuar-viendo"]["discover"] is True
+
+    va._api.cfg["discover_continue"] = "off"          # explicit off: no flag
     secs = {s["id"]: s for s in await va.YoutubeProvider().sections()}
     assert "discover" not in secs["continuar-viendo"]
 
@@ -4174,3 +4175,14 @@ async def test_resolve_fires_the_watched_mark(monkeypatch):
     with pytest.raises(LookupError):
         await va.resolve_ref("yt:deaddeaddea")
     assert fired == ["qdfXYN5kMBY"]            # the failure marked nothing
+
+
+# ---- la casilla del plugin en «Seguir viendo» --------------------------------
+
+def test_continue_watching_default_on_and_off(monkeypatch):
+    import vass_youtube as m
+    monkeypatch.setattr(m, "_cfg", lambda: {})
+    assert m.YoutubeProvider().continue_watching is True      # defecto: sí
+    monkeypatch.setattr(m, "_cfg",
+                        lambda: {"discover_continue": "off"})
+    assert m.YoutubeProvider().continue_watching is False

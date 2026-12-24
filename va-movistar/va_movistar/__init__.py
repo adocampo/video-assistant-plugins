@@ -116,7 +116,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 
 from . import opplus
 
-__version__ = "0.1.3"
+__version__ = "0.1.4"
 
 log = logging.getLogger("va.movistar")
 
@@ -1359,6 +1359,16 @@ class MovistarLiveProvider:
     title = "Movistar Plus+ · Live TV"
     media = "tv"
 
+    @property
+    def continue_watching(self) -> bool:
+        """The owner's switch for the core's «Continue watching» row: unset
+        means ON (everything left half-watched here belongs on the home);
+        'off' keeps this plugin's rows out of the row while the provider
+        stays alive for everything else. The core reads it on every row
+        build, so a config change takes effect on the next minute."""
+        v = str(_cfg().get("continue_watching") or "on").strip().lower()
+        return v not in ("off", "0", "false", "no", "n")
+
     async def search(self, query: str, limit: int) -> list[dict]:
         chans = await live_channels()
         q = _norm(query)
@@ -1441,6 +1451,16 @@ class _MovistarVodProvider:
     (``movie``/``show``: the ``TipoContenido`` the portal answers with)."""
 
     kind = "movie"
+
+    @property
+    def continue_watching(self) -> bool:
+        """The owner's switch for the core's «Continue watching» row: unset
+        means ON (everything left half-watched here belongs on the home);
+        'off' keeps this plugin's rows out of the row while the provider
+        stays alive for everything else. The core reads it on every row
+        build, so a config change takes effect on the next minute."""
+        v = str(_cfg().get("continue_watching") or "on").strip().lower()
+        return v not in ("off", "0", "false", "no", "n")
 
     async def search(self, query: str, limit: int) -> list[dict]:
         if not (query or "").strip():

@@ -923,3 +923,16 @@ async def test_provider_delegates_to_sessions(movi, monkeypatch):
     p = vm.MovistarMoviesProvider()
     assert await p.open_playback("movie:9", playback_id="p") == {"url": "u"}
     assert seen == {"kind": "vod", "ref": "movie:9", "pid": "p"}
+
+
+# ---- la casilla del plugin en «Seguir viendo» --------------------------------
+
+def test_continue_watching_default_on_and_off(monkeypatch):
+    import va_movistar as m
+    prov = m.MovistarMoviesProvider()
+    monkeypatch.setattr(m, "_cfg", lambda: {})
+    assert prov.continue_watching is True          # defecto: sí
+    monkeypatch.setattr(m, "_cfg", lambda: {"continue_watching": "off"})
+    assert prov.continue_watching is False         # el dueño dice no
+    monkeypatch.setattr(m, "_cfg", lambda: {"continue_watching": "on"})
+    assert prov.continue_watching is True

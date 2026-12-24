@@ -62,11 +62,18 @@ from zoneinfo import ZoneInfo
 import httpx
 from fastapi import APIRouter, HTTPException
 
-__version__ = "0.6.10"
+__version__ = "0.6.11"
 
 log = logging.getLogger("va.tve")
 
 _api = None  # the core's PluginApi (scoped to this plugin)
+
+
+def _cfg() -> dict:
+    try:
+        return (_api.config() if _api else {}) or {}
+    except Exception:  # noqa: BLE001 — config must never take a lookup down
+        return {}
 
 # ---- RTVE endpoints ---------------------------------------------------------
 
@@ -647,6 +654,16 @@ class TveLiveProvider:
     id = "tve_live"
     title = "RTVE Play · Live TV"
 
+    @property
+    def continue_watching(self) -> bool:
+        """The owner's switch for the core's «Continue watching» row: unset
+        means ON (everything left half-watched here belongs on the home);
+        'off' keeps this plugin's rows out of the row while the provider
+        stays alive for everything else. The core reads it on every row
+        build, so a config change takes effect on the next minute."""
+        v = str(_cfg().get("continue_watching") or "on").strip().lower()
+        return v not in ("off", "0", "false", "no", "n")
+
     async def search(self, query: str, limit: int) -> list[dict]:
         chans = await live_channels()
         q = _norm(query)
@@ -854,6 +871,16 @@ class _TveVodProvider:
     corresponding portal aggregator, sorted by recent activity — the
     aggregator's native order is alphabetical and buries the premieres under
     the archive. Subclasses set `id` as a class attribute."""
+
+    @property
+    def continue_watching(self) -> bool:
+        """The owner's switch for the core's «Continue watching» row: unset
+        means ON (everything left half-watched here belongs on the home);
+        'off' keeps this plugin's rows out of the row while the provider
+        stays alive for everything else. The core reads it on every row
+        build, so a config change takes effect on the next minute."""
+        v = str(_cfg().get("continue_watching") or "on").strip().lower()
+        return v not in ("off", "0", "false", "no", "n")
 
     def __init__(self, kind: str, title: str, agr: str | None = None) -> None:
         self.kind = kind

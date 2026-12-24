@@ -2,7 +2,7 @@
   "domain": "va_pluto",
   "name": "Pluto TV",
   "description": "Pluto TV (Paramount's free, ad-supported TV): live channels with now/next EPG plus movies and series on demand. No account needed — the streams carry Pluto's own ad breaks (that's the free deal).",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "icon": "icon.png",
   "provides": [
     "search"
@@ -22,6 +22,13 @@
       "label": "Language (e.g. es, en)",
       "required": false,
       "help": "Locale sent to the portal (titles, descriptions). Empty = es."
+    },
+    {
+      "key": "continue_watching",
+      "type": "text",
+      "label": "Show in \"Continue watching\" (on / off)",
+      "required": false,
+      "help": "on (default): what the owner leaves half-watched in this plugin rides the home's continue-watching row. off: the plugin keeps working everywhere else but lends nothing to that row."
     }
   ],
   "documentation": "https://github.com/adocampo/video-assistant-plugins/tree/main/va-pluto"

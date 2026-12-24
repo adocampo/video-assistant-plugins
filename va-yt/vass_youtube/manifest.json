@@ -2,7 +2,7 @@
   "domain": "vass-youtube",
   "name": "YouTube",
   "description": "YouTube without a Google API key: video search, the live streams of the channels you add (24/7 radios, events), and — with an optional Google login by TV code — your recommended home feed, subscriptions, watch-later, history, liked and continue-watching videos as sections, with row actions (quitar de Ver más tarde, unlike) and an optional watched-sync. Personal/domestic use — no downloads. If YouTube tightens extraction, the answer is updating yt-dlp.",
-  "version": "0.14.1",
+  "version": "0.14.2",
   "icon": "icon.png",
   "provides": [
     "search"
@@ -36,9 +36,9 @@
     {
       "key": "discover_continue",
       "type": "text",
-      "label": "Aparecer en el «Continuar viendo» de Discover (on / off)",
+      "label": "Show in \"Continue watching\" (on / off)",
       "required": false,
-      "help": "'off' (default): your half-watched list stays in the plugin's own tabs. 'on': the 'Continuar viendo' section declares itself to the core so those videos also ride Discover's continue-watching row (needs a logged-in session)."
+      "help": "on (default): what the owner leaves half-watched here rides the home's continue-watching row (the account's own list needs a logged-in session). off: YouTube lends nothing to that row."
     },
     {
       "key": "channels",

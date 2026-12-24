@@ -2,7 +2,7 @@
   "domain": "va_tve",
   "name": "RTVE Play",
   "description": "Televisión Española (RTVE Play): live channels with EPG, series, movies, documentaries (ARTE channel) and kids (Clan). Optional login with a myRTVE account.",
-  "version": "0.6.10",
+  "version": "0.6.11",
   "icon": "icon.png",
   "provides": [
     "search"
@@ -21,6 +21,13 @@
       "type": "password",
       "label": "myRTVE password",
       "required": false
+    },
+    {
+      "key": "continue_watching",
+      "type": "text",
+      "label": "Show in \"Continue watching\" (on / off)",
+      "required": false,
+      "help": "on (default): what the owner leaves half-watched in this plugin rides the home's continue-watching row. off: the plugin keeps working everywhere else but lends nothing to that row."
     }
   ],
   "documentation": "https://github.com/adocampo/video-assistant-plugins/tree/main/va-tve"

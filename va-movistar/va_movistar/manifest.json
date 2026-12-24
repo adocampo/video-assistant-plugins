@@ -2,7 +2,7 @@
   "domain": "va_movistar",
   "name": "Movistar Plus+",
   "description": "Movistar Plus+ (Telefónica's premium platform): 86 live channels with EPG, movies and series with full metadata. Needs your Movistar Plus+ account (email + password); streams are Widevine DRM and geo-blocked to Spain/EU. The account allows 2 concurrent streams — this plugin shares them with your TV.",
-  "version": "0.1.2",
+  "version": "0.1.4",
   "icon": "icon.png",
   "provides": [
     "search"
@@ -21,6 +21,13 @@
       "type": "password",
       "label": "Movistar Plus+ password",
       "required": false
+    },
+    {
+      "key": "continue_watching",
+      "type": "text",
+      "label": "Show in \"Continue watching\" (on / off)",
+      "required": false,
+      "help": "on (default): what the owner leaves half-watched in this plugin rides the home's continue-watching row. off: the plugin keeps working everywhere else but lends nothing to that row."
     }
   ],
   "documentation": "https://github.com/adocampo/video-assistant-plugins/tree/main/va-movistar"

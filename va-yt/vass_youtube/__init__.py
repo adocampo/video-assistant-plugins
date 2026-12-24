@@ -152,7 +152,7 @@ from urllib.parse import parse_qs, quote, unquote, urljoin, urlparse
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 
-__version__ = "0.14.1"
+__version__ = "0.14.2"
 
 log = logging.getLogger("va.yt")
 
@@ -3395,6 +3395,14 @@ class _AccountFeedProvider:
     browse_id = ""    # innertube TV browseId, when the TV client has one
     feed_url = ""     # yt-dlp tab page (needs the cookiefile)
 
+    @property
+    def continue_watching(self) -> bool:
+        """The owner's switch for the core's «Continue watching» row — the
+        same checkbox as the hub's discover flag (`discover_continue`, ON by
+        default): one switch per plugin; off keeps every YouTube row out of
+        the home row while the provider stays alive for everything else."""
+        return _discover_on()
+
     async def search(self, query: str, limit: int) -> list[dict]:
         if not _logged_in():
             return []
@@ -3669,18 +3677,19 @@ _SECTION_MUTATIONS = {
 
 # The Discover opt-in (owner's 18-dic refinement): the plugin's Continuar
 # viendo rows can ride the core's Discover on-the-go row, but only if the
-# owner asks — the checkbox is OFF by default and a play through VA never
-# volunteers the account's half-watched list to the home screen. When ON
+# owner asks — the checkbox is ON by default (every plugin lends its
+# half-watched rows to the home row unless the owner says off). When ON
 # (and a session is actually logged in, so the rows exist), the section
 # declares `discover: true` in sections() and the core mounts them there
 # (contract sent to the core's INBOX 18-dic).
 
 
 def _discover_on() -> bool:
-    """Default OFF: the owner's half-watched list stays out of Discover
-    until the checkbox says otherwise."""
-    v = str(_cfg().get("discover_continue") or "").strip().lower()
-    return v in ("on", "1", "true", "yes", "si", "sí")
+    """Default ON (the owner's 24-dic word: one continue-watching row with
+    everything half-watched, every plugin lending unless it says off).
+    'off' keeps the list in the plugin's own tabs."""
+    v = str(_cfg().get("discover_continue") or "on").strip().lower()
+    return v not in ("off", "0", "false", "no", "n")
 
 
 # ---- providers ---------------------------------------------------------------------------
@@ -3692,6 +3701,14 @@ class YoutubeProvider:
     # plain yt:<id>: the declaration is what makes the core's TMDB card offer
     # its Trailer button and route it here (docs/plugins.md, ref_prefixes).
     ref_prefixes = ["yt:"]
+
+    @property
+    def continue_watching(self) -> bool:
+        """The owner's switch for the core's «Continue watching» row — the
+        same checkbox as the hub's discover flag (`discover_continue`, ON by
+        default): one switch per plugin; off keeps every YouTube row out of
+        the home row while the provider stays alive for everything else."""
+        return _discover_on()
 
     async def search(self, query: str, limit: int) -> list[dict]:
         return await search_videos(query, limit)
@@ -3763,6 +3780,14 @@ class YoutubeLiveProvider:
     title = "YouTube · Live"
     media = "tv"
     ref_prefixes = ["yt:"]   # the live rows are plain yt: refs too
+
+    @property
+    def continue_watching(self) -> bool:
+        """The owner's switch for the core's «Continue watching» row — the
+        same checkbox as the hub's discover flag (`discover_continue`, ON by
+        default): one switch per plugin; off keeps every YouTube row out of
+        the home row while the provider stays alive for everything else."""
+        return _discover_on()
 
     async def search(self, query: str, limit: int) -> list[dict]:
         items = await live_items()
