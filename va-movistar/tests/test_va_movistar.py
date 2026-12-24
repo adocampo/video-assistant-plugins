@@ -848,3 +848,78 @@ async def test_playback_requirements_declare_widevine_on_playable_refs():
             {"key_system": "com.widevine.alpha"}
     assert await movies.playback_requirements("nonsense") is None
     assert await movies.playback_requirements("") is None
+
+
+# ---- V5/P: individually releasable playbacks --------------------------------
+
+async def test_open_playback_binds_and_releases(movi):
+    async def rf():
+        await vm.sessions.open("vod", "movie:1", {"x": 1}, 3600)
+        return {"url": "u"}
+    d = await vm.sessions.open_playback("vod", "movie:1", rf, "pid1")
+    assert d == {"url": "u"} and len(movi.sessions) == 1
+    assert vm.sessions.by_playback["pid1"] is vm.sessions.slots["vod"]
+    assert await vm.sessions.release_playback("pid1") == "released"
+    assert movi.sessions == [] and vm.sessions.slots == {}
+    # a repeat answers with the prior verdict, touching nothing (P3.5)
+    assert await vm.sessions.release_playback("pid1") == "already_released"
+
+
+async def test_open_playback_same_id_one_reservation(movi):
+    async def rf():
+        await vm.sessions.open("vod", "movie:1", {"x": 1}, 3600)
+        return {"url": "u"}
+    await vm.sessions.open_playback("vod", "movie:1", rf, "pid1")
+    await vm.sessions.open_playback("vod", "movie:1", rf, "pid1")
+    assert len(movi.sessions) == 1          # open() reuses the live stream
+
+
+async def test_open_playback_busy_never_replaces(movi):
+    async def rf():
+        await vm.sessions.open("vod", "movie:1", {"x": 1}, 3600)
+        return {"url": "u"}
+    await vm.sessions.open_playback("vod", "movie:1", rf, "pidA")
+    first = vm.sessions.slots["vod"]
+
+    async def rf2():
+        raise AssertionError("busy must not resolve")
+    with pytest.raises(RuntimeError, match="busy"):
+        await vm.sessions.open_playback("vod", "movie:2", rf2, "pidB")
+    assert vm.sessions.slots["vod"] is first        # A untouched (P3.1)
+    # a legacy stream (no owner) also blocks the release door: the browser's
+    # playback is never replaced from the remote road
+    await vm.sessions.open("live", "live:1", {"x": 1}, 3600)
+    with pytest.raises(RuntimeError, match="busy"):
+        await vm.sessions.open_playback("live", "live:2", rf2, "pidC")
+
+
+async def test_release_unknown_and_pending(movi):
+    assert await vm.sessions.release_playback("never-opened") == "unknown"
+
+    async def rf():
+        await vm.sessions.open("vod", "movie:1", {"x": 1}, 3600)
+        return {"url": "u"}
+    await vm.sessions.open_playback("vod", "movie:1", rf, "pid1")
+    movi.refuse_deletes = True              # the server won't prove the close
+    assert await vm.sessions.release_playback("pid1") == "pending"
+
+
+async def test_release_after_replacement_is_already(movi):
+    async def rf():
+        await vm.sessions.open("vod", "movie:1", {"x": 1}, 3600)
+        return {"url": "u"}
+    await vm.sessions.open_playback("vod", "movie:1", rf, "pidA")
+    await vm.sessions.open("vod", "movie:2", {"x": 1}, 3600)   # legacy replaces
+    assert await vm.sessions.release_playback("pidA") == "already_released"
+
+
+async def test_provider_delegates_to_sessions(movi, monkeypatch):
+    seen = {}
+
+    async def fake(kind, ref, resolve_fn, pid):
+        seen.update(kind=kind, ref=ref, pid=pid)
+        return {"url": "u"}
+    monkeypatch.setattr(vm.sessions, "open_playback", fake)
+    p = vm.MovistarMoviesProvider()
+    assert await p.open_playback("movie:9", playback_id="p") == {"url": "u"}
+    assert seen == {"kind": "vod", "ref": "movie:9", "pid": "p"}

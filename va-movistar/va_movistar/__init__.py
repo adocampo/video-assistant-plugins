@@ -116,7 +116,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 
 from . import opplus
 
-__version__ = "0.1.2"
+__version__ = "0.1.3"
 
 log = logging.getLogger("va.movistar")
 
@@ -589,6 +589,7 @@ class _Sessions:
 
     def __init__(self) -> None:
         self.slots: dict[str, _Stream] = {}   # kind -> _Stream
+        self.by_playback: dict[str, "_Stream"] = {}   # V5/P: playback_id -> stream
         self._lock = asyncio.Lock()
 
     def _url(self) -> str:
@@ -722,6 +723,48 @@ class _Sessions:
         log.warning("va-movistar: session %s (device %s) NOT closed — the "
                     "server will GC it", s.key, s.device[:8])
         return False
+
+    # --- V5/P: individually releasable playbacks ---------------------------
+
+    async def open_playback(self, kind: str, ref: str, resolve_fn,
+                            playback_id: str) -> dict:
+        """Open through the provider's resolve bound to a VA playback_id,
+        with the P contract's guard (P3.1): a live stream of this kind that
+        another playback owns — a web order or a legacy browser playback —
+        answers busy instead of being replaced. The same playback_id on the
+        same content reuses the live stream (open() itself), so a repeated
+        open is one reservation, never two."""
+        cur = self.slots.get(kind)
+        if cur and not cur.dead and getattr(cur, "owner_pid", "") != playback_id:
+            raise RuntimeError(
+                "busy: another playback holds this slot; stop it first "
+                "(the plugin never replaces a live emission through the "
+                "release door)")
+        desc = await resolve_fn()
+        s = self.slots.get(kind)
+        if s is not None and not s.dead:
+            s.owner_pid = playback_id
+            if len(self.by_playback) > 64:      # bounded retention (P3.5):
+                for k in [k for k, v in self.by_playback.items()  # drop the
+                          if v.closed_ok or v.dead]:              # finished
+                    self.by_playback.pop(k, None)
+            self.by_playback[playback_id] = s
+        return desc
+
+    async def release_playback(self, playback_id: str) -> str:
+        """Tear down exactly the stream opened under this playback_id. The
+        verdict is the provider's, never a guess: `released` only with the
+        server's confirmation, `pending` when the DELETE couldn't prove it,
+        `already_released` when it closed or was replaced before (the entry
+        stays so a repeat answers with the prior verdict, never touching a
+        newer stream), `unknown` for an id this plugin never opened (P2: an
+        unknown reference is not a confirmed close)."""
+        s = self.by_playback.get(playback_id)
+        if s is None:
+            return "unknown"
+        if s.closed_ok:
+            return "already_released"
+        return "released" if await self._teardown(s) else "pending"
 
     async def pre_rotate_close(self, dev: str) -> tuple[bool, int]:
         """Close every session of `dev` — the device about to be rotated out —
@@ -1383,6 +1426,15 @@ class MovistarLiveProvider:
             return None
         return {"key_system": "com.widevine.alpha"}
 
+    async def open_playback(self, ref: str, *, playback_id: str) -> dict:
+        """V5/P: resolve bound to a VA playback_id so this exact emission can
+        be released later (see _Sessions.open_playback)."""
+        return await sessions.open_playback(
+            "live", ref, lambda: self.resolve(ref), playback_id)
+
+    async def release_playback(self, playback_id: str) -> str:
+        return await sessions.release_playback(playback_id)
+
 
 class _MovistarVodProvider:
     """Base of the two VOD providers. Subclasses set ``id``/``title``/``kind``
@@ -1555,6 +1607,15 @@ class _MovistarVodProvider:
         if kind not in ("movie", "show", "ep"):
             return None
         return {"key_system": "com.widevine.alpha"}
+
+    async def open_playback(self, ref: str, *, playback_id: str) -> dict:
+        """V5/P: resolve bound to a VA playback_id so this exact emission can
+        be released later (see _Sessions.open_playback)."""
+        return await sessions.open_playback(
+            "vod", ref, lambda: self.resolve(ref), playback_id)
+
+    async def release_playback(self, playback_id: str) -> str:
+        return await sessions.release_playback(playback_id)
 
 
 class MovistarMoviesProvider(_MovistarVodProvider):

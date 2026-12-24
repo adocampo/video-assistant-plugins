@@ -1,6 +1,6 @@
 [project]
 name = "va-movistar"
-version = "0.1.2"
+version = "0.1.3"
 description = "Video Assistant plugin: Movistar Plus+ — live TV with EPG, movies and series (Widevine DRM; paid account required)"
 requires-python = ">=3.12"
 dependencies = ["httpx>=0.27"]

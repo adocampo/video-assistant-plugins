@@ -40,7 +40,7 @@
       "name": "Movistar Plus+",
       "description": "Movistar Plus+ (la plataforma premium de Telefónica): 86 canales en directo con EPG, cine y series con ficha completa (temporadas y episodios). Necesita tu cuenta de pago de Movistar Plus+ (email y contraseña, sin 2FA). Los directos y el VOD llevan Widevine: se reproducen en el reproductor web de Video Assistant (Firefox lo tiene garantizado), no en Plex ni en aparatos. La cuenta permite 2 hilos simultáneos, compartidos con tu tele.",
       "stage": "experimental",
-      "version": "0.1.2",
+      "version": "0.1.3",
       "pkg": "va-movistar",
       "pip": "git+https://github.com/adocampo/video-assistant-plugins.git#subdirectory=va-movistar",
       "icon": "https://raw.githubusercontent.com/adocampo/video-assistant-plugins/main/va-movistar/va_movistar/icon.png",
