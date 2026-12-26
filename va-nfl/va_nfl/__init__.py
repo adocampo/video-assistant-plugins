@@ -20,9 +20,12 @@ import asyncio
 import hashlib
 import logging
 import time
+from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
+from pydantic import BaseModel
 
+from . import device
 from .provider import NetflixProvider
 from .session import NetflixError, Session
 from .vault import Vault, VaultUnavailable
@@ -106,6 +109,54 @@ def _build_router(api, session: Session, vault: Vault, watch: dict) -> APIRouter
     return router
 
 
+class _Report(BaseModel):
+    provider: str = ""
+    ok: bool = False
+    detail: str = ""
+
+
+def _build_device_router(api, session: Session, vault: Vault) -> APIRouter:
+    """The door the household's browsers knock on. Guarded by the device token,
+    not by a VA login: a renderer is a machine, and its secret lives in its own
+    environment — never in a Home Assistant command argument."""
+    router = APIRouter(prefix="/api/x-nfl/device", tags=["va-nfl-device"])
+
+    def guard(header: str | None) -> None:
+        if not device.matches(header, (api.config() or {}).get("device_token")):
+            raise HTTPException(403, "the device token was not accepted")
+
+    @router.get("/login-recipe")
+    async def login_recipe(x_va_device: str | None = Header(None), provider: str = ""):
+        guard(x_va_device)
+        if provider and provider != device.RECIPE["profile"]:
+            raise HTTPException(404, "this plugin only knows netflix")
+        cfg = api.config() or {}
+        secret = _stored_password(vault)
+        if not (cfg.get("email") and secret):
+            raise HTTPException(503, "no netflix account configured yet")
+        return device.recipe(cfg["email"], secret)
+
+    @router.post("/login-report")
+    async def login_report(body: _Report, x_va_device: str | None = Header(None)):
+        guard(x_va_device)
+        session.state["device_signin"] = {"provider": body.provider, "ok": body.ok,
+                                          "detail": body.detail[:300],
+                                          "at": datetime.now(timezone.utc)
+                                          .isoformat(timespec="seconds")}
+        log.info("va-nfl: device %s reported: %s", body.provider, body.detail[:160])
+        return session.state["device_signin"]
+
+    @router.post("/token")
+    async def rotate_token(user=Depends(_require_admin) if _require_admin else None):
+        """Mint a device token. It is a bearer secret: it goes into the
+        renderer's environment, and rotating it is how an old one dies."""
+        token = device.mint()
+        api.set_config({"device_token": token})
+        return {"token": token}
+
+    return router
+
+
 async def _sync(api, session: Session, vault: Vault, watch: dict) -> None:
     """Move a plaintext password out of the KV and log in if we are not in.
 
@@ -171,6 +222,7 @@ def register(api) -> None:
     watch: dict = {}
     api.add_provider(NetflixProvider(session), timeout=25)
     api.add_router(_build_router(api, session, vault, watch))
+    api.add_router(_build_device_router(api, session, vault))
 
     async def startup():
         await session.restore()
