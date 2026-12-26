@@ -47,12 +47,17 @@ lockout.
 
 ## Known limits, said out loud
 
-- **The login path is unverified against a real account.** Netflix answers 200
-  with the login page for nearly every refusal, so the plugin reports exactly
-  that rather than inventing a reason. If the plain form POST does not land,
-  the fallback is driving the real login page with a browser.
-- **Netflix can demand a human** (a code, a captcha, a changed password). The
-  plugin cannot answer that and says so instead of looping.
+- **Login needs a browser on the VA host** (Playwright + Chromium, already
+  present on this server). Verified live against the real account: Netflix
+  submits its login through `POST /graphql` (CLCS, `CLCSSendFeedback` with a
+  `serverState` blob) behind an invisible enterprise reCAPTCHA, and the plain
+  `POST /login` form in the HTML is ignored even with the right password. The
+  plugin fills the real page, takes the cookies it earned, and never needs a
+  browser again until the session dies (weeks). Without Playwright it falls
+  back to the form and says so.
+- **Netflix can demand a human** (a code, a captcha that is not invisible, a
+  changed password). The plugin cannot answer that and says so instead of
+  looping.
 - **No playback yet** — see `RESEARCH-netflix.md` §0-quater for why the
   server-side decryption route was abandoned and what replaces it.
 - No icon in the package yet: the core rides its neutral glyph.

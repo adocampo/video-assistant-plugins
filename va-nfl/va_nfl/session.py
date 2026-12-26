@@ -2,12 +2,13 @@
 
 Everything here is what a browser does, done quietly:
 
-* **Login** is the site's own form (`POST /login`, fields `userLoginId` and
-  `password` — live-verified 26-dic: the page is a plain HTML form, no CSRF
-  token). Success is not judged by the POST's status: Netflix answers 200 with
-  the login page again when it is not happy. What decides is whether the
-  session can open a member page (`GET /browse` answers 200 for a member and
-  302 to /login for an anonymous one).
+* **Login** is the site's own login page, driven by a browser: Netflix is
+  CLCS now and submits the credentials through `POST /graphql` behind an
+  invisible reCAPTCHA, so the HTML form in the page is decorative (live,
+  26-dic: the plain `POST /login` gets 200 + the same page with the right
+  password). Success is never judged by what the page returns: what decides
+  is whether the session can open a member page (`GET /browse` answers 200
+  for a member and 302 to /login for an anonymous one).
 * **The catalog** rides the site's own persisted GraphQL queries (see
   `ops/`): the same documents the web app sends, replayed with the session's
   cookies. Live-verified: a search returns the gallery section with 48 cards.
@@ -20,6 +21,7 @@ is the browser's job (route A), see RESEARCH-netflix.md.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from datetime import datetime, timezone
@@ -137,11 +139,91 @@ class Session:
     # -- login -------------------------------------------------------------
 
     async def login(self, email: str, password: str) -> bool:
-        """Sign in with the site's own form. Honest about what came back."""
+        """Sign in the way the site signs itself in.
+
+        Live-verified (26-dic, real account): the login page is CLCS — the
+        credentials are submitted through `POST /graphql`
+        (`CLCSSendFeedback` with a `serverState` blob) behind an invisible
+        enterprise reCAPTCHA. The plain `POST /login` form is still in the
+        HTML, but Netflix ignores it: with the real account it answered 200
+        and the same page. So the plugin drives the real page with a browser
+        (Playwright, already part of this server) and takes the cookies the
+        browser earned. Heavier than a POST, and it happens once every few
+        weeks — the catalog itself never needs a browser.
+        """
         if not (email and password):
             raise NetflixError("no credentials to log in with")
         if not self.vault.available():
             raise NetflixError(f"credentials cannot be stored: {self.vault.error}")
+        try:
+            jar = await asyncio.to_thread(self._browser_login, email, password)
+        except NetflixError:
+            raise
+        except Exception as e:                       # no browser on this host
+            log.warning("va-nfl: browser login unavailable (%s), trying the form", e)
+            return await self._form_login(email, password)
+        c = self._http()
+        c.cookies.clear()
+        for name, value in jar.items():
+            c.cookies.set(name, value, domain=".netflix.com", path="/")
+        if not await self._is_member():
+            self.state.update(logged_in=False, checked_at=_now(),
+                              detail="the browser logged in but the session is "
+                                     "not a member one", needs_human=True)
+            raise NetflixError("the browser signed in and Netflix still "
+                               "treats the session as anonymous")
+        self._save_cookies()
+        self.state.update(logged_in=True, checked_at=_now(),
+                          detail="logged in (browser)", needs_human=False)
+        log.info("va-nfl: netflix session opened for %s", email)
+        return True
+
+    def _browser_login(self, email: str, password: str) -> dict:
+        """The site's own login page, filled and submitted. Returns its cookies."""
+        from playwright.sync_api import sync_playwright
+
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(headless=True)
+            ctx = browser.new_context(user_agent=self.ua, locale="es-ES",
+                                      viewport={"width": 1280, "height": 900})
+            page = ctx.new_page()
+            try:
+                page.goto(BASE + "/login", wait_until="domcontentloaded",
+                          timeout=45_000)
+                page.fill('input[name="userLoginId"]', email, timeout=15_000)
+                page.fill('input[name="password"]', password, timeout=15_000)
+                page.click('button[type="submit"]')
+                for _ in range(30):                  # the CLCS flow is async
+                    page.wait_for_timeout(1000)
+                    if "login" not in page.url:
+                        break
+                if "login" in page.url:
+                    raise NetflixError(self._page_refusal(page))
+                jar = {c["name"]: c["value"] for c in ctx.cookies()
+                       if "netflix.com" in c["domain"]}
+            finally:
+                browser.close()
+        if not jar:
+            raise NetflixError("the browser came back with no cookies")
+        return jar
+
+    @staticmethod
+    def _page_refusal(page) -> str:
+        """What the page says when it will not let you in, if it says anything."""
+        for sel in ('[role="alert"]', '[data-uia*="error"]', '[data-uia*="alert"]'):
+            try:
+                found = page.locator(sel)
+                if found.count():
+                    text = (found.first.inner_text() or "").strip()
+                    if text:
+                        return f"netflix says: {text[:160]}"
+            except Exception:
+                continue
+        return ("netflix kept the login page open without a reason it will "
+                "show — it may want a code or a check only a human can pass")
+
+    async def _form_login(self, email: str, password: str) -> bool:
+        """The degraded path: the HTML form, for hosts with no browser."""
         c = self._http()
         c.cookies.clear()
         await c.get("/login")                      # device cookies (nfvdid…)

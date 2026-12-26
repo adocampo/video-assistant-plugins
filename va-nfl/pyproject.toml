@@ -7,6 +7,12 @@ requires-python = ">=3.12"
 # cannot seal. httpx is the client; the catalog rides Netflix's own GraphQL.
 dependencies = ["httpx>=0.27", "cryptography>=42"]
 
+# Netflix signs itself in through its own JS flow (CLCS + invisible reCAPTCHA),
+# so opening a session needs a real browser. The catalog never does. Install
+# the extra (and `playwright install chromium`) on hosts that must log in.
+[project.optional-dependencies]
+browser = ["playwright>=1.40"]
+
 # El core descubre los plugins por este grupo de entry-points
 # (vass/plugins.py: ENTRY_GROUP = "vass.plugins").
 [project.entry-points."vass.plugins"]

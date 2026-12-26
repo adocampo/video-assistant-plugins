@@ -116,14 +116,18 @@ Lo que se descartó y por qué, para que no se repita la excavación:
   último perfil usado, la búsqueda responde sin más.
 - **Healthcheck de sesión**: `GET /browse` → 200 es miembro, 302 a
   `/login?nextpage=…` es anónimo. Una petición, sin efectos.
-- **Login**: la página `/login` sigue siendo un formulario HTML con
-  `userLoginId` + `password` (sin CSRF) y `POST` a la misma URL, **pero** la
-  página es CLCS y declara `loginAction`/`sendLoginOtpAction` + reCAPTCHA.
-  Con credenciales falsas el POST devuelve 200 y la propia página: **no hay
-  forma honesta de distinguir «mal» de «el sitio quiere su flujo JS»**. Es
-  decir: el login por HTTP puro está **sin verificar contra una cuenta real**.
-  Si no traga, el plan B es manejar el login con un navegador real (Playwright
-  ya está en el venv de VA en malevolo).
+- **Login: verificado con cuenta real (26-dic, tarde).** El `POST /login` del
+  formulario HTML **no aterriza**: con la contraseña correcta Netflix responde
+  200 y la misma página. Lo que hace el sitio es CLCS — las credenciales viajan
+  dentro de `POST /graphql` (`CLCSSendFeedback`/`CLCSScreenUpdate`, con el
+  blob `serverState`) y por delante pasa un reCAPTCHA *enterprise* invisible
+  (`www.google.com/recaptcha/enterprise/*`). Con un navegador real (Playwright
+  headless, mismo Chrome) el login **funciona**: en ~12 s acaba en `/browse`
+  200 y caen las cookies de miembro (`gsid`, `NetflixId`, `SecureNetflixId`).
+  Ahí está el login del plugin (`Session._browser_login`): rellena la página,
+  toma las cookies y el catálogo sigue siendo httpx puro, sin navegador.
+  Consecuencia práctica: **hace falta un navegador en el host de VA** para
+  iniciar sesión (una vez cada semanas); sin él, el plugin lo dice.
 - **`netflix.com/tv2` no sirve para la ruta A**: es la mitad *humana* del
   emparejamiento de TVs; la mitad *de dispositivo* (el que genera el código)
   es el protocolo propio de las apps de TV, y en la web los endpoints vienen
