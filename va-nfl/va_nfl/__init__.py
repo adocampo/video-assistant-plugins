@@ -30,7 +30,7 @@ from .provider import NetflixMoviesProvider, NetflixSeriesProvider
 from .session import NetflixError, Session
 from .vault import Vault, VaultUnavailable
 
-__version__ = "0.1.0"
+__version__ = "0.3.0"
 
 log = logging.getLogger("va-nfl")
 
