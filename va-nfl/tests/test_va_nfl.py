@@ -7,7 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from va_nfl.provider import NetflixProvider, _card, _gallery
+from va_nfl.provider import (NetflixMoviesProvider, NetflixSeriesProvider,
+                             _card, _gallery)
 from va_nfl.session import NetflixError, Session
 from va_nfl.vault import Vault, VaultUnavailable
 
@@ -72,7 +73,7 @@ async def test_search_refuses_without_a_session():
     s = Session(Vault())
     s.state["logged_in"] = False
     with pytest.raises(NetflixError):
-        await NetflixProvider(s).search("stranger")
+        await NetflixMoviesProvider(s).search("stranger")
 
 
 @pytest.mark.asyncio
@@ -85,8 +86,29 @@ async def test_search_maps_the_cards(tmp_path):
             assert kw["searchTerm"] == "stranger"
             return _search_doc()["data"]
 
-    items = await NetflixProvider(FakeSession()).search("stranger", limit=3)
+    items = await NetflixSeriesProvider(FakeSession()).search("stranger", limit=3)
     assert items and all(i["ref"].startswith("nf:") for i in items)
+    # a series provider never leaks a movie into its results
+    assert all(i["kind"] == "serie" for i in items)
+
+
+@pytest.mark.asyncio
+async def test_browse_filters_by_media():
+    class FakeSession:
+        state = {"logged_in": True}
+
+        async def graphql(self, op, **kw):
+            return _search_doc()["data"]
+
+    movies = await NetflixMoviesProvider(FakeSession()).browse("stranger", 10)
+    assert all(m["kind"] == "película" for m in movies)
+
+
+@pytest.mark.asyncio
+async def test_sections_declare_a_main_and_genres():
+    secs = await NetflixSeriesProvider(Session(Vault())).sections()
+    assert secs and sum(1 for s in secs if s.get("main")) == 1
+    assert any(s["id"] == "accion" for s in secs)
 
 
 @pytest.mark.asyncio
@@ -100,14 +122,16 @@ async def test_detail_maps_the_ficha():
             assert op == "DetailModal" and kw["unifiedEntityId"] == "Video:80057281"
             return {"unifiedEntities": detail["data"]["unifiedEntities"]}
 
-    card = await NetflixProvider(FakeSession()).detail("nf:80057281")
+    card = await NetflixMoviesProvider(FakeSession()).detail("nf:80057281")
     assert card["title"] == "Stranger Things"
     assert card["description"].startswith("Bienvenidos a Hawkins")
     assert card["seasons"] == 5 and card["rating"] == "16+"
+    assert card["program_type"] == "serie"
+    assert card["watch"] == "https://www.netflix.com/watch/80057281"
 
 
 @pytest.mark.asyncio
 async def test_resolve_is_honest_about_playback():
     s = Session(Vault())
-    with pytest.raises(RuntimeError, match="not wired yet"):
-        await NetflixProvider(s).resolve("nf:80057281")
+    with pytest.raises(RuntimeError, match="device's own"):
+        await NetflixMoviesProvider(s).resolve("nf:80057281")

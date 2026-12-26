@@ -2,6 +2,7 @@
  "data": {
   "unifiedEntities": [
    {
+    "__typename": "Show",
     "title": "Stranger Things",
     "contextualSynopsis": {
      "__typename": "ContextualSynopsis",

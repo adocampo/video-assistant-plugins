@@ -1,10 +1,10 @@
 {
   "domain": "va_nfl",
   "name": "Netflix",
-  "description": "Netflix: movies and series from your account (no live TV — Netflix has none). You sign in once here, in Video Assistant: the plugin keeps the session and renews it, and never asks for it on each device. v0.1 is the catalogue (search and ficha); playback rides the device's own browser and is the next step.",
-  "version": "0.1.0",
+  "description": "Netflix: movies and series from your account (no live TV — Netflix has none). You sign in once here, in Video Assistant: the plugin keeps the session and renews it, and never asks for it on each device. Titles appear in Movies and Series; playback rides the device's own browser.",
+  "version": "0.2.0",
   "icon": "icon.png",
-  "provides": ["search"],
+  "provides": ["search", "browse"],
   "stage": "experimental",
   "config": [
     {
