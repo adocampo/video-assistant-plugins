@@ -135,3 +135,15 @@ async def test_resolve_is_honest_about_playback():
     s = Session(Vault())
     with pytest.raises(RuntimeError, match="device's own"):
         await NetflixMoviesProvider(s).resolve("nf:80057281")
+
+
+@pytest.mark.asyncio
+async def test_playback_requirements_declare_the_handoff():
+    """Route A, declared side-effect-free: the key_system routes the play to
+    a webplayer order, `navigate` is the handoff the claimed page follows,
+    and `profile` names the browser profile holding this device's sign-in."""
+    req = await NetflixSeriesProvider(Session(Vault())).playback_requirements(
+        "nf:80057281")
+    assert req["key_system"] == "com.widevine.alpha"
+    assert req["navigate"] == "https://www.netflix.com/watch/80057281"
+    assert req["profile"] == "netflix"

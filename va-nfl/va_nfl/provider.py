@@ -179,6 +179,17 @@ class _NetflixBase:
                 "watch": WATCH + _bare(ref),
                 "playable": bool(e.get("isPlayable"))}
 
+    async def playback_requirements(self, ref: str) -> dict | None:
+        """Route A, declared side-effect-free: this content plays through
+        the webplayer order (the core only routes when `key_system` is
+        here), and the order is a handoff — the claimed page jumps the
+        device's browser to Netflix's own watch URL. `profile` names the
+        browser profile the renderer wakes up in: the one the invisible
+        sign-in left signed in with this device's own session."""
+        return {"key_system": "com.widevine.alpha",
+                "navigate": WATCH + _bare(ref),
+                "profile": "netflix"}
+
     async def resolve(self, ref: str) -> dict:
         """Playback is route A, not a stream — saying so is the whole point."""
         raise RuntimeError(
