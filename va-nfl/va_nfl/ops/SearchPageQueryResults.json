@@ -1,0 +1,580 @@
+{
+ "operationName": "SearchPageQueryResults",
+ "extensions": {
+  "persistedQuery": {
+   "id": "2bf091af-73ec-457e-a56a-9e66a799c5a6",
+   "version": 102
+  }
+ },
+ "variables": {
+  "enableTheming": false,
+  "includeSearchDestinationCards": false,
+  "fetchHighResCards": false,
+  "channelsCardV2Enabled": false,
+  "loceEnabled": true,
+  "imageParamsForSportClipStill": {
+   "artworkType": "SPORTS_CLIP_STILL",
+   "dimension": {
+    "width": 342,
+    "height": 192,
+    "scaleStrategy": "COVER"
+   },
+   "features": {
+    "graybox": false
+   }
+  },
+  "imageParamsForSportClipStillHighRes": {
+   "artworkType": "SPORTS_CLIP_STILL",
+   "dimension": {
+    "width": 665,
+    "height": 375,
+    "scaleStrategy": "COVER"
+   },
+   "features": {
+    "graybox": false
+   }
+  },
+  "imageParamsForPodcastEpisodicStill": {
+   "artworkType": "SEGMENT_STILL",
+   "dimension": {
+    "width": 342,
+    "height": 192,
+    "scaleStrategy": "COVER"
+   },
+   "features": {
+    "graybox": false
+   }
+  },
+  "imageParamsForPodcastEpisodicStillHighRes": {
+   "artworkType": "SEGMENT_STILL",
+   "dimension": {
+    "width": 665,
+    "height": 375,
+    "scaleStrategy": "COVER"
+   },
+   "features": {
+    "graybox": false
+   }
+  },
+  "imageParamsForPodcastEpisodicLogo": {
+   "artworkType": "LOGO_UNBRANDED_HORIZONTAL",
+   "dimension": {
+    "width": 600,
+    "height": 160,
+    "scaleStrategy": "CONTAIN"
+   },
+   "features": {
+    "tone": "LIGHT"
+   }
+  },
+  "imageParamsForRankedBoxart": {
+   "artworkType": "BOXSHOT",
+   "dimension": {
+    "width": 426,
+    "height": 607
+   },
+   "features": {
+    "fallbackStrategy": "STILL",
+    "suppressTop10Badge": true
+   }
+  },
+  "imageParamsForContinueWatchingBoxart": {
+   "artworkType": "SDP",
+   "dimension": {
+    "width": 342,
+    "height": 192
+   },
+   "features": {
+    "fallbackStrategy": "STILL"
+   }
+  },
+  "imageParamsForContinueWatchingBoxartHighRes": {
+   "artworkType": "SDP",
+   "dimension": {
+    "width": 665,
+    "height": 375
+   },
+   "features": {
+    "fallbackStrategy": "STILL"
+   }
+  },
+  "imageParamsForCharacterCircle": {
+   "artworkType": "SQUAREHEADSHOT_1000x1000",
+   "dimension": {
+    "width": 200,
+    "height": 200
+   },
+   "formats": [
+    "WEBP",
+    "JPG",
+    "PNG"
+   ]
+  },
+  "imageParamsForChannel": {
+   "artworkType": "CHANNEL_TILE_BACKGROUND",
+   "dimension": {
+    "width": 342,
+    "height": 192
+   },
+   "formats": [
+    "WEBP",
+    "JPG",
+    "PNG"
+   ]
+  },
+  "imageParamsForChannelLogo": {
+   "artworkType": "CHANNEL_LOGO_COLOR_CROPPED",
+   "dimension": {
+    "height": 44
+   },
+   "formats": [
+    "WEBP",
+    "PNG"
+   ]
+  },
+  "imageParamsForEntryPointBackground": {
+   "artworkType": "MLP_ENTRY_POINT_BACKGROUND",
+   "dimension": {
+    "width": 1024
+   },
+   "features": {
+    "fallbackStrategy": "STILL"
+   }
+  },
+  "imageParamsForEntryPointLogo": {
+   "artworkType": "LOGO_STACKED_CROPPED",
+   "dimension": {
+    "height": 260
+   },
+   "formats": [
+    "WEBP",
+    "JPG",
+    "PNG"
+   ]
+  },
+  "imageParamsForEntryPointSectionBackground": {
+   "artworkType": "MLP_BACKGROUND_SHARED",
+   "dimension": {
+    "width": 3840
+   },
+   "formats": [
+    "WEBP",
+    "JPG",
+    "PNG"
+   ]
+  },
+  "includeEntryPointSectionBackground": false,
+  "carouselPageSize": 18,
+  "carouselAfterCursor": null,
+  "carouselVersion": null,
+  "imageParamsForStandardBoxart": {
+   "artworkType": "SDP",
+   "dimension": {
+    "width": 342,
+    "height": 192
+   },
+   "features": {
+    "enableLockBadgeChecks": true,
+    "fallbackStrategy": "STILL"
+   }
+  },
+  "imageParamsForCloudGameBoxart": {
+   "artworkType": "GAME_CLOUD_BOXART_HORIZONTAL_INCOMPATIBLE",
+   "dimension": {
+    "width": 342,
+    "height": 192
+   },
+   "features": {
+    "fallbackStrategy": "STILL",
+    "topContentTypeBadge": true
+   }
+  },
+  "imageParamsForMobileGameBoxart": {
+   "artworkType": "GAME_ICON_BOXART_HORIZONTAL_CARD",
+   "dimension": {
+    "width": 342,
+    "height": 192
+   },
+   "features": {
+    "fallbackStrategy": "STILL",
+    "topContentTypeBadge": true
+   }
+  },
+  "imageParamsForStandardBoxartHighRes": {
+   "artworkType": "SDP",
+   "dimension": {
+    "width": 665,
+    "height": 375
+   },
+   "features": {
+    "fallbackStrategy": "STILL",
+    "enableLockBadgeChecks": true
+   }
+  },
+  "imageParamsForCloudGameBoxartHighRes": {
+   "artworkType": "GAME_CLOUD_BOXART_HORIZONTAL_INCOMPATIBLE",
+   "dimension": {
+    "width": 665,
+    "height": 375
+   },
+   "features": {
+    "fallbackStrategy": "STILL",
+    "topContentTypeBadge": true
+   }
+  },
+  "imageParamsForMobileGameBoxartHighRes": {
+   "artworkType": "APP_ICON",
+   "dimension": {
+    "width": 400,
+    "height": 400
+   },
+   "formats": [
+    "WEBP",
+    "JPG",
+    "PNG"
+   ]
+  },
+  "pageSize": 48,
+  "options": {
+   "pageCapabilities": {
+    "base": {
+     "canHandlePlayingCloudGames": false,
+     "capabilitiesBySection": {
+      "pinotCarousel": {
+       "base": {
+        "capabilitiesBySectionTreatment": {
+         "pinotEmpty": {},
+         "pinotStandard": {
+          "base": {
+           "capabilitiesByEntityTreatment": {
+            "pinotStandardBoxshot": {
+             "base": {
+              "canHandleEntityKinds": [
+               "MOVIE",
+               "SHOW",
+               "EPISODE",
+               "SEASON",
+               "SUPPLEMENTAL",
+               "SPORT_EVENT"
+              ]
+             }
+            },
+            "pinotRankedBoxshot": {
+             "base": {
+              "canHandleEntityKinds": [
+               "MOVIE",
+               "SHOW",
+               "EPISODE",
+               "SEASON",
+               "SUPPLEMENTAL",
+               "SPORT_EVENT"
+              ]
+             }
+            },
+            "pinotContinueWatching": {
+             "base": {
+              "canHandleEntityKinds": [
+               "MOVIE",
+               "SHOW",
+               "EPISODE",
+               "SEASON",
+               "SUPPLEMENTAL",
+               "SPORT_EVENT"
+              ]
+             }
+            },
+            "pinotStandardEpisodic": {
+             "base": {
+              "canHandleEntityKinds": [
+               "MOVIE",
+               "SHOW",
+               "EPISODE",
+               "SEASON",
+               "SUPPLEMENTAL",
+               "SPORT_EVENT"
+              ]
+             }
+            },
+            "pinotEpisodicPodcast": {
+             "base": {
+              "canHandleEntityKinds": [
+               "MOVIE",
+               "SHOW",
+               "EPISODE",
+               "SEASON",
+               "SUPPLEMENTAL",
+               "SPORT_EVENT"
+              ]
+             }
+            },
+            "pinotCuratedStandardEpisodic": {
+             "base": {
+              "canHandleEntityKinds": [
+               "MOVIE",
+               "SHOW",
+               "EPISODE",
+               "SEASON",
+               "SUPPLEMENTAL",
+               "SPORT_EVENT"
+              ]
+             }
+            },
+            "pinotCuratedPodcastEpisodic": {
+             "base": {
+              "canHandleEntityKinds": [
+               "MOVIE",
+               "SHOW",
+               "EPISODE",
+               "SEASON",
+               "SUPPLEMENTAL",
+               "SPORT_EVENT"
+              ]
+             }
+            },
+            "pinotTimelyStandardEpisodic": {
+             "base": {
+              "canHandleEntityKinds": [
+               "MOVIE",
+               "SHOW",
+               "EPISODE",
+               "SEASON",
+               "SUPPLEMENTAL",
+               "SPORT_EVENT"
+              ]
+             }
+            },
+            "pinotTimelyPodcastEpisodic": {
+             "base": {
+              "canHandleEntityKinds": [
+               "MOVIE",
+               "SHOW",
+               "EPISODE",
+               "SEASON",
+               "SUPPLEMENTAL",
+               "SPORT_EVENT"
+              ]
+             }
+            },
+            "pinotStandardCloudAppIcon": {
+             "base": {
+              "canHandleEntityKinds": [
+               "GAME"
+              ]
+             }
+            },
+            "pinotStandardMobileAppIcon": {
+             "base": {
+              "canHandleEntityKinds": [
+               "GAME"
+              ]
+             }
+            }
+           },
+           "maxTotalEntities": 150
+          }
+         },
+         "pinotCharacter": {
+          "base": {
+           "capabilitiesByEntityTreatment": {
+            "pinotCharacterCircle": {
+             "base": {
+              "canHandleEntityKinds": [
+               "CHARACTER"
+              ]
+             }
+            }
+           },
+           "maxTotalEntities": 150
+          }
+         },
+         "pinotEpisodicPodcast": {
+          "base": {
+           "capabilitiesByEntityTreatment": {
+            "pinotEpisodicPodcast": {
+             "base": {
+              "canHandleEntityKinds": [
+               "MOVIE",
+               "SHOW",
+               "EPISODE",
+               "SEASON",
+               "SUPPLEMENTAL",
+               "SPORT_EVENT"
+              ]
+             }
+            },
+            "pinotCuratedPodcastEpisodic": {
+             "base": {
+              "canHandleEntityKinds": [
+               "MOVIE",
+               "SHOW",
+               "EPISODE",
+               "SEASON",
+               "SUPPLEMENTAL",
+               "SPORT_EVENT"
+              ]
+             }
+            },
+            "pinotTimelyPodcastEpisodic": {
+             "base": {
+              "canHandleEntityKinds": [
+               "MOVIE",
+               "SHOW",
+               "EPISODE",
+               "SEASON",
+               "SUPPLEMENTAL",
+               "SPORT_EVENT"
+              ]
+             }
+            }
+           },
+           "maxTotalEntities": 150
+          }
+         },
+         "pinotStandardChannel": {
+          "base": {
+           "capabilitiesByEntityTreatment": {
+            "pinotStandardChannel": {
+             "base": {
+              "canHandleEntityKinds": [
+               "CHANNEL"
+              ]
+             }
+            }
+           },
+           "maxTotalEntities": 150
+          }
+         }
+        }
+       }
+      },
+      "pinotGallery": {
+       "base": {
+        "capabilitiesBySectionTreatment": {
+         "pinotCreatorHome": {
+          "base": {
+           "capabilitiesByEntityTreatment": {
+            "pinotStandardBoxshot": {
+             "base": {
+              "canHandleEntityKinds": [
+               "MOVIE",
+               "SHOW",
+               "EPISODE",
+               "SEASON",
+               "SUPPLEMENTAL",
+               "SPORT_EVENT"
+              ]
+             }
+            },
+            "pinotStandardCloudAppIcon": {
+             "base": {
+              "canHandleEntityKinds": [
+               "GAME"
+              ]
+             }
+            },
+            "pinotStandardMobileAppIcon": {
+             "base": {
+              "canHandleEntityKinds": [
+               "GAME"
+              ]
+             }
+            },
+            "pinotChannelBoxshot": {
+             "base": {
+              "canHandleEntityKinds": [
+               "CHANNEL"
+              ]
+             }
+            }
+           },
+           "maxTotalEntities": 300
+          }
+         },
+         "pinotStandard": {
+          "base": {
+           "capabilitiesByEntityTreatment": {
+            "pinotStandardBoxshot": {
+             "base": {
+              "canHandleEntityKinds": [
+               "MOVIE",
+               "SHOW",
+               "EPISODE",
+               "SEASON",
+               "SUPPLEMENTAL",
+               "SPORT_EVENT"
+              ]
+             }
+            },
+            "pinotStandardCloudAppIcon": {
+             "base": {
+              "canHandleEntityKinds": [
+               "GAME"
+              ]
+             }
+            },
+            "pinotStandardMobileAppIcon": {
+             "base": {
+              "canHandleEntityKinds": [
+               "GAME"
+              ]
+             }
+            },
+            "pinotChannelBoxshot": {
+             "base": {
+              "canHandleEntityKinds": [
+               "CHANNEL"
+              ]
+             }
+            }
+           },
+           "maxTotalEntities": 300
+          }
+         }
+        }
+       }
+      },
+      "pinotList": {
+       "base": {
+        "capabilitiesBySectionTreatment": {
+         "pinotSuggestions": {
+          "base": {
+           "capabilitiesByEntityTreatment": {
+            "pinotSuggestion": {
+             "base": {
+              "canHandleEntityKinds": [
+               "AUTOCOMPLETE",
+               "MOVIE",
+               "SHOW",
+               "EPISODE",
+               "SEASON",
+               "SUPPLEMENTAL",
+               "SPORT_EVENT",
+               "CHARACTER",
+               "GENERIC_CONTAINER",
+               "GENRE",
+               "PERSON"
+              ]
+             }
+            }
+           },
+           "maxTotalEntities": 100
+          }
+         }
+        }
+       }
+      }
+     },
+     "maxTotalSections": 24
+    },
+    "canHandleComplexSectionId": true,
+    "canSupportPreLaunchGames": true
+   },
+   "session": {
+    "id": "2a2e8195-bdeb-4c68-acf4-895e74035e90"
+   }
+  },
+  "searchTerm": "",
+  "endCursor": null,
+  "eddEnabled": false
+ }
+}

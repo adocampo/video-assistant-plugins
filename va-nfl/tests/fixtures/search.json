@@ -1,0 +1,291 @@
+{
+ "data": {
+  "page": {
+   "sections": {
+    "edges": [
+     {
+      "__typename": "PinotSectionEdge",
+      "node": {
+       "__typename": "PinotGallerySection",
+       "_id": "gnNQaW5vdEdhbGxlcnlTZWN0aW9uv25waW5vdFNlY3Rpb25JZHigZXlKd1lXZGxTV1FpT2lKUVUxODFZV0ZoTVRrek9DMWhZVEJqTFRRek1qVXRPV1JrT0MxaE5EazVZMk16TkRreE9UVmZUREpmVGpFd0lpd2ljMlZqZEdsdmJrbGtJam9pTWpVNU5URmtNV1V0WVdNMk1TMDBOak5sTFdFeFl6Y3RPVEJqTmpBelpHTmtaalZpSWl3aWFXUjRJam94ZlE9Pf8",
+       "displayString": "Películas y series",
+       "entities": {
+        "__typename": "PinotEntityConnection",
+        "edges": [
+         {
+          "__typename": "PinotEntityEdge",
+          "node": {
+           "__typename": "PinotStandardBoxshotEntityTreatment",
+           "contextualArtwork": {
+            "__typename": "PinotContextualArtwork",
+            "allArtworksByEventState": null,
+            "artwork": {
+             "__typename": "Image",
+             "height": 192,
+             "key": "sdp|d78e3070-5303-11ec-9e61-0e5f585f4c23|es-ES|pVo|81509720",
+             "url": "https://occ-0-8475-5573.1.nflxso.net/dnm/api/v6/0Eb3NfBIvubYFEExIfxGad4Rm2s/AAAABX6E8PZZx6Ekfi8gr9BUARpVwjePQyxqPk0Waa-RYVItnqNIL4ScAa5e9BmhZCOnJf19LWtzF4T3cBoWRfB24bN6fl_bG7IOuu8.webp?r=c62",
+             "width": 342
+            },
+            "imageCongruenceContext": null,
+            "_id": "gnZQaW5vdENvbnRleHR1YWxBcnR3b3Jrv21hd2FyZENhbXBhaWdu9m9ldmlkZW5jZUNvbnRleHR5AVBDbWhsZVVweVRHNVNOV05IVldsUGFVcHFZakkxYldGWFpHbFpXRTVzV2tOSmMwbHRjM1ZhTW14clNXcHZhV015Vm1oamJVNXZXakpHYzJKSFZubGxWMmgyWWxkVmFVeERTbkpNYlU1MlltNVNiR0p1VWxWbFdFSnNTV3B2YVZadGJHdGFWemhwWmxFdUxoSkFDZzRLQjBvRkNPTEVuaVlWVHVJYlB3b09DZ2RLQlFqWTB1MG1GYmlGQWo0S0Rnb0hTZ1VJeHZEVkpoV0R3K2s5Q2c0S0Iwb0ZDTi9YenlZVnZFSGJQU0pOQ2k1UVUxODFZV0ZoTVRrek9DMWhZVEJqTFRRek1qVXRPV1JrT0MxaE5EazVZMk16TkRreE9UVmZUREpmVGpFd0VBRWFHWm9CRmhJU0NoQnNZU0JqWVhOaElHUmxJSEJoY0dWc0tBRT1oZ3JvdXBMb2P2dmltYWdlQ29uZ3J1ZW5jZUNvbnRleHT2ZmxvY2FsZWVlcy1FU291bmlmaWVkRW50aXR5SWRuVmlkZW86ODAxOTIwOTj_"
+           },
+           "displayString": "La casa de papel",
+           "id": "standardBoxshot_Video:80192098_25951d1e-ac61-463e-a1c7-90c603dcdf5b",
+           "unifiedEntity": {
+            "__typename": "Show",
+            "unifiedEntityId": "Video:80192098",
+            "contentAdvisory": {
+             "__typename": "ContentAdvisory",
+             "maturityLevel": 110
+            },
+            "contentMetadata": {
+             "__typename": "ContentMetadata",
+             "contentLabelMetadata": {
+              "__typename": "PinotContentLabelMetadata",
+              "iconId": "",
+              "text": "Serie"
+             }
+            },
+            "currentEpisode": {
+             "__typename": "Episode",
+             "bookmark": null,
+             "playbackEntityRedirect": {
+              "__typename": "PlaybackEntityRedirect",
+              "target": null
+             },
+             "releaseYear": 2017,
+             "runtimeSec": 4810,
+             "videoId": 80192300
+            },
+            "nextEventWindow": null,
+            "numSeasonsLabel": "5 partes",
+            "releaseYear": 2017,
+            "seasons": {
+             "__typename": "SeasonsConnection",
+             "totalCount": 5
+            },
+            "videoId": 80192098
+           },
+           "onPress": null,
+           "loggingData": {
+            "__typename": "PinotEntityLoggingData",
+            "contextualMetadataToken": null
+           }
+          },
+          "cursor": "MA=="
+         },
+         {
+          "__typename": "PinotEntityEdge",
+          "node": {
+           "__typename": "PinotStandardBoxshotEntityTreatment",
+           "contextualArtwork": {
+            "__typename": "PinotContextualArtwork",
+            "allArtworksByEventState": null,
+            "artwork": {
+             "__typename": "Image",
+             "height": 192,
+             "key": "sdp|f91907d0-3330-11f1-a284-0affd061c2fb|es-ES|pVo|81759581",
+             "url": "https://occ-0-8475-5573.1.nflxso.net/dnm/api/v6/0Eb3NfBIvubYFEExIfxGad4Rm2s/AAAABeF0gNvHg0KLfTDL0mqacugQRNqhEqvSpSfTokdeTwvcUMFbMPn8ouefW9rZyTVJHL3l1MqYsG_1imdpRWMu9Wedc9pPeo9X32M.webp?r=1fc",
+             "width": 342
+            },
+            "imageCongruenceContext": null,
+            "_id": "gnZQaW5vdENvbnRleHR1YWxBcnR3b3Jrv21hd2FyZENhbXBhaWdu9m9ldmlkZW5jZUNvbnRleHR5AVBDbWhsZVVweVRHNVNOV05IVldsUGFVcHFZakkxYldGWFpHbFpXRTVzV2tOSmMwbHRjM1ZhTW14clNXcHZhV015Vm1oamJVNXZXakpHYzJKSFZubGxWMmgyWWxkVmFVeERTbkpNYlU1MlltNVNiR0p1VWxWbFdFSnNTV3B2YVZadGJHdGFWemhwWmxFdUxoSkFDZzRLQjBvRkNPTEVuaVlWVHVJYlB3b09DZ2RLQlFqWTB1MG1GYmlGQWo0S0Rnb0hTZ1VJeHZEVkpoV0R3K2s5Q2c0S0Iwb0ZDTi9YenlZVnZFSGJQU0pOQ2k1UVUxODFZV0ZoTVRrek9DMWhZVEJqTFRRek1qVXRPV1JrT0MxaE5EazVZMk16TkRreE9UVmZUREpmVGpFd0VBRWFHWm9CRmhJU0NoQnNZU0JqWVhOaElHUmxJSEJoY0dWc0tBRT1oZ3JvdXBMb2P2dmltYWdlQ29uZ3J1ZW5jZUNvbnRleHT2ZmxvY2FsZWVlcy1FU291bmlmaWVkRW50aXR5SWRuVmlkZW86ODIxNTIzNDn_"
+           },
+           "displayString": "Berlín y la dama del armiño",
+           "id": "standardBoxshot_Video:82152349_25951d1e-ac61-463e-a1c7-90c603dcdf5b",
+           "unifiedEntity": {
+            "__typename": "Show",
+            "unifiedEntityId": "Video:82152349",
+            "contentAdvisory": {
+             "__typename": "ContentAdvisory",
+             "maturityLevel": 110
+            },
+            "contentMetadata": {
+             "__typename": "ContentMetadata",
+             "contentLabelMetadata": {
+              "__typename": "PinotContentLabelMetadata",
+              "iconId": "",
+              "text": "Serie"
+             }
+            },
+            "currentEpisode": {
+             "__typename": "Episode",
+             "bookmark": null,
+             "playbackEntityRedirect": {
+              "__typename": "PlaybackEntityRedirect",
+              "target": null
+             },
+             "releaseYear": 2026,
+             "runtimeSec": 3320,
+             "videoId": 81765713
+            },
+            "nextEventWindow": null,
+            "numSeasonsLabel": "Miniserie",
+            "releaseYear": 2026,
+            "seasons": {
+             "__typename": "SeasonsConnection",
+             "totalCount": 1
+            },
+            "videoId": 82152349
+           },
+           "onPress": null,
+           "loggingData": {
+            "__typename": "PinotEntityLoggingData",
+            "contextualMetadataToken": null
+           }
+          },
+          "cursor": "MQ=="
+         },
+         {
+          "__typename": "PinotEntityEdge",
+          "node": {
+           "__typename": "PinotStandardBoxshotEntityTreatment",
+           "contextualArtwork": {
+            "__typename": "PinotContextualArtwork",
+            "allArtworksByEventState": null,
+            "artwork": {
+             "__typename": "Image",
+             "height": 192,
+             "key": "sdp|6efefce0-26a5-11f1-973d-1212690f1b9f|es-ES|pVo|81586658",
+             "url": "https://occ-0-8475-5573.1.nflxso.net/dnm/api/v6/0Eb3NfBIvubYFEExIfxGad4Rm2s/AAAABdkWipMbLOsJ4-32osr78RzGLlz46EsxI6RWfVpNZSXn3FzU5lvt2OKPG8I02jBjK6dbhW0zd8Iqg5_YO-hMlxQAQfz4mgo-8c0.webp?r=477",
+             "width": 342
+            },
+            "imageCongruenceContext": null,
+            "_id": "gnZQaW5vdENvbnRleHR1YWxBcnR3b3Jrv21hd2FyZENhbXBhaWdu9m9ldmlkZW5jZUNvbnRleHR5AVBDbWhsZVVweVRHNVNOV05IVldsUGFVcHFZakkxYldGWFpHbFpXRTVzV2tOSmMwbHRjM1ZhTW14clNXcHZhV015Vm1oamJVNXZXakpHYzJKSFZubGxWMmgyWWxkVmFVeERTbkpNYlU1MlltNVNiR0p1VWxWbFdFSnNTV3B2YVZadGJHdGFWemhwWmxFdUxoSkFDZzRLQjBvRkNPTEVuaVlWVHVJYlB3b09DZ2RLQlFqWTB1MG1GYmlGQWo0S0Rnb0hTZ1VJeHZEVkpoV0R3K2s5Q2c0S0Iwb0ZDTi9YenlZVnZFSGJQU0pOQ2k1UVUxODFZV0ZoTVRrek9DMWhZVEJqTFRRek1qVXRPV1JrT0MxaE5EazVZMk16TkRreE9UVmZUREpmVGpFd0VBRWFHWm9CRmhJU0NoQnNZU0JqWVhOaElHUmxJSEJoY0dWc0tBRT1oZ3JvdXBMb2P2dmltYWdlQ29uZ3J1ZW5jZUNvbnRleHT2ZmxvY2FsZWVlcy1FU291bmlmaWVkRW50aXR5SWRuVmlkZW86ODE1ODY2NTf_"
+           },
+           "displayString": "Berlín y las joyas de París",
+           "id": "standardBoxshot_Video:81586657_25951d1e-ac61-463e-a1c7-90c603dcdf5b",
+           "unifiedEntity": {
+            "__typename": "Show",
+            "unifiedEntityId": "Video:81586657",
+            "contentAdvisory": {
+             "__typename": "ContentAdvisory",
+             "maturityLevel": 80
+            },
+            "contentMetadata": {
+             "__typename": "ContentMetadata",
+             "contentLabelMetadata": {
+              "__typename": "PinotContentLabelMetadata",
+              "iconId": "",
+              "text": "Serie"
+             }
+            },
+            "currentEpisode": {
+             "__typename": "Episode",
+             "bookmark": null,
+             "playbackEntityRedirect": {
+              "__typename": "PlaybackEntityRedirect",
+              "target": null
+             },
+             "releaseYear": 2023,
+             "runtimeSec": 3466,
+             "videoId": 81586786
+            },
+            "nextEventWindow": null,
+            "numSeasonsLabel": "Miniserie",
+            "releaseYear": 2023,
+            "seasons": {
+             "__typename": "SeasonsConnection",
+             "totalCount": 1
+            },
+            "videoId": 81586657
+           },
+           "onPress": null,
+           "loggingData": {
+            "__typename": "PinotEntityLoggingData",
+            "contextualMetadataToken": null
+           }
+          },
+          "cursor": "Mg=="
+         },
+         {
+          "__typename": "PinotEntityEdge",
+          "node": {
+           "__typename": "PinotStandardBoxshotEntityTreatment",
+           "contextualArtwork": {
+            "__typename": "PinotContextualArtwork",
+            "allArtworksByEventState": null,
+            "artwork": {
+             "__typename": "Image",
+             "height": 192,
+             "key": "sdp|5a827200-3673-11ec-a499-0e23ae8a2087|es-ES",
+             "url": "https://occ-0-8475-5573.1.nflxso.net/dnm/api/v6/0Eb3NfBIvubYFEExIfxGad4Rm2s/AAAABel3_Ffvjd9R1AMgQ2BT372qRGL_dVgBEQpk6rrh6LKiraxu8XZZNnAAjB9WjqCnz_2vQ6_7_uUDjQ5L1kzvvCyS367Eh5rEJjo.webp?r=2a7",
+             "width": 342
+            },
+            "imageCongruenceContext": null,
+            "_id": "gnZQaW5vdENvbnRleHR1YWxBcnR3b3Jrv21hd2FyZENhbXBhaWdu9m9ldmlkZW5jZUNvbnRleHR5AVBDbWhsZVVweVRHNVNOV05IVldsUGFVcHFZakkxYldGWFpHbFpXRTVzV2tOSmMwbHRjM1ZhTW14clNXcHZhV015Vm1oamJVNXZXakpHYzJKSFZubGxWMmgyWWxkVmFVeERTbkpNYlU1MlltNVNiR0p1VWxWbFdFSnNTV3B2YVZadGJHdGFWemhwWmxFdUxoSkFDZzRLQjBvRkNPTEVuaVlWVHVJYlB3b09DZ2RLQlFqWTB1MG1GYmlGQWo0S0Rnb0hTZ1VJeHZEVkpoV0R3K2s5Q2c0S0Iwb0ZDTi9YenlZVnZFSGJQU0pOQ2k1UVUxODFZV0ZoTVRrek9DMWhZVEJqTFRRek1qVXRPV1JrT0MxaE5EazVZMk16TkRreE9UVmZUREpmVGpFd0VBRWFHWm9CRmhJU0NoQnNZU0JqWVhOaElHUmxJSEJoY0dWc0tBRT1oZ3JvdXBMb2P2dmltYWdlQ29uZ3J1ZW5jZUNvbnRleHT2ZmxvY2FsZWVlcy1FU291bmlmaWVkRW50aXR5SWRuVmlkZW86ODE0ODgyMTb_"
+           },
+           "displayString": "La casa de papel: de Tokio a Berlín",
+           "id": "standardBoxshot_Video:81488216_25951d1e-ac61-463e-a1c7-90c603dcdf5b",
+           "unifiedEntity": {
+            "__typename": "Show",
+            "unifiedEntityId": "Video:81488216",
+            "contentAdvisory": {
+             "__typename": "ContentAdvisory",
+             "maturityLevel": 110
+            },
+            "contentMetadata": {
+             "__typename": "ContentMetadata",
+             "contentLabelMetadata": {
+              "__typename": "PinotContentLabelMetadata",
+              "iconId": "",
+              "text": "Serie"
+             }
+            },
+            "currentEpisode": {
+             "__typename": "Episode",
+             "bookmark": {
+              "__typename": "VideoBookmark",
+              "position": 509.0
+             },
+             "playbackEntityRedirect": {
+              "__typename": "PlaybackEntityRedirect",
+              "target": null
+             },
+             "releaseYear": 2021,
+             "runtimeSec": 3099,
+             "videoId": 81488260
+            },
+            "nextEventWindow": null,
+            "numSeasonsLabel": "2 temporadas",
+            "releaseYear": 2021,
+            "seasons": {
+             "__typename": "SeasonsConnection",
+             "totalCount": 2
+            },
+            "videoId": 81488216
+           },
+           "onPress": null,
+           "loggingData": {
+            "__typename": "PinotEntityLoggingData",
+            "contextualMetadataToken": null
+           }
+          },
+          "cursor": "Mw=="
+         }
+        ],
+        "pageInfo": {
+         "__typename": "PageInfo",
+         "endCursor": "NDc=",
+         "hasNextPage": true
+        },
+        "totalCount": 298
+       },
+       "eventListeners": [],
+       "id": "eyJwYWdlSWQiOiJQU181YWFhMTkzOC1hYTBjLTQzMjUtOWRkOC1hNDk5Y2MzNDkxOTVfTDJfTjEwIiwic2VjdGlvbklkIjoiMjU5NTFkMWUtYWM2MS00NjNlLWExYzctOTBjNjAzZGNkZjViIiwiaWR4IjotOTk5fQ==",
+       "loggingData": {
+        "__typename": "PinotSectionLoggingData",
+        "sectionLoggingId": "eyJwYWdlSWQiOiJQU181YWFhMTkzOC1hYTBjLTQzMjUtOWRkOC1hNDk5Y2MzNDkxOTVfTDJfTjEwIiwic2VjdGlvbklkIjoiMjU5NTFkMWUtYWM2MS00NjNlLWExYzctOTBjNjAzZGNkZjViIiwiaWR4IjotOTk5fQ==",
+        "trackId": 288590146
+       },
+       "sectionTreatment": {
+        "__typename": "PinotStandardSectionTreatment"
+       },
+       "version": "1"
+      }
+     }
+    ]
+   }
+  }
+ }
+}

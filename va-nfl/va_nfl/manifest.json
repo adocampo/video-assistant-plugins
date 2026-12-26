@@ -1,0 +1,26 @@
+{
+  "domain": "va_nfl",
+  "name": "Netflix",
+  "description": "Netflix: movies and series from your account (no live TV — Netflix has none). You sign in once here, in Video Assistant: the plugin keeps the session and renews it, and never asks for it on each device. v0.1 is the catalogue (search and ficha); playback rides the device's own browser and is the next step.",
+  "version": "0.1.0",
+  "icon": "icon.png",
+  "provides": ["search"],
+  "stage": "experimental",
+  "config": [
+    {
+      "key": "email",
+      "type": "text",
+      "label": "Netflix account (email)",
+      "required": false,
+      "help": "One account for the whole house. The catalogue is read with this session; each device plays with its own browser session."
+    },
+    {
+      "key": "password",
+      "type": "password",
+      "label": "Netflix password",
+      "required": false,
+      "help": "Sealed in the plugin's own vault (AES-GCM, key in the data dir) — it does not stay in the database. If Netflix ever asks for a code or a captcha, the plugin cannot answer it and will say so."
+    }
+  ],
+  "documentation": "https://github.com/adocampo/video-assistant-plugins/tree/main/va-nfl"
+}

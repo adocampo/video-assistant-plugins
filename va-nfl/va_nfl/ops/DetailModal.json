@@ -1,0 +1,28 @@
+{
+ "operationName": "DetailModal",
+ "extensions": {
+  "persistedQuery": {
+   "id": "42535bbd-83bd-4498-8534-02516dce0ca2",
+   "version": 102
+  }
+ },
+ "variables": {
+  "enableEntityCapabilityStates": false,
+  "provideCanonicalEntityView": true,
+  "loceEnabled": true,
+  "includeUnlockButton": false,
+  "minimizeUnlockButtonEvidence": false,
+  "opaqueImageFormat": "WEBP",
+  "transparentImageFormat": "WEBP",
+  "videoMerchEnabled": true,
+  "fetchPromoVideoOverride": false,
+  "hasPromoVideoOverride": true,
+  "promoVideoId": 0,
+  "videoMerchContext": "BROWSE",
+  "isLiveEpisodic": false,
+  "includeCroppedLogo": false,
+  "artworkContext": {},
+  "textEvidenceUiContext": "ODP",
+  "unifiedEntityId": "Video:70298433"
+ }
+}

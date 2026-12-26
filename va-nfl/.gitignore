@@ -1,0 +1,13 @@
+# La sesión de Netflix del dueño: NUNCA viaja (patrón .movistar-creds)
+.netflix-creds
+__pycache__/
+*.egg-info/
+.pytest_cache/
+probe-out/
+
+# el banco del CDM (ruta C, aparcada): fuente y scripts viajan; los
+# binarios y los volcados de memoria no
+tools/cdm-shim/va_extract
+tools/cdm-shim/scan_out/
+tools/cdm-shim/*.bin
+tools/cdm-shim/*.der

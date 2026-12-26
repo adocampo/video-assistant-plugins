@@ -1,0 +1,337 @@
+{
+ "data": {
+  "unifiedEntities": [
+   {
+    "title": "Stranger Things",
+    "contextualSynopsis": {
+     "__typename": "ContextualSynopsis",
+     "evidenceKey": "synopsis|726979963303034883|es-ES|pWj",
+     "text": "Bienvenidos a Hawkins (Indiana), un pueblo que esconde grandes secretos: avistamientos extraños, conjuras gubernamentales y una fuerza tenebrosa que lo pone todo del revés."
+    },
+    "boxart": {
+     "__typename": "Image",
+     "available": true,
+     "focalPoint": null,
+     "height": 192,
+     "key": "sdp|200c5bb0-d5f5-11f0-b7ec-0ec3c93fb675|es-ES",
+     "status": "RESOLVED",
+     "url": "https://occ-0-8475-5573.1.nflxso.net/dnm/api/v6/0Eb3NfBIvubYFEExIfxGad4Rm2s/AAAABYyeVq8tOX-Ff1JrXuIz-jYMGlEez-cglh1Fs8FBJ2enSNW_nKjXkWQNobplAsqM0_74JpqMf8cghLdAKenBxtYE_05cDiPyIvs.jpg?r=dce",
+     "width": 342
+    },
+    "storyArt": {
+     "__typename": "Image",
+     "available": true,
+     "focalPoint": {
+      "__typename": "Point",
+      "x": 0.4885,
+      "y": 0.3968
+     },
+     "height": 477,
+     "key": "StoryArt|1ff79b30-d5f5-11f0-820e-128e4f2ec605|en",
+     "status": "RESOLVED",
+     "url": "https://occ-0-8475-5573.1.nflxso.net/dnm/api/v6/E8vDc_W8CLv7-yMQu8KMEC7Rrr8/AAAABefZx5EAPae-h4-pj056aOH9zmLVgj8GdNsm3awphHT1HLaeNVii3sjT560FvetBqs1sPUXpmLQmQGrccapSPOSdKcau7y4ddJJC.webp?r=1d9",
+     "width": 848
+    },
+    "latestYear": 2025,
+    "contentAdvisory": {
+     "__typename": "ContentAdvisory",
+     "boardId": 8602,
+     "boardName": "Spain",
+     "certificationRatingId": 8626,
+     "certificationValue": "16+",
+     "i18nReasonsText": "violencia, miedo",
+     "maturityDescription": "No recomendada para menores de 16 años",
+     "maturityLevel": 110,
+     "reasons": [
+      {
+       "__typename": "ContentAdvisoryReason",
+       "iconId": 8630,
+       "level": "",
+       "text": "violencia"
+      },
+      {
+       "__typename": "ContentAdvisoryReason",
+       "iconId": 8637,
+       "level": "",
+       "text": "miedo"
+      }
+     ],
+     "videoSpecificRatingReason": null
+    },
+    "cast": {
+     "__typename": "PersonConnection",
+     "edges": [
+      {
+       "__typename": "PersonEdge",
+       "cursor": "MA==",
+       "node": {
+        "__typename": "Person",
+        "name": "Winona Ryder",
+        "personId": 81117
+       }
+      },
+      {
+       "__typename": "PersonEdge",
+       "cursor": "MQ==",
+       "node": {
+        "__typename": "Person",
+        "name": "David Harbour",
+        "personId": 30074539
+       }
+      },
+      {
+       "__typename": "PersonEdge",
+       "cursor": "Mg==",
+       "node": {
+        "__typename": "Person",
+        "name": "Millie Bobby Brown",
+        "personId": 40080328
+       }
+      },
+      {
+       "__typename": "PersonEdge",
+       "cursor": "Mw==",
+       "node": {
+        "__typename": "Person",
+        "name": "Finn Wolfhard",
+        "personId": 40080327
+       }
+      },
+      {
+       "__typename": "PersonEdge",
+       "cursor": "NA==",
+       "node": {
+        "__typename": "Person",
+        "name": "Gaten Matarazzo",
+        "personId": 40080425
+       }
+      },
+      {
+       "__typename": "PersonEdge",
+       "cursor": "NQ==",
+       "node": {
+        "__typename": "Person",
+        "name": "Caleb McLaughlin",
+        "personId": 40080241
+       }
+      },
+      {
+       "__typename": "PersonEdge",
+       "cursor": "Ng==",
+       "node": {
+        "__typename": "Person",
+        "name": "Noah Schnapp",
+        "personId": 40013337
+       }
+      },
+      {
+       "__typename": "PersonEdge",
+       "cursor": "Nw==",
+       "node": {
+        "__typename": "Person",
+        "name": "Sadie Sink",
+        "personId": 40007740
+       }
+      },
+      {
+       "__typename": "PersonEdge",
+       "cursor": "OA==",
+       "node": {
+        "__typename": "Person",
+        "name": "Natalia Dyer",
+        "personId": 40080329
+       }
+      },
+      {
+       "__typename": "PersonEdge",
+       "cursor": "OQ==",
+       "node": {
+        "__typename": "Person",
+        "name": "Charlie Heaton",
+        "personId": 40080224
+       }
+      },
+      {
+       "__typename": "PersonEdge",
+       "cursor": "MTA=",
+       "node": {
+        "__typename": "Person",
+        "name": "Joe Keery",
+        "personId": 40084216
+       }
+      },
+      {
+       "__typename": "PersonEdge",
+       "cursor": "MTE=",
+       "node": {
+        "__typename": "Person",
+        "name": "Maya Hawke",
+        "personId": 40197835
+       }
+      },
+      {
+       "__typename": "PersonEdge",
+       "cursor": "MTI=",
+       "node": {
+        "__typename": "Person",
+        "name": "Brett Gelman",
+        "personId": 30148014
+       }
+      },
+      {
+       "__typename": "PersonEdge",
+       "cursor": "MTM=",
+       "node": {
+        "__typename": "Person",
+        "name": "Priah Ferguson",
+        "personId": 40181927
+       }
+      },
+      {
+       "__typename": "PersonEdge",
+       "cursor": "MTQ=",
+       "node": {
+        "__typename": "Person",
+        "name": "Dacre Montgomery",
+        "personId": 40093263
+       }
+      },
+      {
+       "__typename": "PersonEdge",
+       "cursor": "MTU=",
+       "node": {
+        "__typename": "Person",
+        "name": "Cara Buono",
+        "personId": 12609
+       }
+      },
+      {
+       "__typename": "PersonEdge",
+       "cursor": "MTY=",
+       "node": {
+        "__typename": "Person",
+        "name": "Matthew Modine",
+        "personId": 64636
+       }
+      },
+      {
+       "__typename": "PersonEdge",
+       "cursor": "MTc=",
+       "node": {
+        "__typename": "Person",
+        "name": "Paul Reiser",
+        "personId": 77279
+       }
+      },
+      {
+       "__typename": "PersonEdge",
+       "cursor": "MTg=",
+       "node": {
+        "__typename": "Person",
+        "name": "Sean Astin",
+        "personId": 3553
+       }
+      },
+      {
+       "__typename": "PersonEdge",
+       "cursor": "MTk=",
+       "node": {
+        "__typename": "Person",
+        "name": "Jamie Campbell Bower",
+        "personId": 30076875
+       }
+      },
+      {
+       "__typename": "PersonEdge",
+       "cursor": "MjA=",
+       "node": {
+        "__typename": "Person",
+        "name": "Linda Hamilton",
+        "personId": 38771
+       }
+      },
+      {
+       "__typename": "PersonEdge",
+       "cursor": "MjE=",
+       "node": {
+        "__typename": "Person",
+        "name": "Nell Fisher",
+        "personId": 60607930
+       }
+      },
+      {
+       "__typename": "PersonEdge",
+       "cursor": "MjI=",
+       "node": {
+        "__typename": "Person",
+        "name": "Jake Connelly",
+        "personId": 70612739
+       }
+      }
+     ],
+     "pageInfo": {
+      "__typename": "PageInfo",
+      "hasNextPage": false
+     }
+    },
+    "genreTags": {
+     "__typename": "GenreConnection",
+     "edges": [
+      {
+       "__typename": "GenreEdge",
+       "cursor": "MA==",
+       "node": {
+        "__typename": "Genre",
+        "genreId": 11714,
+        "name": "Series dramáticas"
+       }
+      },
+      {
+       "__typename": "GenreEdge",
+       "cursor": "MQ==",
+       "node": {
+        "__typename": "Genre",
+        "genreId": 3300242,
+        "name": "Series de ciencia ficción"
+       }
+      },
+      {
+       "__typename": "GenreEdge",
+       "cursor": "Mg==",
+       "node": {
+        "__typename": "Genre",
+        "genreId": 60951,
+        "name": "Series juveniles"
+       }
+      },
+      {
+       "__typename": "GenreEdge",
+       "cursor": "Mw==",
+       "node": {
+        "__typename": "Genre",
+        "genreId": 83059,
+        "name": "Series de terror"
+       }
+      }
+     ],
+     "pageInfo": {
+      "__typename": "PageInfo",
+      "hasNextPage": false
+     }
+    },
+    "seasons": {
+     "__typename": "SeasonsConnection",
+     "totalCount": 5
+    },
+    "isPlayable": true,
+    "unifiedEntityId": "Video:80057281",
+    "currentEpisode": {
+     "parentSeason": {
+      "numberLabel": null,
+      "episodes": null
+     }
+    }
+   }
+  ]
+ }
+}
