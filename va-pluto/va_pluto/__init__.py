@@ -728,6 +728,7 @@ class _PlutoVodProvider:
     """Base of the two VOD providers. Subclasses set ``id``/``title``/``kind``
     (``movie``/``show``: the ``contentType`` searchVODContent answers with)."""
 
+    tmdb_providers = (300,)      # TMDB's «Pluto TV» (ES): where-to-watch lands here
     kind = "movie"
 
     @property

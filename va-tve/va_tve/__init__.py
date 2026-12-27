@@ -1117,6 +1117,7 @@ class _TveVodProvider:
 
 class TveMoviesProvider(_TveVodProvider):
     id = "tve_movies"
+    tmdb_providers = (541,)      # TMDB's «rtve» (ES): where-to-watch lands here
 
     def __init__(self) -> None:
         super().__init__("movies", "RTVE Play · Movies", AGR_CINE)
@@ -1124,6 +1125,7 @@ class TveMoviesProvider(_TveVodProvider):
 
 class TveSeriesProvider(_TveVodProvider):
     id = "tve_series"
+    tmdb_providers = (541,)      # TMDB's «rtve» (ES): where-to-watch lands here
 
     def __init__(self) -> None:
         super().__init__("series", "RTVE Play · Series", AGR_SERIES)

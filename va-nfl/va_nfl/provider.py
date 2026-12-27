@@ -239,6 +239,7 @@ class _NetflixBase:
     """Shared search + ficha; the two providers differ only in `media`."""
 
     ref_prefixes = [PREFIX]
+    tmdb_providers = (8,)        # TMDB's «Netflix»: where-to-watch lands here
 
     def __init__(self, session: Session) -> None:
         self.session = session

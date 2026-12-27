@@ -594,6 +594,7 @@ class _RuntimeVodProvider:
     """Base of the two VOD providers. Subclasses set ``id``/``title``/``kind``
     (``movie``/``show``: the shelf classification the catalog splits by)."""
 
+    tmdb_providers = (1875,)     # TMDB's «Runtime» (ES): where-to-watch lands here
     kind = "movie"
 
     @property
