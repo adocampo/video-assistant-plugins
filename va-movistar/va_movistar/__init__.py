@@ -1352,6 +1352,27 @@ async def vod_catalog(kind: str) -> list[dict]:
     return out
 
 
+async def _tendencias(kind: str) -> list[dict]:
+    """The shelf that opens the portal's home for this kind — its «Tendencias»:
+    the first curated shelf of each walk (21-dic), in shelf order, deduped by
+    id. The same tiles the catalog starts with, but only the featured row:
+    this is what the hub lends to the core's showcase."""
+    n = MOVIE_SHELVES[0] if kind == "movie" else SERIES_SHELVES[0]
+    want = "Individual" if kind == "movie" else "Serie"
+    out, seen = [], set()
+    for c in await _shelf(n):
+        de = c.get("DatosEditoriales") or {}
+        if de.get("TipoContenido") != want or de.get("Id") in seen:
+            continue
+        item = _tile_item(c)
+        if item:
+            seen.add(de["Id"])
+            out.append(item)
+    if not out:
+        raise RuntimeError("movistar returned no tendencias shelf")
+    return out
+
+
 # ---- providers -------------------------------------------------------------------------------
 
 class MovistarLiveProvider:
@@ -1462,6 +1483,27 @@ class _MovistarVodProvider:
         build, so a config change takes effect on the next minute."""
         v = str(_cfg().get("continue_watching") or "on").strip().lower()
         return v not in ("off", "0", "false", "no", "n")
+
+    async def sections(self) -> list[dict]:
+        """The hub apartados this provider fills. The portal's home opens with
+        its «Tendencias» shelf, and that is what this hub shows — and lends to
+        the core's showcase row: `popular: true` is the common name the core
+        presents it under («Popular en tus servicios»), whatever the shelf is
+        called at origin."""
+        return [{"id": "tendencias", "title": "Tendencias",
+                 "main": True, "popular": True}]
+
+    async def section(self, section_id: str, limit: int,
+                      offset: int = 0) -> list[dict]:
+        if section_id != "tendencias":
+            raise LookupError(f"unknown section: {section_id}")
+        try:
+            items = await _cached(f"vod:{self.kind}:tendencias", TTL_CATALOG,
+                                  lambda: _tendencias(self.kind))
+        except Exception as e:  # noqa: BLE001 — an empty apartado beats a 500
+            log.warning("va-movistar: %s tendencias failed: %s", self.kind, e)
+            return []
+        return items[offset:offset + limit]
 
     async def search(self, query: str, limit: int) -> list[dict]:
         if not (query or "").strip():
