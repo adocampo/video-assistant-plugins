@@ -135,10 +135,26 @@ async def test_detail_maps_the_ficha():
 
 
 @pytest.mark.asyncio
-async def test_resolve_is_honest_about_playback():
+async def test_resolve_without_playback_is_honest():
+    """The browser road needs the Playback wired by register(); without it
+    the refusal says exactly that, it does not pretend to stream."""
     s = Session(Vault())
-    with pytest.raises(RuntimeError, match="device's own"):
+    with pytest.raises(RuntimeError, match="not wired"):
         await NetflixMoviesProvider(s).resolve("nf:80057281")
+
+
+@pytest.mark.asyncio
+async def test_resolve_delegates_to_the_playback_relay():
+    """With a Playback, resolve is its front: the ref rides through and the
+    relay's answer (loopback MPD + license URLs) comes back untouched."""
+    class FakePlay:
+        async def resolve(self, ref, title="", thumb="", duration=None):
+            return {"url": f"http://x/mpd?ref={ref}", "title": title}
+
+    p = NetflixMoviesProvider(Session(Vault()))
+    p.play = FakePlay()
+    out = await p.resolve("nf:80057281")
+    assert out["url"].endswith("ref=nf:80057281")
 
 
 @pytest.mark.asyncio

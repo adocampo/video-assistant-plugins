@@ -243,6 +243,7 @@ class _NetflixBase:
 
     def __init__(self, session: Session) -> None:
         self.session = session
+        self.play = None            # the Playback, wired by register()
 
     async def _search_cards(self, term: str) -> list[dict]:
         if not self.session.state.get("logged_in"):
@@ -406,12 +407,25 @@ class _NetflixBase:
                 "profile": "netflix"}
 
     async def resolve(self, ref: str) -> dict:
-        """Playback is route A, not a stream — saying so is the whole point."""
-        raise RuntimeError(
-            "Netflix does not hand VA a stream: playback rides the device's own "
-            "browser (Widevine in the Echo's Chrome, signed in per device). Send "
-            f"the title's watch URL to the device web player — see "
-            f"RESEARCH-netflix.md in the plugin. Watch: {WATCH + _bare(ref)}")
+        """The browser player's road (27-dic): Shaka in the browser, the
+        plugin as courier for manifest and license (play.py — MSL wrapped,
+        the browser's own Widevine does the decrypting). Webplayer devices
+        never come here: `navigate` above routes them to netflix.com in
+        their own browser (route A), which stays the product for the Echo."""
+        if self.play is None:
+            raise RuntimeError(
+                "va-nfl playback is not wired (the plugin's register did not "
+                "run its playback half)")
+        title, thumb, dur = "", "", None
+        try:
+            d = await self.detail(ref)
+            title = d.get("title") or ""
+            thumb = d.get("poster") or ""
+            dur = (d.get("duration_ms") or 0) // 1000 or None
+        except Exception:  # a title-less play still plays
+            pass
+        return await self.play.resolve(ref, title=title, thumb=thumb,
+                                       duration=dur)
 
 
 def _episode_item(season_node: dict, sn: int, ep: dict) -> dict | None:

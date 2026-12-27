@@ -16,8 +16,11 @@ Everything here is what a browser does, done quietly:
   on startup: VA restarts without asking for the password again, and Netflix's
   own rotation of `NetflixId` is followed because we keep whatever it sets.
 
-What this does **not** do: no DRM, no license, no device emulation. Playback
-is the browser's job (route A), see RESEARCH-netflix.md.
+What this does **not** do: no CDM, no key handling, no device emulation.
+The license relay (`play.py` + `msl.py`) only wraps the browser's own
+Widevine challenge in an MSL envelope and carries the answer back — the
+decrypting happens in the browser's CDM, never here. Device playback stays
+route A (netflix.com in the renderer's own browser), see RESEARCH-netflix.md.
 """
 from __future__ import annotations
 

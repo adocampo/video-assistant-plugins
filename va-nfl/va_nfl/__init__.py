@@ -26,11 +26,12 @@ from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel
 
 from . import device
+from .play import Playback, build_play_router
 from .provider import NetflixMoviesProvider, NetflixSeriesProvider
 from .session import NetflixError, Session
 from .vault import Vault, VaultUnavailable
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 log = logging.getLogger("va-nfl")
 
@@ -220,10 +221,15 @@ def register(api) -> None:
     vault = Vault()
     session = Session(vault)
     watch: dict = {}
-    api.add_provider(NetflixMoviesProvider(session), timeout=25)
-    api.add_provider(NetflixSeriesProvider(session), timeout=25)
+    playback = Playback(session, vault)
+    movies = NetflixMoviesProvider(session)
+    series = NetflixSeriesProvider(session)
+    movies.play = series.play = playback
+    api.add_provider(movies, timeout=25)
+    api.add_provider(series, timeout=25)
     api.add_router(_build_router(api, session, vault, watch))
     api.add_router(_build_device_router(api, session, vault))
+    api.add_router(build_play_router(playback))
 
     async def startup():
         await session.restore()

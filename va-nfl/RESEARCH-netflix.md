@@ -134,6 +134,55 @@ Lo que se descartó y por qué, para que no se repita la excavación:
   ofuscados por build (`/api/v6/<hash>/<token>`). No hay nada que reutilizar
   desde un navegador normal y corriente.
 
+## ✅ 0-sexies. La ruta del navegador (27-dic) — Shaka + relay MSL, VIVA
+
+El dueño pidió que el web player de VA reproduzca Netflix como reproduce
+Movistar (27-dic). Dicho y hecho: **`resolve` ahora devuelve un MPD DASH y
+una ruta de licencia**, y el navegador reproduce con su propio Widevine.
+La ruta A (netflix.com en el navegador del render, Echo Show) sigue intacta:
+el core ya bifurcaba — dispositivos webplayer van por `playback_requirements.
+navigate`, el navegador va por `resolve`.
+
+La cadena, verificada de punta a punta (Chrome local con Widevine L3,
+`nf:81610575`): ficha → Play → Web → MPD por el relay del core → licencia
+MSL → **960px sonando en tiempo real, seek a 600 s aterriza en 605 s**.
+
+- **MSL (`va_nfl/msl.py`)**, portado de plugin.video.netflix (MIT): handshake
+  `ASYMMETRIC_WRAPPED` con RSA propio (sin mstoken), master token ~2 semanas
+  sellado en el vault (`msl_data`), ESN `NFCDCH-LX-…` generado una vez.
+  Auth = las cookies NETFLIXID de la sesión del plugin.
+- **Manifiesto**: MSL `licensedmanifest/1` *sin challenge* → snake_case. Los
+  perfiles que traga PBCS son los `*-dash` de Kodi (H264 + heaac + webvtt);
+  los `nrdjs` los rechaza con PBCS-462.
+- **El DASH (`va_nfl/dash.py`) tiene su miga, todo verificado en vivo**:
+  - El `sidx` de Netflix es una **variante propia**: timescale en +16,
+    first_offset en +24, **recuento u32 en +28** (el estándar es u16 en +26),
+    y las referencias son `(bytes, duración, flags)` — el orden del estándar
+    invertido. Con las duraciones del sidx el timeline es exacto (suma
+    10234.8 s = la película; contrastado contra `tfdt` de los fragmentos).
+  - El audio trae el sidx **vacío**: tamaños del `ssix` (parejas
+    level/size por subsegmento) y duración constante HE-AAC (2.006 s,
+    verificado con tfdt: buffered 2.01 s exacto).
+  - El init segment lo pide Shaka como **`<Initialization range=…/>` hijo de
+    SegmentList** (el formato de los Netflix-Manifests de la era Shaka); con
+    el atributo `SegmentBase@initialization` no lo ve y appenda moof sin moov
+    → 3014 a cascoporro.
+  - `mfhd.baseMediaDecodeTime` de Netflix es el número de segmento (no el
+    tiempo): el tiempo real vive en `tfdt`. Y entre el ssix y el media del
+    audio mete una caja `uuid` "Netflix" de ~97 KB que hay que saltar.
+- **Licencia (`va_nfl/play.py`)**: el challenge de Shaka viaja raw por el
+  relay del core → el plugin lo mete en sobre MSL (`pbo_licenses/router`,
+  params con `drmSessionId`/`challengeBase64`/`xid`) → Netflix responde →
+  la licencia vuelve byte a byte al CDM del navegador. **El plugin nunca ve
+  claves**: es mensajero, no descifrador (la ruta C sigue aparcada).
+  La licencia anterior se libera al empezar la siguiente (Netflix cuenta
+  licencias concurrentes).
+- **Extensión `.mpd` obligatoria** en la URL de resolve: es la señal con la
+  que el relay del core sirve DASH (dash+xml + allow-list de hosts del
+  manifiesto) en vez de pipearlo como binario.
+- El MPD sale de ~6 MB (133 k SegmentURLs con sus rangos): se construye en
+  ~2.7 s (16 cajas de índice) y se cachea con la vida del manifiesto.
+
 ## 0. Hipótesis de arquitectura (lo que decide esta investigación)
 
 El dueño quiere **lo de Movistar**: `resolve` devuelve manifiesto DASH +
