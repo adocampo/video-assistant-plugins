@@ -239,8 +239,18 @@ async def build_mpd(manifest: dict, fetch=None) -> str:
             await _segment_list(rep, fetch, urls[0]["url"], st, dur_ms)
 
     k = len(manifest.get("audio_tracks") or []) + 1
-    for tt in manifest.get("timedtexttracks") or []:
+    tttracks = manifest.get("timedtexttracks") or []
+    # Netflix models each subtitle group's «off» as a real timedtext entry
+    # carrying the group's language (forced-narrative ones aren't flagged
+    # isNoneTrack at all). The one entry that IS flagged isNoneTrack carries
+    # the localized off-word («Desactivado», «Off», …) in languageDescription,
+    # so harvest the word from there and drop every lookalike.
+    off_words = {(t.get("languageDescription") or "").strip().lower()
+                 for t in tttracks if t.get("isNoneTrack")}
+    for tt in tttracks:
         if tt.get("isNoneTrack"):
+            continue
+        if (tt.get("languageDescription") or "").strip().lower() in off_words:
             continue
         dl = tt.get("ttDownloadables") or {}
         entry = dl.get("webvtt-lssdh-ios8") or next(iter(dl.values()), None)
