@@ -3692,6 +3692,14 @@ def _discover_on() -> bool:
     return v not in ("off", "0", "false", "no", "n")
 
 
+def _showcase_on() -> bool:
+    """Default OFF (the owner, 27-dic: «en Plugin highlights salen mil
+    porquerías de youtube»): YouTube's main tab is a feed, not a showcase,
+    and lends nothing to the home's streaming row until its owner says on."""
+    v = str(_cfg().get("showcase") or "off").strip().lower()
+    return v in ("on", "1", "true", "yes", "y")
+
+
 # ---- providers ---------------------------------------------------------------------------
 
 class YoutubeProvider:
@@ -3741,6 +3749,10 @@ class YoutubeProvider:
             d: dict = {"id": sid, "title": title}
             if sid == _MAIN_SECTION:
                 d["main"] = True
+                if not _showcase_on():
+                    # the home's streaming row lends every hub's main shelf
+                    # unless the section says it isn't showcase material
+                    d["showcase"] = False
             if ms := _SECTION_MUTATIONS.get(sid):
                 d["mutations"] = [dict(m) for m in ms]
             if (sid == "continuar-viendo" and _discover_on()

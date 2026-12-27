@@ -2,7 +2,7 @@
   "domain": "vass-youtube",
   "name": "YouTube",
   "description": "YouTube without a Google API key: video search, the live streams of the channels you add (24/7 radios, events), and — with an optional Google login by TV code — your recommended home feed, subscriptions, watch-later, history, liked and continue-watching videos as sections, with row actions (quitar de Ver más tarde, unlike) and an optional watched-sync. Personal/domestic use — no downloads. If YouTube tightens extraction, the answer is updating yt-dlp.",
-  "version": "0.14.2",
+  "version": "0.14.3",
   "icon": "icon.png",
   "provides": [
     "search"
@@ -39,6 +39,13 @@
       "label": "Show in \"Continue watching\" (on / off)",
       "required": false,
       "help": "on (default): what the owner leaves half-watched here rides the home's continue-watching row (the account's own list needs a logged-in session). off: YouTube lends nothing to that row."
+    },
+    {
+      "key": "showcase",
+      "type": "text",
+      "label": "Show in \"Popular on streaming services\" (on / off)",
+      "required": false,
+      "help": "'on': the plugin's main shelf lends its posters to the home's streaming row. off (default): YouTube's feed stays out of that row."
     },
     {
       "key": "channels",
