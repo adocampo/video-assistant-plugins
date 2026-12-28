@@ -183,6 +183,40 @@ MSL → **960px sonando en tiempo real, seek a 600 s aterriza en 605 s**.
 - El MPD sale de ~6 MB (133 k SegmentURLs con sus rangos): se construye en
   ~2.7 s (16 cajas de índice) y se cachea con la vida del manifiesto.
 
+## ✅ 0-septies. El gate del EOL y su forma viva (28-dic)
+
+Tarde entera persiguiendo un `DEVICE_EOL_FINAL` en la licencia. Dos lecciones
+carísimas, ambas verificadas en vivo:
+
+1. **El CDM del perfil de pruebas estaba quemado.** El perfil Firefox de
+   pruebas (`.ff-harness-profile`) había pedido cientos de licencias; su
+   Widevine (`gmp/Linux_x86_64-gcc3/gmp-widevinecdm/id/…`) entró en lista
+   negra y TODO challenge salía EOL, pasara el mensaje el gate o no. Con el
+   perfil limpio (`ff-clean-harness`, Widevine del perfil real del dueño)
+   el mismo código reproduce y hace seek. **Antes de sospechar del mensaje,
+   mirar si `keyStatuses` llega a `usable` en el navegador de pruebas.**
+2. **La forma viva de la licencia** (capturada con un hook sobre
+   `crypto.subtle.encrypt`, que ve el envelope MSL en claro antes de
+   cifrarse): headerdata `{sender, timestamp, messageid, nonreplayable:true,
+   nonreplayableid:1, renewable:false, handshake:false, capabilities,
+   useridtoken}`; el `useridtoken` lo emite **aleProvision** (payload
+   `{"provisionRequest": "{\"ver\":1,\"scheme\":\"A128CBC-HS256\",
+   \"type\":\"SOCKETROUTER\",\"keyx\":{\"scheme\":\"CLEAR\"}}"}` en el router
+   `nq/msl_v1/nrdjs/pbo_tokens/^1.0.0/router?reqName=aleProvision`) y va
+   ligado al `mtserialnumber` del mastertoken que lo pidió: hay que
+   provisionar con el mastertoken propio (`MSLClient.provision()`), no vale
+   cosechar el del navegador. La licencia añade `drmContextId` al href del
+   manifiesto y la query lleva `reqId` + `mainContentViewableId`.
+   El manifiesto puede llevar el challenge (`challenges.default[]`) y
+   responder la licencia inline — aún no se usa inline, pero viaja.
+3. **El ESN del sitio gana**: `session.client_info()` rasca de la página el
+   ESN que Netflix asignó a la sesión y la identidad de UI (`uiversion`,
+   `client_version`, navegador/so); un ESN auto-generado con prefijo
+   inventado es un dispositivo que Netflix no conoce.
+4. Caprichos del gate: declarar `compressionalgos: ["LZW"]` hace que
+   responda comprimido (UnicodeDecodeError) → siempre `[]`. El 400 vacío del
+   router nq es un rechazo del envelope, no un error MSL.
+
 ## 0. Hipótesis de arquitectura (lo que decide esta investigación)
 
 El dueño quiere **lo de Movistar**: `resolve` devuelve manifiesto DASH +
