@@ -53,7 +53,7 @@ def _status(session: Session, vault: Vault) -> dict:
 
 
 def _build_router(api, session: Session, vault: Vault) -> APIRouter:
-    r = APIRouter()
+    r = APIRouter(prefix="/api/x-dsn", tags=["va-dsn"])
 
     class Loot(BaseModel):
         access_token: str
