@@ -217,6 +217,16 @@ async def _cached(key: str, ttl: float, fn):
     return value
 
 
+def _cached_count(key: str) -> int | None:
+    """Titles in a live cached list, None when it isn't cached: the count the
+    hub apartados announce — what VA holds in hand, asked without triggering
+    a fetch (a section that was never built announces no number, not zero)."""
+    hit = _cache.get(key)
+    if not hit or hit[0] <= time.monotonic():
+        return None
+    return len(hit[1]) if isinstance(hit[1], (list, tuple)) else None
+
+
 # ---- auth: login + delegated playback tokens ----------------------------------------
 
 class _Auth:
@@ -1485,16 +1495,33 @@ class _MovistarVodProvider:
         return v not in ("off", "0", "false", "no", "n")
 
     async def sections(self) -> list[dict]:
-        """The hub apartados this provider fills. The portal's home opens with
-        its «Tendencias» shelf, and that is what this hub shows — and lends to
-        the core's showcase row: `popular: true` is the common name the core
-        presents it under («Popular en tus servicios»), whatever the shelf is
-        called at origin."""
-        return [{"id": "tendencias", "title": "Tendencias",
+        """The hub apartados this provider fills. The full catalogue leads
+        (what Browse opens when the row is a Movistar one, and whose count
+        is the number of titles the portal serves of this kind), and the
+        portal's home opens with its «Tendencias» shelf — that is what this
+        hub shows — and lends to the core's showcase row: `popular: true`
+        is the common name the core presents it under («Popular en tus
+        servicios»), whatever the shelf is called at origin. Each apartado
+        announces its count once the shelf exists; a cold one says nothing."""
+        secs = [{"id": "catalogo", "title": "Catálogo"},
+                {"id": "tendencias", "title": "Tendencias",
                  "main": True, "popular": True}]
+        for s, key in ((secs[0], f"vod:{self.kind}:catalog"),
+                       (secs[1], f"vod:{self.kind}:tendencias")):
+            n = _cached_count(key)
+            if n:
+                s["count"] = n
+        return secs
 
     async def section(self, section_id: str, limit: int,
                       offset: int = 0) -> list[dict]:
+        if section_id == "catalogo":
+            try:
+                items = await self._catalog()
+            except Exception as e:  # noqa: BLE001 — an empty apartado beats a 500
+                log.warning("va-movistar: %s catalogue failed: %s", self.kind, e)
+                return []
+            return items[offset:offset + limit]
         if section_id != "tendencias":
             raise LookupError(f"unknown section: {section_id}")
         try:
