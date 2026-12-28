@@ -16,6 +16,8 @@ a movie as a SERIES (Harry Potter, Spain, 28-dic).
 from __future__ import annotations
 
 import logging
+import re
+import time
 
 from .session import CMS, Session
 
@@ -25,6 +27,8 @@ PREFIX = "hbo"
 ROUTE_PARAMS = {"include": "default",
                 "decorators": "viewingHistory,isFavorite,contentAction,badges"}
 SHELF_MAX = 30                  # the collections endpoint's own page cap
+SHELF_TTL = 600.0               # the route walk is good for ten minutes
+_INTERNAL = re.compile(r"(?i)hopper|immersive|hero")   # internal shelf names
 
 
 def _shows_of(collection: dict, by_id: dict) -> list[dict]:
@@ -85,6 +89,8 @@ class _HBOBase:
     def __init__(self, session: Session) -> None:
         self.session = session
         self.play = None            # the Playback, wired by register()
+        self._shelves: dict[str, dict] | None = None
+        self._shelves_t = 0.0
 
     async def search(self, query: str, limit: int = 20) -> list[dict]:
         if not self.session.state.get("logged_in"):
@@ -122,65 +128,84 @@ class _HBOBase:
             return (await self.search(query, limit + offset))[offset:offset + limit]
         return []                   # the shelves answer through sections
 
+    async def _shelf_walk(self) -> dict[str, dict]:
+        """The route walked once: {collection id: {title, cards}}.
+        Personalised shelves («para ti», «las 10 mejores hoy») only have
+        their items in the route response — the bare collections endpoint
+        answers them empty — so this walk is what the shelves fall back on."""
+        now = time.monotonic()
+        if self._shelves is not None and now - self._shelves_t < SHELF_TTL:
+            return self._shelves
+        cache: dict[str, dict] = {}
+        if self.session.state.get("logged_in"):
+            try:
+                r = await self.session.api(
+                    "GET", f"{CMS}/routes/{self.route}",
+                    params=dict(ROUTE_PARAMS,
+                                **{"page[items.size]": str(SHELF_MAX)}))
+                if r.status_code == 200:
+                    d = r.json()
+                    by_id = {e["id"]: e for e in d.get("included") or []}
+                    for c in d.get("included") or []:
+                        if c.get("type") != "collection":
+                            continue
+                        title = str((c.get("attributes") or {}).get("title") or "").strip()
+                        if not title or _INTERNAL.search(title) or c["id"] in cache:
+                            continue
+                        cards = [k for k in (_card(s, by_id) for s in _shows_of(c, by_id)) if k]
+                        if len(cards) >= 3:
+                            cache[c["id"]] = {"title": title, "cards": cards}
+            except Exception as e:  # noqa: BLE001 — an empty apartado beats a 500
+                log.warning("va-hbo: %s route failed: %s", self.route, e)
+        self._shelves, self._shelves_t = cache, now
+        return cache
+
     async def sections(self) -> list[dict]:
         """The service's own rows for this tab, as the route curates them:
         titled collections with real content become apartados, the first
         one `main` so it lends the core's showcase row."""
         if not self.session.state.get("logged_in"):
             return []
-        try:
-            r = await self.session.api(
-                "GET", f"{CMS}/routes/{self.route}",
-                params=dict(ROUTE_PARAMS, **{"page[items.size]": "10"}))
-            if r.status_code != 200:
-                return []
-            d = r.json()
-        except Exception as e:  # noqa: BLE001 — an empty apartado beats a 500
-            log.warning("va-hbo: %s route failed: %s", self.route, e)
-            return []
-        by_id = {e["id"]: e for e in d.get("included") or []}
-        out = []
-        for c in d.get("included") or []:
-            if c.get("type") != "collection":
+        walk = await self._shelf_walk()
+        out, seen = [], set()
+        for cid, shelf in walk.items():
+            if shelf["title"] in seen:
                 continue
-            title = str((c.get("attributes") or {}).get("title") or "").strip()
-            if not title:
-                continue
-            shows = _shows_of(c, by_id)
-            if len(shows) < 3:
-                continue
-            out.append({"id": c["id"], "title": title, "count": len(shows)})
+            seen.add(shelf["title"])
+            out.append({"id": cid, "title": shelf["title"],
+                        "count": len(shelf["cards"])})
         if out:
             out[0]["main"] = True
         return out
 
     async def section(self, section_id: str, limit: int,
                       offset: int = 0) -> list[dict]:
-        """One shelf, filled from the collections endpoint (its page cap is
-        thirty; past that the shelf honestly ends — the core reads a short
-        answer as the end of the row)."""
-        if not self.session.state.get("logged_in") or offset:
+        """One shelf, paged locally: the service caps a collection at
+        thirty items with no server-side offset, so we fetch the whole
+        shelf and slice — past the thirty the row honestly ends."""
+        if not self.session.state.get("logged_in"):
             return []
+        cards: list[dict] = []
         try:
             r = await self.session.api(
                 "GET", f"{CMS}/collections/{section_id}",
-                params=dict(ROUTE_PARAMS, **{"page[items.size]":
-                                             str(min(max(limit, 10), SHELF_MAX))}))
-            if r.status_code != 200:
-                return []
-            d = r.json()
+                params=dict(ROUTE_PARAMS, **{"page[items.size]": str(SHELF_MAX)}))
+            if r.status_code == 200:
+                d = r.json()
+                col = d.get("data") or {}
+                by_id = {e["id"]: e for e in d.get("included") or []}
+                by_id.setdefault(col.get("id"), col)
+                cards = [k for k in (_card(s, by_id)
+                                     for s in _shows_of(col, by_id)) if k]
         except Exception as e:  # noqa: BLE001 — an empty apartado beats a 500
             log.warning("va-hbo: collection %s failed: %s", section_id[:12], e)
-            return []
-        col = d.get("data") or {}
-        by_id = {e["id"]: e for e in d.get("included") or []}
-        by_id.setdefault(col.get("id"), col)
-        out = []
-        for show in _shows_of(col, by_id):
-            card = _card(show, by_id)
-            if card:
-                out.append(card)
-        return out[:limit]
+        if not cards:                       # personalised shelf: the route walk
+            cards = (await self._shelf_walk()).get(section_id, {}).get("cards", [])
+        else:                               # the walk sometimes knows more than
+            walk = (await self._shelf_walk()).get(section_id, {}).get("cards", [])
+            if len(walk) > len(cards):      # the endpoint's own page cap
+                cards = walk
+        return cards[offset:offset + limit]
 
     # no detail(): the ficha is painted from what resolve announces (the
     # entity's facts + playbackInfo's track list), the core's announced_card
