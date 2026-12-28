@@ -79,22 +79,33 @@ class Playback:
                 lst.append({"name": name, "language": lang, "default": False,
                             "_ad": str(x.get("role") or "") == "NARRATION"})
             if kind == "audio" and want:
-                hit = next((t for t in lst
-                            if t["language"].lower().split("-")[0] == want
-                            and not t["_ad"]), None)
-                if hit:
-                    hit["default"] = True
+                pool = [t for t in lst if not t["_ad"]
+                        and t["language"].lower().split("-")[0] == want]
+                if pool:
+                    # closest to what was asked: exact code, then the bare
+                    # language, then a country variant (es-ES), then a
+                    # numeric macro-region (es-419): «es» is the Castilian
+                    # track even when Disney lists the Latino first
+                    def rank(t: dict) -> int:
+                        lang = t["language"].lower()
+                        if lang == want:
+                            return 0
+                        region = lang.split("-")[1:]
+                        return 1 if not region else (2 if region[0].isalpha() else 3)
+                    min(pool, key=rank)["default"] = True
             for t in lst:
                 del t["_ad"]
             if lst:
                 out[kind] = lst
         return out
 
-    async def _resource_id(self, content_id: str) -> str:
-        """The mediaPayload playbackId for a content id: its entity page's
-        playback action, resolved through getDeeplink(action=playback)."""
+    async def _resource_id(self, content_id: str) -> tuple[str, dict]:
+        """The mediaPayload playbackId for a content id — and the entity
+        page it came from, whose details container holds the ficha's facts
+        (the round trip is already paid, so the metadata rides free)."""
         ep = await self.session.explore(f"page/entity-{content_id}")
-        acts = (ep.get("data") or {}).get("page", {}).get("actions", [])
+        page = (ep.get("data") or {}).get("page", {})
+        acts = page.get("actions", [])
         pb = next((a for a in acts if a.get("type") == "playback"), None)
         if not pb or not pb.get("deeplinkId"):
             raise LookupError("this title has no playback action")
@@ -105,7 +116,34 @@ class Playback:
         rid = (pb2 or {}).get("resourceId")
         if not rid:
             raise LookupError("Disney+ gave no playback resourceId")
-        return rid
+        return rid, page
+
+    @staticmethod
+    def _summary(page: dict) -> dict:
+        """The entity page's details container → the ficha's facts: the
+        synopsis, when the title is from, its genres and its runtime. The
+        Disney web client paints its hero with exactly these; VA's card
+        reads the same announcement (year/genres/description/duration)."""
+        for c in page.get("containers") or []:
+            if c.get("type") != "details":
+                continue
+            v = c.get("visuals") or {}
+            out: dict = {}
+            desc = v.get("description") or {}
+            if desc.get("medium") or desc.get("brief"):
+                out["description"] = desc.get("medium") or desc.get("brief")
+            year = str((v.get("releaseYearRange") or {}).get("startYear") or "")
+            if year:
+                out["year"] = year
+            gen = ((v.get("genres") or {}).get("values") or [])
+            if gen:
+                out["genres"] = [str(g) for g in gen]
+            try:                                # the card counts in seconds
+                out["duration"] = int(int(v["duration"]["runtimeMs"]) / 1000)
+            except (KeyError, TypeError, ValueError):
+                pass
+            return out
+        return {}
 
     async def resolve(self, ref: str) -> dict:
         """The core's play contract: a manifest URL the browser can load and
@@ -113,7 +151,7 @@ class Playback:
         if not self.session.state.get("logged_in"):
             raise LookupError("not logged in to Disney+")
         content_id = ref.split(":", 1)[1]
-        rid = await self._resource_id(content_id)
+        rid, page = await self._resource_id(content_id)
         body = {"playbackId": rid,
                 "playback": {"attributes": MEDIA_ATTRS,
                              "tracking": {"playbackSessionId": str(uuid.uuid4())}}}
@@ -140,6 +178,8 @@ class Playback:
         # the ficha offers the languages (with the preferred one pre-picked)
         out.update(self._announce(
             (data.get("stream") or {}).get("renditions") or {}))
+        # and the ficha's facts from the entity page the chain already visited
+        out.update(self._summary(page))
         return out
 
     async def license(self, challenge: bytes) -> tuple[int, bytes, str]:

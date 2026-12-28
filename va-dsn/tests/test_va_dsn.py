@@ -50,7 +50,9 @@ async def test_cold_providers_answer_empty():
         assert await p.browse(None, 10) == []
         assert await p.sections() == []
         assert await p.section("x", 10) == []
-        assert await p.detail("dsn:x") is None
+        # no detail(): the ficha rides the resolve's announcement, and
+        # a stub returning None would 404 the whole card (28-dic)
+        assert not callable(getattr(p, "detail", None))
 
 
 class FakeSession:
@@ -91,8 +93,13 @@ class FakePlaySession(FakeSession):
     """Answers the playback chain: entity page → deeplink → mediaPayload."""
     async def explore(self, path, **params):
         if path.startswith("page/entity-"):
-            return {"data": {"page": {"actions": [
-                {"type": "playback", "deeplinkId": "dl-1"}]}}}
+            return {"data": {"page": {
+                "actions": [{"type": "playback", "deeplinkId": "dl-1"}],
+                "containers": [{"type": "details", "visuals": {
+                    "description": {"brief": "corta", "medium": "Sinopsis media"},
+                    "releaseYearRange": {"startYear": "2026"},
+                    "genres": {"values": ["Acción", "Ciencia ficción"]},
+                    "duration": {"runtimeMs": 7951000}}}]}}}
         if path.startswith("deeplink"):
             return {"data": {"deeplink": {"actions": [
                 {"type": "playback", "resourceId": "RID"}]}}}
@@ -109,8 +116,8 @@ class FakePlaySession(FakeSession):
                     "renditions": {
                         "audio": [
                             {"name": "Hrvatski", "language": "hr"},
-                            {"name": "Español", "language": "es"},
                             {"name": "Español (Latino)", "language": "es-419"},
+                            {"name": "Español", "language": "es"},
                             {"name": "English [Audio Description]",
                              "language": "en", "role": "NARRATION"},
                             {"name": "English", "language": "en"}],
@@ -131,6 +138,11 @@ async def test_resolve_returns_manifest_and_license_door():
     assert r["audio"][0]["language"] == "hr"    # the real list rides along
     assert not any(t["default"] for t in r["audio"])   # no preference set
     assert r["subs"] == [{"name": "Español", "language": "es", "default": False}]
+    # the ficha's facts, from the entity page the chain already visited
+    assert r["year"] == "2026"
+    assert r["genres"] == ["Acción", "Ciencia ficción"]
+    assert r["description"] == "Sinopsis media"
+    assert r["duration"] == 7951
 
 
 @pytest.mark.asyncio

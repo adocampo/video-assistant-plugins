@@ -197,8 +197,10 @@ class _DisneyBase:
                 out.append(c)
         return out[:limit]
 
-    async def detail(self, ref: str) -> dict | None:
-        return None                 # the entity page lands with the playback work
+    # no detail(): the ficha is painted from what resolve announces (the
+    # entity page's facts + the mediaPayload's track list), the core's
+    # announced_card road — a stub returning None here would read as a
+    # broken card and 404 the whole ficha.
 
     async def resolve(self, ref: str) -> dict:
         """The play contract, delegated to the Playback (manifest + license)."""

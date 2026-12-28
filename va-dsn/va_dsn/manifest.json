@@ -27,7 +27,7 @@
       "type": "text",
       "label": "Default audio language (optional)",
       "required": false,
-      "help": "ISO code: es, en, fr… When a title carries that audio, the player preselects it instead of Disney+'s first track (which can be any language). Subtitles are never switched on by this — the list is there for whoever picks from it. Empty = Disney+'s own order."
+      "help": "ISO code: es, en, fr… When a title carries that audio, the player preselects it instead of Disney+'s first track (which can be any language). A bare code prefers the home-country variant (es → es-ES over es-419); write the full code to be exact. Subtitles are never switched on by this — the list is there for whoever picks from it. Empty = Disney+'s own order."
     },
     {
       "key": "password",
