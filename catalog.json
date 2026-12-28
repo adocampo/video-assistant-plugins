@@ -1,61 +1,72 @@
 {
-  "catalog": "video-assistant-plugins",
-  "version": 1,
-  "plugins": [
-    {
-      "domain": "va_tve",
-      "name": "RTVE Play",
-      "description": "Televisión Española (RTVE Play): canales en directo con EPG, series, películas, documentales (Canal ARTE) e infantil (Clan). Login opcional con cuenta myRTVE.",
-      "stage": "experimental",
-      "version": "0.6.10",
-      "pkg": "va-tve",
-      "pip": "git+https://github.com/adocampo/video-assistant-plugins.git#subdirectory=va-tve",
-      "icon": "https://raw.githubusercontent.com/adocampo/video-assistant-plugins/main/va-tve/va_tve/icon.png",
-      "documentation": "https://github.com/adocampo/video-assistant-plugins/tree/main/va-tve"
-    },
-    {
-      "domain": "vass-youtube",
-      "name": "YouTube",
-      "description": "YouTube sin API de Google: búsqueda de vídeos, los directos de los canales que añadas (radios 24/7, eventos) y, con un login opcional por código de TV, tus sugeridos, suscripciones, ver más tarde, historial, vídeos que te gustan y continuar viendo — con acciones por fila y sincronización de vistos. Todo vía yt-dlp. Uso personal — sin descargas. Si YouTube endurece, se actualiza yt-dlp.",
-      "stage": "experimental",
-      "version": "0.14.1",
-      "pkg": "va-yt",
-      "pip": "git+https://github.com/adocampo/video-assistant-plugins.git#subdirectory=va-yt",
-      "icon": "https://raw.githubusercontent.com/adocampo/video-assistant-plugins/main/va-yt/vass_youtube/icon.png",
-      "documentation": "https://github.com/adocampo/video-assistant-plugins/tree/main/va-yt"
-    },
-    {
-      "domain": "va_pluto",
-      "name": "Pluto TV",
-      "description": "Pluto TV (el TV gratis de Paramount): canales en directo con EPG ahora/después, películas y series bajo demanda con escaparate navegable (los catálogos A-Z del portal, paginados) y ficha completa — sin cuenta ni contraseña: el modelo gratis lleva los anuncios cosidos en el propio HLS (se pasan tal cual, es el trato). Búsqueda por canal, por lo que echan ahora o por título VOD.",
-      "stage": "experimental",
-      "version": "0.1.3",
-      "pkg": "va-pluto",
-      "pip": "git+https://github.com/adocampo/video-assistant-plugins.git#subdirectory=va-pluto",
-      "icon": "https://raw.githubusercontent.com/adocampo/video-assistant-plugins/main/va-pluto/va_pluto/icon.png",
-      "documentation": "https://github.com/adocampo/video-assistant-plugins/tree/main/va-pluto"
-    },
-    {
-      "domain": "va_movistar",
-      "name": "Movistar Plus+",
-      "description": "Movistar Plus+ (la plataforma premium de Telefónica): 86 canales en directo con EPG, cine y series con ficha completa (temporadas y episodios). Necesita tu cuenta de pago de Movistar Plus+ (email y contraseña, sin 2FA). Los directos y el VOD llevan Widevine: se reproducen en el reproductor web de Video Assistant (Firefox lo tiene garantizado), no en Plex ni en aparatos. La cuenta permite 2 hilos simultáneos, compartidos con tu tele.",
-      "stage": "experimental",
-      "version": "0.1.3",
-      "pkg": "va-movistar",
-      "pip": "git+https://github.com/adocampo/video-assistant-plugins.git#subdirectory=va-movistar",
-      "icon": "https://raw.githubusercontent.com/adocampo/video-assistant-plugins/main/va-movistar/va_movistar/icon.png",
-      "documentation": "https://github.com/adocampo/video-assistant-plugins/tree/main/va-movistar"
-    },
-    {
-      "domain": "va_runtime",
-      "name": "Runtime TV",
-      "description": "Runtime TV (el TV gratis de Sony): canales en directo con EPG ahora/después, películas y series bajo demanda con escaparate navegable (los estantes del portal, paginados: 994 pelis y 69 series en ES) y ficha completa con temporadas — sin cuenta ni contraseña: el modelo gratis lleva los anuncios cosidos en el propio HLS (se pasan tal cual, es el trato). Búsqueda por canal, por lo que echan ahora o por título VOD.",
-      "stage": "experimental",
-      "version": "0.1.1",
-      "pkg": "va-runtime",
-      "pip": "git+https://github.com/adocampo/video-assistant-plugins.git#subdirectory=va-runtime",
-      "icon": "https://raw.githubusercontent.com/adocampo/video-assistant-plugins/main/va-runtime/va_runtime/icon.png",
-      "documentation": "https://github.com/adocampo/video-assistant-plugins/tree/main/va-runtime"
-    }
-  ]
+ "catalog": "video-assistant-plugins",
+ "version": 1,
+ "plugins": [
+  {
+   "domain": "va_tve",
+   "name": "RTVE Play",
+   "description": "Televisión Española (RTVE Play): canales en directo con EPG, series, películas, documentales (Canal ARTE) e infantil (Clan). Login opcional con cuenta myRTVE.",
+   "stage": "experimental",
+   "version": "0.6.11",
+   "pkg": "va-tve",
+   "pip": "git+https://github.com/adocampo/video-assistant-plugins.git#subdirectory=va-tve",
+   "icon": "https://raw.githubusercontent.com/adocampo/video-assistant-plugins/main/va-tve/va_tve/icon.png",
+   "documentation": "https://github.com/adocampo/video-assistant-plugins/tree/main/va-tve"
+  },
+  {
+   "domain": "vass-youtube",
+   "name": "YouTube",
+   "description": "YouTube sin API de Google: búsqueda de vídeos, los directos de los canales que añadas (radios 24/7, eventos) y, con un login opcional por código de TV, tus sugeridos, suscripciones, ver más tarde, historial, vídeos que te gustan y continuar viendo — con acciones por fila y sincronización de vistos. Todo vía yt-dlp. Uso personal — sin descargas. Si YouTube endurece, se actualiza yt-dlp.",
+   "stage": "experimental",
+   "version": "0.14.3",
+   "pkg": "va-yt",
+   "pip": "git+https://github.com/adocampo/video-assistant-plugins.git#subdirectory=va-yt",
+   "icon": "https://raw.githubusercontent.com/adocampo/video-assistant-plugins/main/va-yt/vass_youtube/icon.png",
+   "documentation": "https://github.com/adocampo/video-assistant-plugins/tree/main/va-yt"
+  },
+  {
+   "domain": "va_pluto",
+   "name": "Pluto TV",
+   "description": "Pluto TV (el TV gratis de Paramount): canales en directo con EPG ahora/después, películas y series bajo demanda con escaparate navegable (los catálogos A-Z del portal, paginados) y ficha completa — sin cuenta ni contraseña: el modelo gratis lleva los anuncios cosidos en el propio HLS (se pasan tal cual, es el trato). Búsqueda por canal, por lo que echan ahora o por título VOD.",
+   "stage": "experimental",
+   "version": "0.1.4",
+   "pkg": "va-pluto",
+   "pip": "git+https://github.com/adocampo/video-assistant-plugins.git#subdirectory=va-pluto",
+   "icon": "https://raw.githubusercontent.com/adocampo/video-assistant-plugins/main/va-pluto/va_pluto/icon.png",
+   "documentation": "https://github.com/adocampo/video-assistant-plugins/tree/main/va-pluto"
+  },
+  {
+   "domain": "va_movistar",
+   "name": "Movistar Plus+",
+   "description": "Movistar Plus+ (la plataforma premium de Telefónica): 86 canales en directo con EPG, cine y series con ficha completa (temporadas y episodios). Necesita tu cuenta de pago de Movistar Plus+ (email y contraseña, sin 2FA). Los directos y el VOD llevan Widevine: se reproducen en el reproductor web de Video Assistant (Firefox lo tiene garantizado), no en Plex ni en aparatos. La cuenta permite 2 hilos simultáneos, compartidos con tu tele.",
+   "stage": "experimental",
+   "version": "0.1.5",
+   "pkg": "va-movistar",
+   "pip": "git+https://github.com/adocampo/video-assistant-plugins.git#subdirectory=va-movistar",
+   "icon": "https://raw.githubusercontent.com/adocampo/video-assistant-plugins/main/va-movistar/va_movistar/icon.png",
+   "documentation": "https://github.com/adocampo/video-assistant-plugins/tree/main/va-movistar"
+  },
+  {
+   "domain": "va_runtime",
+   "name": "Runtime TV",
+   "description": "Runtime TV (el TV gratis de Sony): canales en directo con EPG ahora/después, películas y series bajo demanda con escaparate navegable (los estantes del portal, paginados: 994 pelis y 69 series en ES) y ficha completa con temporadas — sin cuenta ni contraseña: el modelo gratis lleva los anuncios cosidos en el propio HLS (se pasan tal cual, es el trato). Búsqueda por canal, por lo que echan ahora o por título VOD.",
+   "stage": "experimental",
+   "version": "0.1.1",
+   "pkg": "va-runtime",
+   "pip": "git+https://github.com/adocampo/video-assistant-plugins.git#subdirectory=va-runtime",
+   "icon": "https://raw.githubusercontent.com/adocampo/video-assistant-plugins/main/va-runtime/va_runtime/icon.png",
+   "documentation": "https://github.com/adocampo/video-assistant-plugins/tree/main/va-runtime"
+  },
+  {
+   "domain": "va_nfl",
+   "name": "Netflix",
+   "description": "Netflix: películas y series de tu cuenta (sin directos — Netflix no los tiene). Inicias sesión una vez aquí, en Video Assistant: el plugin guarda la sesión (email y contraseña sellados en su bóveda) y la renueva solo, y no la pide en cada aparato. El catálogo se lee con tu sesión; la reproducción va por el navegador de cada aparato con su propio Widevine — el plugin es mensajero, nunca sorteo. Uso personal — sin descargas.",
+   "stage": "experimental",
+   "version": "0.3.0",
+   "pkg": "va-nfl",
+   "pip": "git+https://github.com/adocampo/video-assistant-plugins.git#subdirectory=va-nfl",
+   "icon": "https://raw.githubusercontent.com/adocampo/video-assistant-plugins/main/va-nfl/va_nfl/icon.png",
+   "documentation": "https://github.com/adocampo/video-assistant-plugins/tree/main/va-nfl"
+  }
+ ]
 }
