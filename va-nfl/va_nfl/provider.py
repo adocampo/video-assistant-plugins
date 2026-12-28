@@ -54,6 +54,16 @@ GENRES: list[tuple[str, str, str]] = [
     ("infantil", "Infantil", "infantil"),
 ]
 
+# The Infantil apartado doesn't trust the semantic search: searching «infantil»
+# drags in anything that mentions children — a child-prodigy documentary, a
+# war drama, a soap opera, cooking battles (the owner's list). The card's
+# maturityLevel is Netflix's own age gate (verified live: 35=0+, 41=7+,
+# 80=12+, 110=16+) and the shelf keeps only what the site itself rates for
+# all ages.
+_KIDS_SECTION = "infantil"
+_KIDS_MAX_MATURITY = 35
+_KIDS_TERMS = ["infantil", "dibujos animados", "bebés", "preescolar"]
+
 # Seeds of the deep harvest (one list per media). Terms Netflix's semantic
 # search fans out wide on; the harvest paginates each to its end.
 _SEEDS = {
@@ -118,6 +128,7 @@ def _card(node: dict) -> dict | None:
             "poster": ((node.get("contextualArtwork") or {}).get("artwork") or {}).get("url"),
             "kind": "serie" if is_show else "película",
             "is_show": is_show,
+            "maturity": (entity.get("contentAdvisory") or {}).get("maturityLevel"),
             "year": entity.get("releaseYear"),
             "seasons": entity.get("numSeasonsLabel")}
 
@@ -229,8 +240,17 @@ def _shelf_builder(session: "Session", media: str):
     return build
 
 
-def _genre_builder(session: "Session", media: str, term: str):
+def _genre_builder(session: "Session", media: str, term: str,
+                   kids: bool = False):
     async def build():
+        if kids:
+            # several seeds (one word alone leaves the shelf thin once the
+            # age gate has spoken) and the gate itself: an unrated card
+            # doesn't get into the children's room either
+            cards = await _build_shelf(session, media, _KIDS_TERMS, _GENRE_PAGES)
+            return [c for c in cards
+                    if isinstance(c.get("maturity"), int)
+                    and c["maturity"] <= _KIDS_MAX_MATURITY]
         sem = asyncio.Semaphore(1)
         return await _harvest(session, media, term, _GENRE_PAGES, sem)
     return build
@@ -274,8 +294,10 @@ class _NetflixBase:
             return cards[offset:offset + limit] if offset else cards[:limit]
         if genre:
             term = next((t for g, _, t in GENRES if g == genre), genre)
-            cards = await _CATALOG.get_async(f"{self.media}:g:{term}",
-                                             _genre_builder(self.session, self.media, term))
+            cards = await _CATALOG.get_async(
+                f"{self.media}:g:{term}",
+                _genre_builder(self.session, self.media, term,
+                               kids=genre == _KIDS_SECTION))
         else:
             cards = await _CATALOG.get_async(f"{self.media}:cat",
                                              _shelf_builder(self.session, self.media))
@@ -300,8 +322,10 @@ class _NetflixBase:
         term = next((t for g, _, t in GENRES if g == section_id), None)
         if term is None:
             raise LookupError(f"netflix has no section {section_id}")
-        cards = await _CATALOG.get_async(f"{self.media}:g:{term}",
-                                         _genre_builder(self.session, self.media, term))
+        cards = await _CATALOG.get_async(
+            f"{self.media}:g:{term}",
+            _genre_builder(self.session, self.media, term,
+                           kids=section_id == _KIDS_SECTION))
         return cards[offset:offset + limit]
 
     # ---- the ficha ----------------------------------------------------------
