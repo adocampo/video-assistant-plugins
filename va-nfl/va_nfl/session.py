@@ -27,6 +27,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -37,10 +38,11 @@ from .vault import Vault, VaultUnavailable
 log = logging.getLogger("va-nfl")
 
 BASE = "https://www.netflix.com"
-# A desktop Chrome: Netflix derives the ESN from the UA and answers member
-# pages accordingly; a python UA gets a nonmember treatment.
-DEFAULT_UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-              "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+# A current desktop Chrome. Netflix cross-checks the UA against the MSL query
+# params (see client_info below), and a python UA gets nonmember treatment;
+# an *old* browser version is answered DEVICE_EOL_FINAL, so this must stay
+# roughly current — the Kodi add-on learned that the hard way too.
+DEFAULT_UA = ("Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0")
 OPS_DIR = Path(__file__).parent / "ops"
 COOKIE_ITEM = "cookies"
 
@@ -74,6 +76,7 @@ class Session:
         self.vault = vault or Vault()
         self.ua = ua
         self._client: httpx.AsyncClient | None = None
+        self._client_info: dict | None = None
         self.state: dict = {"logged_in": False, "checked_at": None,
                             "detail": "not started", "needs_human": False}
 
@@ -138,6 +141,77 @@ class Session:
                           detail="session alive" if ok
                           else "session expired: Netflix wants the password again")
         return ok
+
+    # -- the identity the site hands this session ------------------------------
+
+    async def client_info(self) -> dict:
+        """The identity strings Netflix itself assigns to this session.
+
+        Every MSL query must wear the same coat the cookies were minted in:
+        an old `uiversion`/`browserversion` is answered DEVICE_EOL_FINAL
+        (28-dic; the Kodi add-on scrapes these same reactContext fields for
+        the same reason — its "Chrome 108 rejected with DEVICE_EOL_FINAL"
+        fix was exactly this). The site even hands over the ESN prefix that
+        belongs to our browser (`X-Netflix.esnPrefix`). Scraped live so the
+        coat never rots; empty on failure, so the caller keeps its last one.
+        """
+        if self._client_info is not None:
+            return self._client_info
+        info: dict = {}
+        try:
+            r = await self._http().get("/browse",
+                                       headers={"Accept": "text/html,*/*;q=0.8"})
+            m = re.search(r"netflix\.reactContext\s*=\s*(.*?);\s*</script>",
+                          r.text, re.S)
+            if m:
+                # the page carries backslash escapes json.loads chokes on
+                # (\x20, \p…): escape every invalid one so the parse holds
+                raw = re.sub(r'\\(?!["\\/bfnu])', r'\\\\', m.group(1))
+                models = json.loads(raw).get("models", {})
+
+                def dig(*path):
+                    node = models
+                    for seg in path:
+                        node = node.get(seg) or {}
+                    return node
+
+                headers = dig("abContext", "data", "headers")
+                ui = (headers.get("X-Netflix.uiVersion")
+                      or dig("serverDefs", "data", "BUILD_IDENTIFIER"))
+                bio = dig("playerModel", "data", "config", "core",
+                          "initParams", "browserInfo")
+                if ui:
+                    info["uiversion"] = str(ui)
+                ui2 = dig("playerModel", "data", "config", "ui",
+                          "initParams", "uiVersion")
+                if ui2:
+                    info["ui_version"] = str(ui2)
+                core = dig("playerModel", "data", "config", "core",
+                           "assets", "core")
+                mver = re.search(r'-([0-9.]+)\.js', str(core))
+                if mver:
+                    info["client_version"] = mver.group(1)
+                if headers.get("X-Netflix.esnPrefix"):
+                    info["esn_prefix"] = str(headers["X-Netflix.esnPrefix"])
+                site_esn = dig("userInfo", "data", "esn")
+                if site_esn:
+                    info["esn"] = str(site_esn)
+                if bio.get("version"):
+                    info["browserversion"] = str(bio["version"]).lower()
+                if bio.get("name"):
+                    info["browsername"] = str(bio["name"]).lower()
+                os_ = bio.get("os") or {}
+                if os_.get("name"):
+                    info["osname"] = str(os_["name"]).lower()
+                if os_.get("version") is not None:
+                    info["osversion"] = str(os_["version"])
+        except (httpx.HTTPError, ValueError, AttributeError) as e:
+            log.warning("va-nfl: client-info scrape failed: %s", e)
+            return {}
+        self._client_info = info
+        if info:
+            log.info("va-nfl: site identity: %s", info)
+        return info
 
     # -- login -------------------------------------------------------------
 

@@ -31,6 +31,7 @@ import hashlib
 import hmac as _hmac
 import json
 import logging
+import os
 import random
 import time
 from urllib.parse import urlencode
@@ -46,18 +47,22 @@ log = logging.getLogger("va-nfl.msl")
 # for keys/manifest rides the licensedmanifest path; licenses have their own
 # router. Both take the same envelope.
 MSL_PROXY = "https://www.netflix.com/msl/playapi/cadmium/licensedmanifest/1"
+# The license router is the cadmium one — captured 28-dic from the live web
+# player (it answers licenses there; the nrdjs one 403 BLOCKs anything but
+# tokens). The nrdjs token router also carries aleProvision, which issues the
+# useridtoken the licenses ride.
 MSL_LICENSE = "https://www.netflix.com/nq/msl_v1/cadmium/pbo_licenses/%5E1.0.0/router"
+MSL_TOKENS = "https://www.netflix.com/nq/msl_v1/nrdjs/pbo_tokens/%5E1.0.0/router"
 
-# The web player's identity strings — captured 27-dic from the live site.
-# They ride the query string of every MSL call; an empty one is a fingerprint
-# of its own, so we wear the browser's coat (same UA as the session).
+# Fallback identity coat, used only when the site scrape (session.client_info)
+# is unavailable; the scraped values mirror the live player's query params.
 CLIENT_INFO = {
     "clienttype": "akira",
-    "uiversion": "v3:64421a0:79029d9",
-    "browsername": "chrome",
-    "browserversion": "143.0.0.0",
+    "uiversion": "vdeb953cf",
+    "browsername": "firefox",
+    "browserversion": "162.0.0",
     "osname": "linux",
-    "osversion": "6.17.0",
+    "osversion": "0.0.0",
 }
 CLIENT_VERSION = "6.0067.142.911"
 
@@ -91,6 +96,7 @@ class Crypto:
         self.aes_key: bytes | None = None
         self.hmac_key: bytes | None = None
         self.mastertoken: dict | None = None
+        self.useridtoken: dict | None = None
         self.sequence_number = 0
         self.expiration = 0.0
 
@@ -105,6 +111,7 @@ class Crypto:
             "aes_key": _b64(self.aes_key) if self.aes_key else "",
             "hmac_key": _b64(self.hmac_key) if self.hmac_key else "",
             "mastertoken": self.mastertoken,
+            "useridtoken": self.useridtoken,
             "sequence_number": self.sequence_number,
             "expiration": self.expiration,
         }
@@ -118,6 +125,7 @@ class Crypto:
             c.aes_key = _unb64(data["aes_key"]) if data.get("aes_key") else None
             c.hmac_key = _unb64(data["hmac_key"]) if data.get("hmac_key") else None
             c.mastertoken = data.get("mastertoken")
+            c.useridtoken = data.get("useridtoken")
             c.sequence_number = data.get("sequence_number", 0)
             c.expiration = data.get("expiration", 0.0)
         except Exception as e:  # a broken seal is a fresh identity
@@ -140,13 +148,15 @@ class Crypto:
         return [{"scheme": "ASYMMETRIC_WRAPPED",
                  "keydata": {"publickey": _b64(pub),
                              "mechanism": "JWK_RSA",
-                             "keypairid": "va-nfl"}}]
+                             "keypairid": "rsaKeypairId"}}]
 
     def parse_key_response(self, header_data: dict) -> None:
         krd = header_data["keyresponsedata"]
         tokendata = json.loads(
             base64.standard_b64decode(krd["mastertoken"]["tokendata"]))
         self.mastertoken = krd["mastertoken"]
+        # user id tokens are bound to the mastertoken that issued them
+        self.useridtoken = None
         self.sequence_number = tokendata.get("sequencenumber", 0)
         self.expiration = tokendata["expiration"]
         oaep = rsa_padding.OAEP(mgf=rsa_padding.MGF1(algorithm=hashes.SHA1()),
@@ -185,10 +195,20 @@ class MSLClient:
     """The request machinery: handshake once, then manifest/license/release.
     `http` is the plugin's httpx client — its cookies are the user auth."""
 
-    def __init__(self, http, esn: str, state: dict | None = None) -> None:
+    def __init__(self, http, esn: str, state: dict | None = None,
+                 client_info: dict | None = None) -> None:
         self.http = http
         self.esn = esn
         self.state = state if state is not None else {}
+        # the identity scraped from the site wins over the built-in coat;
+        # esn/esn_prefix are device identity and ui_version/client_version
+        # ride inside request bodies — only the rest is query params
+        client_info = dict(client_info or {})
+        self.esn_prefix = client_info.pop("esn_prefix", "") or ""
+        client_info.pop("esn", None)
+        self.site = {**CLIENT_INFO, **client_info}
+        self.client = {k: v for k, v in self.site.items()
+                       if k not in ("ui_version", "client_version")}
         self.crypto = (Crypto.from_dict(self.state["msl"])
                        if self.state.get("msl") else Crypto())
         self._rnd = random.SystemRandom()
@@ -205,19 +225,21 @@ class MSLClient:
         return {"payload": _b64(payload.encode()),
                 "signature": self.crypto.sign(payload) if encrypt else ""}
 
-    def _message(self, *, handshake: bool = False, data=None) -> str:
+    def _message(self, *, handshake: bool = False, data=None,
+                 license_msg: bool = False) -> str:
         """One MSL message: header + payload JSONs concatenated, sharing one
         messageid (the reference builds both halves from the same counter)."""
         mid = self._rnd.randint(0, 2**52)
-        hd: dict = {"messageid": mid, "renewable": True,
-                    "capabilities": {"languages": ["es-ES"], "compressionalgos": []}}
+        cookies = self.http.cookies
         if handshake:
-            # the live web player's handshake shape (captured 27-dic): it adds
-            # timestamp/nonreplayable/handshake to the reference's shape
-            hd = {"timestamp": int(time.time()), "messageid": mid,
-                  "nonreplayable": False, "renewable": True, "handshake": True,
-                  "capabilities": {"compressionalgos": ["LZW"], "languages": [],
-                                   "encoderformats": []},
+            # the Kodi add-on's proven shapes (msl_request_builder.py, alive
+            # Dec-2026): the plain keyrequest the server has been answering
+            # since before the web-player crackdown. The live browser's
+            # handshake extras (handshake flag, LZW) belong to a flow that
+            # also attests its CDM, which a python client cannot follow.
+            hd = {"messageid": mid, "renewable": True,
+                  "capabilities": {"languages": ["es-ES"],
+                                   "compressionalgos": []},
                   "keyrequestdata": self.crypto.key_request_data()}
             header = json.dumps({
                 "entityauthdata": {"scheme": "NONE",
@@ -225,13 +247,51 @@ class MSLClient:
                 "headerdata": _b64(json.dumps(hd).encode()),
                 "signature": ""}, sort_keys=True)
             return header + json.dumps(self._chunk(mid, encrypt=False))
-        hd["sender"] = self.esn
-        cookies = self.http.cookies
-        hd["userauthdata"] = {
-            "scheme": "NETFLIXID",
-            "authdata": {"netflixid": cookies["NetflixId"],
-                         "securenetflixid": cookies["SecureNetflixId"]}}
+        if license_msg:
+            # the live player's license headerdata (28-dic capture from its
+            # crypto.subtle calls): nonreplayable and riding the useridtoken
+            # that aleProvision issues (provision()), exactly like the real
+            # web client. userauthdata is only the fallback while no token
+            # has been provisioned yet.
+            hd = {"sender": self.esn, "timestamp": int(time.time()),
+                  "messageid": mid, "renewable": False, "handshake": False,
+                  # no LZW even though the browser declares it: we cannot
+                  # decompress it, and the server then answers compressed
+                  "capabilities": {"compressionalgos": [], "languages": [],
+                                   "encoderformats": []},
+                  "nonreplayable": True, "nonreplayableid": 1}
+            if self.crypto.useridtoken:
+                hd["useridtoken"] = self.crypto.useridtoken
+            else:
+                hd["userauthdata"] = {
+                    "scheme": "NETFLIXID",
+                    "authdata": {"netflixid": cookies["NetflixId"],
+                                 "securenetflixid":
+                                     cookies["SecureNetflixId"]}}
+        else:
+            hd = {"messageid": mid, "renewable": True,
+                  "capabilities": {"languages": ["es-ES"],
+                                   "compressionalgos": []},
+                  "sender": self.esn,
+                  "userauthdata": {"scheme": "NETFLIXID",
+                                   "authdata": {"netflixid":
+                                                cookies["NetflixId"],
+                                                "securenetflixid":
+                                                    cookies["SecureNetflixId"]}}}
         env = self.crypto.encrypt(json.dumps(hd), self.esn)
+        if os.environ.get("VA_NFL_DEBUG_MSG"):
+            # local-only plaintext dump, to diff against the live player's
+            # captured crypto.subtle traffic (never contains the keys)
+            dump = data
+            if data and isinstance(data.get("params"), list) and data["params"] \
+                    and "challengeBase64" in data["params"][0]:
+                dump = {**data, "params": [{**data["params"][0],
+                                            "challengeBase64":
+                                                "<%d bytes>" % len(
+                                                    data["params"][0]
+                                                    ["challengeBase64"])}]}
+            log.warning("va-nfl: MSG hd=%s data=%s",
+                        json.dumps(hd), json.dumps(dump)[:2500] if dump else "")
         header = json.dumps({
             "headerdata": _b64(env.encode()),
             "signature": self.crypto.sign(env),
@@ -240,10 +300,12 @@ class MSLClient:
 
     # -- transport -----------------------------------------------------------
 
-    @staticmethod
-    def _params(req_name: str) -> str:
+    def _params(self, req_name: str, viewable_id: str | int | None = None) -> str:
+        # the Kodi add-on's query shape: reqId/mainContentViewableId are the
+        # live browser's additions — the plain shape is what the server has
+        # been answering since before the web-player crackdown
         return "?" + urlencode([("reqAttempt", "1"), ("reqName", req_name),
-                                *CLIENT_INFO.items()])
+                                *self.client.items()])
 
     async def _post(self, url: str, body: str) -> str:
         r = await self.http.post(url, content=body,
@@ -274,7 +336,9 @@ class MSLClient:
         return json.loads(out)
 
     async def handshake(self) -> None:
-        text = await self._post(MSL_PROXY + self._params("prefetch/licensedManifest"),
+        # the live web player handshakes on the licensedmanifest endpoint
+        # (captured 28-dic); the nrdjs token router only carries refreshes
+        text = await self._post(MSL_PROXY + self._params("licensedManifest"),
                                 self._message(handshake=True))
         header, _ = self._split_chunks(text)
         hd = json.loads(base64.standard_b64decode(header["headerdata"]))
@@ -285,25 +349,75 @@ class MSLClient:
         if not self.crypto.alive():
             await self.handshake()
 
+    def _harvest_useridtoken(self, header: dict) -> None:
+        """The responses carry the profile's useridtoken in their (encrypted)
+        headerdata; the license must ride it (28-dic capture)."""
+        try:
+            env = json.loads(base64.standard_b64decode(header["headerdata"]))
+            plain = json.loads(self.crypto.decrypt(
+                base64.standard_b64decode(env["iv"]),
+                base64.standard_b64decode(env["ciphertext"])))
+            if plain.get("useridtoken") and not self.crypto.useridtoken:
+                # only as a bootstrap: the provisioned token is authoritative
+                self.crypto.useridtoken = plain["useridtoken"]
+        except Exception:
+            pass
+
     async def _call(self, request_data: dict, *, license_call: bool = False,
-                    req_name: str = "prefetch/licensedManifest") -> dict:
+                    req_name: str = "prefetch/licensedManifest",
+                    viewable_id: str | int | None = None,
+                    license_msg: bool = False) -> dict:
         await self.ensure_keys()
-        url = (MSL_LICENSE + self._params("license")) if license_call else \
-              (MSL_PROXY + self._params(req_name))
-        text = await self._post(url, self._message(data=request_data))
-        _, chunks = self._split_chunks(text)
+        url = (MSL_LICENSE + self._params("license", viewable_id)) if license_call else \
+              (MSL_PROXY + self._params(req_name, viewable_id))
+        text = await self._post(url, self._message(data=request_data,
+                                                   license_msg=license_msg))
+        header, chunks = self._split_chunks(text)
+        self._harvest_useridtoken(header)
         return self._decrypt_payload(chunks)
+
+    async def provision(self) -> dict:
+        """The player's aleProvision call (playercore AleProvisionCommand):
+        it issues the useridtoken that every license must ride — a license
+        without it is answered DEVICE_EOL_FINAL. The response also carries
+        the socket-router servicetokens, which we have no use for."""
+        await self.ensure_keys()
+        data = {"version": 2, "url": "/aleProvision",
+                "id": int(time.time() * 100000000), "languages": ["es"],
+                "params": {"provisionRequest":
+                           '{"ver":1,"scheme":"A128CBC-HS256",'
+                           '"type":"SOCKETROUTER",'
+                           '"keyx":{"scheme":"CLEAR"}}'},
+                "echo": ""}
+        url = MSL_TOKENS + self._params("aleProvision")
+        text = await self._post(url, self._message(data=data))
+        header, chunks = self._split_chunks(text)
+        self._harvest_useridtoken(header)
+        out = self._decrypt_payload(chunks)
+        tok = out.get("useridtoken") if isinstance(out, dict) else None
+        if tok:
+            self.crypto.useridtoken = tok
+        if self.crypto.useridtoken:
+            self.state["msl"] = self.crypto.to_dict()
+        return out
 
     # -- the three calls that matter ------------------------------------------
 
-    async def manifest(self, viewable_id: str, profiles: list[str]) -> dict:
+    async def manifest(self, viewable_id: str, profiles: list[str], *,
+                       challenge: str | None = None,
+                       sid: str = "session", xid: str | None = None) -> dict:
         params = {
             "type": "standard", "manifestVersion": "v2",
             "viewableId": viewable_id, "profiles": profiles,
             "flavor": "PRE_FETCH", "drmType": "widevine", "drmVersion": 25,
             "usePsshBox": True, "isBranching": False, "useHttpsStreams": True,
             "supportsUnequalizedDownloadables": True, "imageSubtitleHeight": 1080,
-            "uiVersion": "", "uiPlatform": "SHAKTI", "clientVersion": CLIENT_VERSION,
+            "uiVersion": self.site.get("ui_version", ""),
+            "uiPlatform": "SHAKTI",
+            "clientVersion": self.site.get("client_version", CLIENT_VERSION),
+            "platform": self.site.get("browserversion", ""),
+            "osVersion": self.site.get("osversion", ""),
+            "osName": self.site.get("osname", ""),
             "supportsPreReleasePin": True, "supportsWatermark": True,
             "showAllSubDubTracks": False,
             "titleSpecificData": {str(viewable_id): {"unletterboxed": True}},
@@ -324,17 +438,40 @@ class MSLClient:
         data = {"version": 2, "url": "licensedManifest",
                 "id": int(time.time() * 100000000),
                 "languages": ["es"], "params": params, "echo": ""}
-        return await self._call(data)
+        if challenge:
+            # the fork's DRM pre-init (PR #1811): the manifest carries the
+            # CDM challenge — the server reads the CDM security level from
+            # it and answers EOL to manifests that never declare a CDM;
+            # the answer may already hold the license inline
+            params["challenge"] = challenge
+            params["challenges"] = {"default": [{
+                "drmSessionId": sid, "clientTime": int(time.time()),
+                "challengeBase64": challenge,
+                "xid": xid or str(time.time_ns())[:18]}]}
+        return await self._call(data, viewable_id=viewable_id)
 
     async def license(self, license_url: str, challenge_b64: str,
-                      sid: str, xid: str) -> dict:
+                      sid: str, xid: str,
+                      viewable_id: str | int | None = None,
+                      drm_context_id: str | int | None = None) -> dict:
+        # the live player's license url (28-dic capture): the manifest href
+        # already embeds our esn; the player adds the drm context on top
+        url = license_url
+        if drm_context_id and "drmContextId=" not in url:
+            url = url + "&drmContextId=" + str(drm_context_id)
+        # the fork's live shape (28-dic): the license names the browser too
         params = [{"drmSessionId": sid, "clientTime": int(time.time()),
                    "challengeBase64": challenge_b64, "xid": xid,
-                   "clientVersion": CLIENT_VERSION}]
-        data = {"version": 2, "url": license_url,
+                   "clientVersion": self.site.get("client_version",
+                                                  CLIENT_VERSION),
+                   "platform": self.site.get("browserversion", ""),
+                   "osVersion": self.site.get("osversion", ""),
+                   "osName": self.site.get("osname", "")}]
+        data = {"version": 2, "url": url,
                 "id": int(time.time() * 100000000),
                 "languages": ["es"], "params": params, "echo": "drmSessionId"}
-        out = await self._call(data, license_call=True)
+        out = await self._call(data, license_call=True,
+                               viewable_id=viewable_id, license_msg=True)
         result = out.get("result") or [{}]
         first = result[0] if isinstance(result, list) else result
         if isinstance(first, dict) and first.get("error"):

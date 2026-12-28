@@ -67,6 +67,7 @@ class PlayCtx:
         self.xid = str(time.time_ns())[:18]
         self.license_href = ""
         self.release_href = ""
+        self.drm_context_id = ""
         self.exp = time.monotonic() + 6 * 3600
 
     def expired(self) -> bool:
@@ -86,23 +87,32 @@ class Playback:
 
     # -- MSL identity ---------------------------------------------------------
 
-    def _esn(self) -> str:
-        esn = None
+    def _esn(self, info: dict | None = None) -> str:
+        info = info or {}
+        stored = None
         try:
-            esn = self.vault.get(ESN_ITEM)
+            stored = self.vault.get(ESN_ITEM)
         except Exception:
             pass
+        # a stored ESN wins (it may be one we deliberately pinned); otherwise
+        # the device the site itself issued for this session — Netflix always
+        # knows that one, while a self-made prefix may not match our coat
+        esn = stored or info.get("esn")
         if not esn:
-            esn = "NFCDCH-LX-" + "".join(secrets.choice(ALPHABET)
-                                         for _ in range(30))
+            esn = (info.get("esn_prefix") or "NFCDCH-02-") + \
+                  "".join(secrets.choice(ALPHABET) for _ in range(30))
+        if esn != stored:
             try:
                 self.vault.set(ESN_ITEM, esn)
+                self.vault.delete(MSL_ITEM)  # keys belonged to the old device
             except Exception:
                 pass
         return esn
 
     async def msl(self) -> MSLClient:
         if self._msl is None:
+            info = await self.session.client_info()
+            esn = self._esn(info)
             state: dict = {}
             try:
                 raw = self.vault.get(MSL_ITEM)
@@ -110,7 +120,8 @@ class Playback:
                     state["msl"] = json.loads(raw)
             except Exception:
                 pass
-            self._msl = MSLClient(self.session._http(), self._esn(), state)
+            self._msl = MSLClient(self.session._http(), esn, state,
+                                  client_info=info)
         return self._msl
 
     async def _persist_msl(self) -> None:
@@ -225,6 +236,7 @@ def build_play_router(playback: Playback) -> APIRouter:
         if not href:
             raise HTTPException(502, "netflix manifest carries no license link")
         ctx.license_href = href
+        ctx.drm_context_id = str(man.get("drmContextId") or "")
         cached = playback._mpds.get(ctx.viewable_id)
         if cached and cached[0] > time.monotonic():
             return Response(cached[1], media_type="application/dash+xml")
@@ -249,18 +261,42 @@ def build_play_router(playback: Playback) -> APIRouter:
             raise HTTPException(409, "the manifest has not been served yet")
         try:
             msl = await playback.msl()
-            out = await msl.license(ctx.license_href,
-                                    base64.standard_b64encode(body).decode(),
-                                    ctx.sid, ctx.xid)
+            if not msl.crypto.useridtoken:
+                # the license must ride the useridtoken aleProvision issues
+                try:
+                    await msl.provision()
+                except MSLError as e:
+                    log.warning("va-nfl: aleProvision failed: %s", e)
+            b64 = base64.standard_b64encode(body).decode()
+            # the fork's live flow (PR #1811): the manifest carries the CDM
+            # challenge so the server reads the CDM's security level from it
+            # (full resolution) and may answer the license inline
+            man = await msl.manifest(ctx.viewable_id, PROFILES,
+                                     challenge=b64, sid=ctx.sid, xid=ctx.xid)
+            res = man.get("result", man)
+            raw = ""
+            links: dict = {}
+            vt = (res.get("video_tracks") or [{}])[0].get("license") or {}
+            if vt.get("licenseResponseBase64"):
+                raw = vt["licenseResponseBase64"]
+                links = vt.get("links") or {}
+            if not raw:
+                href = (((res.get("links") or {}).get("license") or {})
+                        .get("href") or ctx.license_href)
+                out = await msl.license(href, b64, ctx.sid, ctx.xid,
+                                        viewable_id=ctx.viewable_id,
+                                        drm_context_id=(res.get("drmContextId")
+                                                        or ctx.drm_context_id))
+                raw = out.get("licenseResponseBase64")
+                links = out.get("links") or links
+            ctx.release_href = ((links.get("releaseLicense") or {})
+                                .get("href", "")) or ctx.release_href
             await playback._persist_msl()
         except MSLError as e:
             log.warning("va-nfl: license refused: %s", e)
             raise HTTPException(502, f"netflix refused the license: {e}")
-        raw = out.get("licenseResponseBase64")
         if not raw:
             raise HTTPException(502, "netflix answered without a license")
-        ctx.release_href = ((out.get("links") or {})
-                            .get("releaseLicense") or {}).get("href", "")
         playback._last = ctx
         return Response(base64.standard_b64decode(raw),
                         media_type="application/octet-stream")
