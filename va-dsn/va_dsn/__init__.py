@@ -134,7 +134,8 @@ def _build_router(api, session: Session, vault: Vault, watch: dict,
     return router
 
 
-async def _sync(api, session: Session, vault: Vault, watch: dict) -> None:
+async def _sync(api, session: Session, vault: Vault, watch: dict,
+                playback: Playback) -> None:
     """Move a plaintext password out of the KV and log in if we are not in.
 
     The SPA writes the form straight into the core's KV, so the window is
@@ -146,6 +147,7 @@ async def _sync(api, session: Session, vault: Vault, watch: dict) -> None:
     cfg = api.config() or {}
     email = (cfg.get("email") or "").strip()
     profile = (cfg.get("profile") or "").strip()
+    playback.language = (cfg.get("language") or "").strip()
     if profile != session.profile_name:
         session.profile_name = profile
         if session.state.get("logged_in"):
@@ -183,6 +185,7 @@ def register(api) -> None:
     session.profile_name = ((api.config() or {}).get("profile") or "").strip()
     watch: dict = {}
     playback = Playback(session)
+    playback.language = ((api.config() or {}).get("language") or "").strip()
     movies = DisneyMoviesProvider(session)
     series = DisneySeriesProvider(session)
     movies.play = series.play = playback
@@ -192,7 +195,7 @@ def register(api) -> None:
 
     async def startup():
         await session.restore()
-        task = asyncio.create_task(_watchdog(api, session, vault, watch))
+        task = asyncio.create_task(_watchdog(api, session, vault, watch, playback))
         _tasks.add(task)
         task.add_done_callback(_tasks.discard)
 
@@ -205,11 +208,12 @@ def register(api) -> None:
     api.on_shutdown(shutdown)
 
 
-async def _watchdog(api, session: Session, vault: Vault, watch: dict) -> None:
+async def _watchdog(api, session: Session, vault: Vault, watch: dict,
+                    playback: Playback) -> None:
     while True:
         await asyncio.sleep(SCRUB_EVERY)
         try:
-            await _sync(api, session, vault, watch)
+            await _sync(api, session, vault, watch, playback)
         except Exception as e:  # a plugin never takes the host down
             log.warning("va-dsn: sync failed: %s", e)
         if session.state.get("logged_in") \

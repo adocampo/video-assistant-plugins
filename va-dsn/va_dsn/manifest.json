@@ -23,6 +23,13 @@
       "help": "Which profile of the account the plugin rides (the catalogue is read with it). Leave empty for the account's default profile."
     },
     {
+      "key": "language",
+      "type": "text",
+      "label": "Default audio language (optional)",
+      "required": false,
+      "help": "ISO code: es, en, fr… When a title carries that audio, the player preselects it instead of Disney+'s first track (which can be any language). Subtitles are never switched on by this — the list is there for whoever picks from it. Empty = Disney+'s own order."
+    },
+    {
       "key": "password",
       "type": "password",
       "label": "Disney+ password",

@@ -55,6 +55,40 @@ MEDIA_ATTRS = {
 class Playback:
     def __init__(self, session: Session) -> None:
         self.session = session
+        self.language = ""            # preferred audio language (config)
+
+    def _announce(self, rends: dict) -> dict:
+        """The mediaPayload's rendition list → the core's track announcement
+        (`audio`/`subs` lists of {name, language, default}). The ficha
+        preselects the track marked default — with none marked it preselects
+        the first, which on Disney+ can be Croatian (owner, 28-dic); the
+        language tag is what bridges to the player's own track list. Only
+        audio gets the configured preference (never an audio-description
+        track); subtitles are listed but never marked: they don't switch
+        themselves on, whoever wants them picks one."""
+        want = (self.language or "").strip().lower().split("-")[0]
+        out: dict = {}
+        for kind, key in (("audio", "audio"), ("subs", "subtitles")):
+            lst, seen = [], set()
+            for x in rends.get(key) or []:
+                lang = str(x.get("language") or "")
+                name = str(x.get("name") or lang)
+                if not lang or (lang, name) in seen:
+                    continue
+                seen.add((lang, name))
+                lst.append({"name": name, "language": lang, "default": False,
+                            "_ad": str(x.get("role") or "") == "NARRATION"})
+            if kind == "audio" and want:
+                hit = next((t for t in lst
+                            if t["language"].lower().split("-")[0] == want
+                            and not t["_ad"]), None)
+                if hit:
+                    hit["default"] = True
+            for t in lst:
+                del t["_ad"]
+            if lst:
+                out[kind] = lst
+        return out
 
     async def _resource_id(self, content_id: str) -> str:
         """The mediaPayload playbackId for a content id: its entity page's
@@ -92,15 +126,21 @@ class Playback:
                         r.status_code, r.text[:160])
             raise LookupError(f"Disney+ refused the manifest ({r.status_code})")
         try:
-            url = r.json()["stream"]["sources"][0]["complete"]["url"]
+            data = r.json()
+            url = data["stream"]["sources"][0]["complete"]["url"]
         except (KeyError, IndexError, ValueError) as e:
             raise LookupError(f"mediaPayload had no playlist URL: {e}")
         port = os.environ.get("PORT", "8098")
-        return {"url": url,
-                "license_url": f"http://127.0.0.1:{port}/api/x-dsn/license",
-                "keySystem": "com.widevine.alpha",
-                "headers": {},                       # the CDN is signed by URL
-                "file": {"container": "hls", "drm": "widevine"}}
+        out = {"url": url,
+               "license_url": f"http://127.0.0.1:{port}/api/x-dsn/license",
+               "keySystem": "com.widevine.alpha",
+               "headers": {},                       # the CDN is signed by URL
+               "file": {"container": "hls", "drm": "widevine"}}
+        # the real track list rides free in the mediaPayload: announce it so
+        # the ficha offers the languages (with the preferred one pre-picked)
+        out.update(self._announce(
+            (data.get("stream") or {}).get("renditions") or {}))
+        return out
 
     async def license(self, challenge: bytes) -> tuple[int, bytes, str]:
         """Forward the browser's Widevine challenge to bamgrid with a fresh

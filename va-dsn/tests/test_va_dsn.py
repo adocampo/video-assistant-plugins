@@ -6,6 +6,7 @@ import json
 import pytest
 
 import va_dsn
+from va_dsn.play import Playback
 from va_dsn.provider import (DisneyMoviesProvider, DisneySeriesProvider,
                              _card, _kind_of)
 from va_dsn.session import DisneyError, Session
@@ -103,8 +104,18 @@ class FakePlaySession(FakeSession):
             text = ""
             headers = {}
             def json(self):
-                return {"stream": {"sources": [{"complete": {"url":
-                    "https://cdn/x.m3u8"}}]}}
+                return {"stream": {
+                    "sources": [{"complete": {"url": "https://cdn/x.m3u8"}}],
+                    "renditions": {
+                        "audio": [
+                            {"name": "Hrvatski", "language": "hr"},
+                            {"name": "Español", "language": "es"},
+                            {"name": "Español (Latino)", "language": "es-419"},
+                            {"name": "English [Audio Description]",
+                             "language": "en", "role": "NARRATION"},
+                            {"name": "English", "language": "en"}],
+                        "subtitles": [
+                            {"name": "Español", "language": "es"}]}}}
         return R()
 
 
@@ -117,6 +128,25 @@ async def test_resolve_returns_manifest_and_license_door():
     assert r["keySystem"] == "com.widevine.alpha"
     assert r["license_url"].endswith("/api/x-dsn/license")
     assert r["headers"] == {}          # the CDN is signed by URL, no bearer
+    assert r["audio"][0]["language"] == "hr"    # the real list rides along
+    assert not any(t["default"] for t in r["audio"])   # no preference set
+    assert r["subs"] == [{"name": "Español", "language": "es", "default": False}]
+
+
+@pytest.mark.asyncio
+async def test_resolve_marks_the_preferred_audio_default():
+    from va_dsn.play import Playback
+    pb = Playback(FakePlaySession())
+    pb.language = "es"
+    r = await pb.resolve("dsn:abc")
+    marked = [t for t in r["audio"] if t["default"]]
+    assert marked == [{"name": "Español", "language": "es", "default": True}]
+    pb.language = "en"                 # the AD track must not win the pick
+    r = await pb.resolve("dsn:abc")
+    assert [t for t in r["audio"] if t["default"]][0]["name"] == "English"
+    pb.language = "xx"                 # a language the title lacks: no default
+    r = await pb.resolve("dsn:abc")
+    assert not any(t["default"] for t in r["audio"])
 
 
 @pytest.mark.asyncio
@@ -142,7 +172,7 @@ async def test_sync_seals_the_password_and_wipes_the_kv(tmp_path):
     api = FakeApi({"email": "x@y.z", "password": "hunter2"})
     s = Session(vault)
     s.state["logged_in"] = True          # the login itself is not the subject
-    await va_dsn._sync(api, s, vault, {})
+    await va_dsn._sync(api, s, vault, {}, Playback(s))
     assert vault.get("password") == "hunter2"
     assert api.config().get("password") == ""
     await s.close()
