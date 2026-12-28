@@ -98,9 +98,27 @@ GET https://disney.api.edge.bamgrid.com/explore/v1.7/search?query=…
 (14+…), artwork con imageIds por ratio. Sin el perfil en contexto da 400
 `invalid-request` — de ahí que la web insista en elegir perfil.
 
-Pydisney documenta el resto de la familia explore (`/explore/v1.7/season/{id}`
-para episodios…). El home por carriles es Falcon GraphQL — [sin capturar aún:
-hace falta colarse en la home con el espía tras el cambio de perfil por API].
+### Home / carriles: la cadena explore deeplink→page→set (probado 28-dic)
+
+No es Falcon: los carriles salen del propio **explore** (versión v1.21 que usa
+la web, capturada con espía Playwright). La cadena, con Bearer (perfil en
+contexto):
+
+```
+GET /explore/v1.21/deeplink?refId=movies&refIdType=deeplinkId&action=browse
+   → actions[type=browse].pageId          (para la home: refId=home)
+GET /explore/v1.21/page/{pageId}?enhancedContainersLimit=30
+   → data.page.containers[]  cada uno un set con items[] y visuals.name
+GET /explore/v1.21/set/{setId}?pageSize=30&page=1
+   → data.set.items[]   (paginado)
+```
+
+`refId` vale `home`, `movies`, `series` (las pestañas de arriba de la web). El
+título del carril está en `visuals.name` (no en `title`). Los items son los
+mismos `view` que en search, así que `_card` los sirve tal cual. Esto es lo
+que llevan `sections()`/`section()` del provider: pelis 16 carriles, series
+11, en el orden de la web. (El `svc/content/Page` del SDK v7.0 es la misma
+verdad por otra puerta; explore basta.)
 
 ### Imágenes (probado, 200)
 
@@ -150,8 +168,9 @@ del tile no cuaja y por API es determinista.
 
 ## 6 · Lo que queda (siguiente sesión)
 
-- [ ] Capturar Falcon (home por carriles) con el espía, entrando a la home tras
-      el switchProfile por API (recargar con el navegador ya perfilado).
+- [x] Carriles del home: salen del explore deeplink→page→set (ver §3), no de
+      Falcon. Providers con `sections()`/`section()` sobre las páginas movies
+      y series. Probado en el navegador de punta a punta.
 - [ ] `mediaPayload` E2E: deeplink → manifiesto → licencia con el web player
       (Shaka) de verdad; el relay como el de va-nfl (mensajero).
 - [ ] Progreso (httpEnvelope) lo justo para que no corten.

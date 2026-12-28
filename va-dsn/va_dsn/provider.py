@@ -3,14 +3,16 @@
 The catalogue rides explore v1.7 (live-proven 28-dic, RESEARCH-disneyplus.md
 §3): search answers views with title, synopsis, genres, year and artwork;
 the entity's kind (movie vs series) hides in the action's protobuf infoBlock,
-base64, where `urn:dsc:cmp:eva:movie/…` reads plain as day. The shelves
-(sections) await Falcon — until then the tabs are the search and the genres
-Netflix-style would be a lie, so there are none: honest empties.
+base64, where `urn:dsc:cmp:eva:movie/…` reads plain as day. The shelves are
+the service's own pages — the «Películas» and «Series» top-bar tabs each have
+a deeplink whose page carries the curated rows (visuals.name is the row's
+title), and getSet pages a row. Same rails the web shows, same order.
 """
 from __future__ import annotations
 
 import base64
 import logging
+import time
 
 from .session import Session
 
@@ -19,6 +21,8 @@ log = logging.getLogger("va-dsn")
 PREFIX = "dsn"
 IMAGE = ("https://disney.images.edge.bamgrid.com/ripcut-delivery/v2"
          "/variant/disney/{img}/scale?width={w}&aspectRatio={r}&format=webp")
+SET_PAGE = 30                   # getSet's page size; offsets walk pages
+PAGE_TTL = 6 * 3600.0           # the browse page id is stable per account
 
 
 def _img(image_id: str, w: int = 665, ratio: str = "1.78") -> str:
@@ -64,15 +68,18 @@ def _card(item: dict) -> dict | None:
 
 
 class _DisneyBase:
-    """Shared search; the two providers differ only in `media`."""
+    """Shared search and shelves; the two providers ride their own page."""
 
     ref_prefixes = [PREFIX]
     tmdb_providers = (1622,)      # TMDB's «Disney Plus» (ES)
     capabilities = {"nav": "browse"}
+    deeplink = ""                 # 'movies' | 'series' — the top-bar tab
 
     def __init__(self, session: Session) -> None:
         self.session = session
         self.play = None            # the Playback, wired by register()
+        self._page_id = ""
+        self._page_at = 0.0
 
     @property
     def media(self) -> str:
@@ -96,18 +103,79 @@ class _DisneyBase:
                     return out
         return out
 
+    async def _page_id_of(self) -> str:
+        """The browse page for this tab (movies/series), cached a while: the
+        deeplink is stable per account, the rows under it churn."""
+        if self._page_id and time.monotonic() - self._page_at < PAGE_TTL:
+            return self._page_id
+        data = await self.session.explore(
+            "deeplink", refId=self.deeplink, refIdType="deeplinkId",
+            action="browse")
+        acts = (data.get("data") or {}).get("deeplink", {}).get("actions", [])
+        pid = next((a.get("pageId") for a in acts
+                    if a.get("type") == "browse"), "")
+        if pid:
+            self._page_id, self._page_at = pid, time.monotonic()
+        return pid
+
     async def browse(self, query: str | None, limit: int, offset: int = 0,
                      genre: str | None = None) -> list[dict]:
         if query:
             return (await self.search(query, limit + offset))[offset:offset + limit]
-        return []                   # the shelves land with Falcon
+        return []                   # the shelves answer through sections
 
     async def sections(self) -> list[dict]:
-        return []
+        """The service's own rows for this tab (Películas / Series): each
+        container with items becomes an apartado, first one `main` so it
+        lends the core's showcase row. The web shows these exact shelves in
+        this order."""
+        if not self.session.state.get("logged_in"):
+            return []
+        try:
+            pid = await self._page_id_of()
+            if not pid:
+                return []
+            data = await self.session.explore(f"page/{pid}",
+                                              enhancedContainersLimit="30")
+        except Exception as e:  # noqa: BLE001 — an empty apartado beats a 500
+            log.warning("va-dsn: %s page failed: %s", self.deeplink, e)
+            return []
+        out = []
+        for cont in (data.get("data", {}).get("page") or {}).get("containers", []):
+            items = cont.get("items") or []
+            if len(items) < 3:
+                continue
+            title = ((cont.get("visuals") or {}).get("name")
+                     or (cont.get("visuals") or {}).get("title") or "")
+            if not title:
+                continue
+            out.append({"id": cont["id"], "title": title,
+                        "count": cont.get("totalItems") or None})
+        if out:
+            out[0]["main"] = True
+        return out
 
     async def section(self, section_id: str, limit: int,
                       offset: int = 0) -> list[dict]:
-        return []
+        """One row, paged through getSet (pageSize/page walk the shelf)."""
+        if not self.session.state.get("logged_in"):
+            return []
+        page = offset // SET_PAGE + 1
+        try:
+            data = await self.session.explore(f"set/{section_id}",
+                                              pageSize=str(SET_PAGE), page=str(page))
+        except Exception as e:  # noqa: BLE001
+            log.warning("va-dsn: set %s failed: %s", section_id[:12], e)
+            return []
+        items = (data.get("data") or {}).get("set", {}).get("items", [])
+        out = []
+        for it in items:
+            if it.get("type") != "view":
+                continue
+            c = _card(it)
+            if c:
+                out.append(c)
+        return out[:limit]
 
     async def detail(self, ref: str) -> dict | None:
         return None                 # the entity page lands with the playback work
@@ -117,9 +185,11 @@ class DisneyMoviesProvider(_DisneyBase):
     id = "disney_movies"
     title = "Disney+ · Películas"
     media = "movie"
+    deeplink = "movies"
 
 
 class DisneySeriesProvider(_DisneyBase):
     id = "disney_series"
     title = "Disney+ · Series"
     media = "show"
+    deeplink = "series"

@@ -48,7 +48,42 @@ async def test_cold_providers_answer_empty():
         assert await p.search("star wars") == []
         assert await p.browse(None, 10) == []
         assert await p.sections() == []
+        assert await p.section("x", 10) == []
         assert await p.detail("dsn:x") is None
+
+
+class FakeSession:
+    """Answers explore() with canned pages, no network."""
+    def __init__(self):
+        self.state = {"logged_in": True}
+
+    async def explore(self, path, **params):
+        if path.startswith("deeplink"):
+            return {"data": {"deeplink": {"actions": [
+                {"type": "browse", "pageId": "page-1"}]}}}
+        if path.startswith("page/"):
+            return {"data": {"page": {"containers": [
+                {"id": "set-1", "visuals": {"name": "En primer plano"},
+                 "items": [{"type": "view"}] * 4},
+                {"id": "tiny", "visuals": {"name": "Corto"},
+                 "items": [{"type": "view"}]},   # <3 items → descartado
+            ]}}}
+        if path.startswith("set/"):
+            return {"data": {"set": {"items": [
+                {"type": "view", "id": "abc",
+                 "visuals": {"title": "Vaiana"}}]}}}
+        return {}
+
+
+@pytest.mark.asyncio
+async def test_sections_read_the_curated_rows():
+    p = DisneyMoviesProvider(FakeSession())
+    secs = await p.sections()
+    assert [s["id"] for s in secs] == ["set-1"]      # el de <3 items fuera
+    assert secs[0]["title"] == "En primer plano"
+    assert secs[0]["main"] is True
+    cards = await p.section("set-1", 5, 0)
+    assert cards[0]["title"] == "Vaiana" and cards[0]["ref"] == "dsn:abc"
 
 
 @pytest.mark.asyncio
