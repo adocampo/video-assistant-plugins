@@ -184,6 +184,12 @@ class _Cache:
         self._tasks.add(t)
         t.add_done_callback(self._tasks.discard)
 
+    def count(self, key: str) -> int | None:
+        """Titles in a built shelf, None if it has never been built: the
+        apartados announce what VA actually holds, never a guess."""
+        hit = self._items.get(key)
+        return len(hit[1]) if hit else None
+
 
 _CATALOG = _Cache()
 
@@ -312,6 +318,19 @@ class _NetflixBase:
         secs = [{"id": "destacados", "title": f"{label} · Destacados",
                  "main": True}]
         secs += [{"id": g, "title": g_title} for g, g_title, _ in GENRES]
+        # how many titles each apartado holds in VA's hands right now (the
+        # built shelf): Browse paints these counts beside the name. A shelf
+        # nobody has asked for yet announces nothing — no count beats a lie
+        # of zero — and it is one visit away from having one.
+        for s in secs:
+            if s["id"] == "destacados":
+                key = f"{self.media}:cat"
+            else:
+                term = next((t for g, _, t in GENRES if g == s["id"]), None)
+                key = f"{self.media}:g:{term}"
+            n = _CATALOG.count(key)
+            if n:
+                s["count"] = n
         return secs
 
     async def section(self, section_id: str, limit: int, offset: int = 0) -> list[dict]:

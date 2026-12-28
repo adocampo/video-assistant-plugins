@@ -5,6 +5,7 @@
   "version": "0.3.0",
   "icon": "icon.png",
   "provides": ["search", "browse"],
+  "capabilities": { "nav": "browse" },
   "stage": "experimental",
   "config": [
     {
