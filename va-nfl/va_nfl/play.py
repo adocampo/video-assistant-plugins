@@ -29,7 +29,7 @@ from urllib.parse import urlparse
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 
-from .dash import build_mpd
+from .dash import announce_tracks, build_mpd
 from .msl import CLIENT_INFO, MSLClient, MSLError
 
 log = logging.getLogger("va-nfl.play")
@@ -186,12 +186,21 @@ class Playback:
         base = _loopback_base()
         # the .mpd extension is the core's signal to serve it as DASH
         # (dash+xml + the named-hosts allow-list), not as a raw pipe
-        return {"url": f"{base}/api/x-nfl/stream.mpd?play={pid}",
-                "license_url": f"{base}/api/x-nfl/license?play={pid}",
-                "keySystem": "com.widevine.alpha",
-                "title": title or f"Netflix {viewable}",
-                "thumbnail": thumb,
-                "file": {"container": "dash", "duration": duration}}
+        out = {"url": f"{base}/api/x-nfl/stream.mpd?play={pid}",
+               "license_url": f"{base}/api/x-nfl/license?play={pid}",
+               "keySystem": "com.widevine.alpha",
+               "title": title or f"Netflix {viewable}",
+               "thumbnail": thumb,
+               "file": {"container": "dash", "duration": duration}}
+        # the manifest's tracks, announced so the ficha can offer its
+        # selectors and the chosen index rides back on play (the web player
+        # maps it to a language and lets Shaka switch)
+        auds, subs = announce_tracks(man)
+        if auds:
+            out["audio"] = auds
+        if subs:
+            out["subs"] = subs
+        return out
 
     def _gc(self) -> None:
         for pid in [p for p, c in self.plays.items() if c.expired()]:

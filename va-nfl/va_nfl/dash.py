@@ -72,6 +72,31 @@ def _protection(track: dict, adaptation: ET.Element):
         ET.SubElement(prot, "cenc:pssh").text = pssh
 
 
+def announce_tracks(manifest: dict) -> tuple[list[dict], list[dict]]:
+    """The manifest's audio and subtitle tracks in the core's announcement
+    shape ({name, language, default}): the ficha paints its selectors with
+    them and the chosen index rides back on play. rank 0 is the profile's
+    preferred track (Netflix's own preselection); the subtitle «off» entries
+    (see the MPD builder) are not tracks and never ride."""
+    auds = [{"name": at.get("languageDescription") or at.get("language") or "",
+             "language": at.get("language") or "",
+             "default": at.get("rank") == 0}
+            for at in manifest.get("audio_tracks") or []
+            if not at.get("isNoneTrack")]
+    tts = manifest.get("timedtexttracks") or []
+    off_words = {(t.get("languageDescription") or "").strip().lower()
+                 for t in tts if t.get("isNoneTrack")}
+    subs = [{"name": tt.get("languageDescription") or tt.get("language") or "",
+             "language": tt.get("language") or "",
+             "default": tt.get("rank") == 0}
+            for tt in tts
+            if not tt.get("isNoneTrack")
+            and (tt.get("languageDescription") or "").strip().lower()
+            not in off_words
+            and (tt.get("ttDownloadables") or {})]
+    return auds, subs
+
+
 async def _sidx_refs(fetch, url: str, sidx: dict):
     """Netflix's sidx variant: timescale @16, first_offset @24, a u32
     reference count @28, then refs of (segment_bytes u32, duration u32,

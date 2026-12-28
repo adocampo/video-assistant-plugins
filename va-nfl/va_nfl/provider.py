@@ -31,6 +31,7 @@ import json
 import logging
 import time
 
+from .dash import announce_tracks
 from .session import NetflixError, Session
 
 log = logging.getLogger("va-nfl.provider")
@@ -340,6 +341,19 @@ class _NetflixBase:
                # signed-in session and plays it with its own Widevine.
                "watch": WATCH + _bare(ref),
                "playable": bool(e.get("isPlayable"))}
+        if not is_show:
+            # the movie's own tracks, straight from the (cached) manifest:
+            # the ficha paints its audio/subtitle selectors with them and
+            # marks the profile's preferred ones. A manifest that won't
+            # answer still leaves a ficha — just without selectors.
+            try:
+                auds, subs = announce_tracks(await self.play.manifest(_bare(ref)))
+                if auds:
+                    out["audio"] = auds
+                if subs:
+                    out["subtitles"] = subs
+            except Exception:      # noqa: BLE001 — a ficha without selectors
+                pass               # beats no ficha at all
         if is_show and nseasons:
             await self._attach_seasons(out, int(_bare(ref)), nseasons, page)
         return out
