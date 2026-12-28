@@ -1,0 +1,80 @@
+"""va-dsn: the proven skeleton answers honest empties cold, and the card
+shape reads the entity kind out of the infoBlock protobuf."""
+import base64
+import json
+
+import pytest
+
+import va_dsn
+from va_dsn.provider import (DisneyMoviesProvider, DisneySeriesProvider,
+                             _card, _kind_of)
+from va_dsn.session import DisneyError, Session
+from va_dsn.vault import Vault
+
+
+class FakeApi:
+    def __init__(self):
+        self.providers, self.routers = [], []
+
+    def add_provider(self, p, timeout=None):
+        self.providers.append(p)
+
+    def add_router(self, r):
+        self.routers.append(r)
+
+    def on_startup(self, fn): ...
+    def on_shutdown(self, fn): ...
+    def config(self): return {}
+
+
+def test_register_wires_two_providers():
+    api = FakeApi()
+    va_dsn.register(api)
+    ids = [p.id for p in api.providers]
+    assert ids == ["disney_movies", "disney_series"]
+    assert api.routers
+
+
+@pytest.mark.asyncio
+async def test_cold_providers_answer_empty():
+    s = Session(Vault())
+    for p in (DisneyMoviesProvider(s), DisneySeriesProvider(s)):
+        assert await p.search("star wars") == []
+        assert await p.browse(None, 10) == []
+        assert await p.sections() == []
+        assert await p.detail("dsn:x") is None
+
+
+@pytest.mark.asyncio
+async def test_refresh_when_cold_is_a_clean_error():
+    s = Session(Vault())
+    with pytest.raises(DisneyError):
+        await s.refresh()
+    await s.close()
+
+
+def test_kind_of_reads_the_infoblock():
+    blob = base64.b64encode(b'x urn:dsc:cmp:eva:series/422f y').decode()
+    assert _kind_of({"actions": [{"infoBlock": blob}]}) == "show"
+    blob = base64.b64encode(b'x urn:dsc:cmp:eva:movie/99 y').decode()
+    assert _kind_of({"actions": [{"infoBlock": blob}]}) == "movie"
+    assert _kind_of({"actions": []}) == ""
+
+
+def test_card_shape():
+    item = {"id": "abc", "type": "view", "visuals": {
+        "title": "The Mandalorian",
+        "description": {"medium": "Un mandaloriano."},
+        "metastringParts": {
+            "genres": {"values": ["Acción"]},
+            "releaseYearRange": {"startYear": "2019"},
+            "ratingInfo": {"rating": {"text": "14+"}}},
+        "artwork": {"standard": {
+            "tile": {"0.67": {"imageId": "img1"}},
+            "background": {"1.78": {"imageId": "img2"}}}}}}
+    c = _card(item)
+    assert c["ref"] == "dsn:abc"
+    assert c["title"] == "The Mandalorian"
+    assert c["year"] == "2019"
+    assert c["age"] == "14+"
+    assert "img1" in c["poster"] and "img2" in c["backdrop"]

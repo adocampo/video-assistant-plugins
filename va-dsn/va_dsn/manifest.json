@@ -1,0 +1,27 @@
+{
+  "domain": "va_dsn",
+  "name": "Disney+",
+  "description": "Disney+: movies and series from your account (no live TV — Disney+ has none). You sign in once here, in Video Assistant: the plugin keeps the session and renews it, and never asks for it on each device. Titles appear in Movies and Series; playback rides the device's own browser.",
+  "version": "0.0.1",
+  "icon": "icon.png",
+  "provides": ["search", "browse"],
+  "capabilities": { "nav": "browse" },
+  "stage": "experimental",
+  "config": [
+    {
+      "key": "email",
+      "type": "text",
+      "label": "Disney+ account (email)",
+      "required": false,
+      "help": "One account for the whole house. The catalogue is read with this session; each device plays with its own browser session."
+    },
+    {
+      "key": "password",
+      "type": "password",
+      "label": "Disney+ password",
+      "required": false,
+      "help": "Sealed in the plugin's own vault (AES-GCM, key in the data dir) — it does not stay in the database. If Disney+ ever asks for a code or a captcha, the plugin cannot answer it and will say so."
+    }
+  ],
+  "documentation": "https://github.com/adocampo/video-assistant-plugins/tree/main/va-dsn"
+}
