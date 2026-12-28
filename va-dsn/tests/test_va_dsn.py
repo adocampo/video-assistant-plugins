@@ -86,6 +86,39 @@ async def test_sections_read_the_curated_rows():
     assert cards[0]["title"] == "Vaiana" and cards[0]["ref"] == "dsn:abc"
 
 
+class FakePlaySession(FakeSession):
+    """Answers the playback chain: entity page → deeplink → mediaPayload."""
+    async def explore(self, path, **params):
+        if path.startswith("page/entity-"):
+            return {"data": {"page": {"actions": [
+                {"type": "playback", "deeplinkId": "dl-1"}]}}}
+        if path.startswith("deeplink"):
+            return {"data": {"deeplink": {"actions": [
+                {"type": "playback", "resourceId": "RID"}]}}}
+        return {}
+
+    async def api(self, method, url, **kw):
+        class R:
+            status_code = 200
+            text = ""
+            headers = {}
+            def json(self):
+                return {"stream": {"sources": [{"complete": {"url":
+                    "https://cdn/x.m3u8"}}]}}
+        return R()
+
+
+@pytest.mark.asyncio
+async def test_resolve_returns_manifest_and_license_door():
+    from va_dsn.play import Playback
+    pb = Playback(FakePlaySession())
+    r = await pb.resolve("dsn:abc")
+    assert r["url"] == "https://cdn/x.m3u8"
+    assert r["keySystem"] == "com.widevine.alpha"
+    assert r["license_url"].endswith("/api/x-dsn/license")
+    assert r["headers"] == {}          # the CDN is signed by URL, no bearer
+
+
 @pytest.mark.asyncio
 async def test_refresh_when_cold_is_a_clean_error():
     s = Session(Vault())

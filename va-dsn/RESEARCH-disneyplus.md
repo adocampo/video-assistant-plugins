@@ -126,29 +126,38 @@ verdad por otra puerta; explore basta.)
 https://disney.images.edge.bamgrid.com/ripcut-delivery/v2/variant/disney/{imageId}/scale?width=665&aspectRatio=1.78&format=jpeg
 ```
 
-## 4 · Reproducción (contrato conocido, [pendiente de probar E2E])
+## 4 · Reproducción (cadena probada en vivo 28-dic, falta el clic final)
 
-La cadena moderna (documentada en omniplay `disney_play.rs`, actualizado
-24-dic-2026):
+La cadena moderna (misma que omniplay `disney_play.rs`), **probada de punta a
+punta menos el canje de licencia** (que exige el CDM del navegador):
 
-1. `getPage` (explore) → acción de playback → `deeplinkId` (el `/play/<id>`).
-2. `getDeeplink` (`refIdType=deeplinkId`, `action=playback`) → `resourceId`.
-3. POST `mediaPayload` — `global.edge.bamgrid.com`,
-   `Accept: application/vnd.media-service+json; version=4`,
-   `X-DSS-Feature-Filtering: true` → la URL del manifiesto + sesión de playback.
-   (El viejo `media/{id}/sdks-manifest` da 404: muerto.)
-4. Licencia Widevine: POST **crudo** (application/octet-stream) a
-   `https://global.edge.bamgrid.com/widevine/v1/obtain-license` con Bearer →
-   licencia cruda. Certificado: `https://playback-certs.bamgrid.com/static/v1.0/widevine.bin`.
-5. Progreso: `httpEnvelope/send` (start/heartbeat/end) — la web es quisquillosa
-   con esto; para v0.1 se puede imitar lo mínimo y ver si aguanta.
+1. `getPage` de `entity-<id>` → acción `playback` → `deeplinkId`.
+2. `getDeeplink` (`refId=<deeplinkId>`, `refIdType=deeplinkId`, `action=playback`)
+   → `resourceId` (base64 con mediaId/availId).
+3. POST **mediaPayload** `disney.playback.edge.bamgrid.com/v7/playback/ctr-regular`
+   con el cuerpo del cliente Chrome (H.264/AAC, 720p, FMP4, `encryption:[ctr]`)
+   y las cabeceras del SDK → `stream.sources[0].complete.url`: un **HLS firmado**
+   (`dvt3=exp=…`) con variantes relativas (`r/…m3u8`) y segmentos `.mp4` CENC-CTR.
+   ⚠️ Sin las cabeceras `x-application-version: 1.1.2`, `x-bamsdk-client-id`,
+   `x-bamsdk-version: 36.0.8`, `x-bamsdk-platform: javascript/linux/desktop`,
+   `x-bamsdk-platform-id: browser` responde 400 «header … was not found».
+4. Licencia Widevine: POST **crudo** (octet-stream) a
+   `disney.playback.edge.bamgrid.com/widevine/v1/obtain-license` con el Bearer de
+   sesión + las mismas cabeceras SDK. Un challenge dummy responde 400
+   `bad-license-request` (no 401): **el Bearer basta**, el challenge lo pone el
+   navegador. El `#EXT-X-KEY` del HLS lleva el PSSH de Widevine
+   (`KEYFORMAT="urn:uuid:edef8ba9-…"`) como data-URI: Shaka lo digiere nativo.
 
-Derechos: `GET global.edge.bamgrid.com/v1/media-rights/{mediaId}` [404 con el
-id de serie — probar con el resourceId del deeplink].
+El plugin (`play.py`) cablea `resolve()` (devuelve url + `license_url` a su
+propio `/api/x-dsn/license` + `keySystem`) y el endpoint `/license` reenvía el
+challenge con un Bearer fresco (así una renovación a la hora de película sigue
+viva). El relay del core (el de Movistar) pasea manifiesto y segmentos; el CDN
+está firmado por URL, así que `headers` viaja vacío y el Bearer solo pisa la
+licencia. **El CDM vive en el navegador** (Shaka del web player): VA es mensajero.
 
-Como en va-nfl, **el CDM vive en el navegador** (Shaka del web player /
-va-webplayer en los Echo): el relay de va-dsn envuelve el challenge y devuelve
-la licencia. Sin CDM de software en el servidor.
+Pendiente de cerrar en el navegador real (headless no trae Widevine): el clic de
+play de punta a punta. Series: el ref es la serie; resolver al episodio (getSeason
+→ episodio → su playback) queda para el siguiente paso — las pelis van directas.
 
 ## 5 · El login del plugin
 

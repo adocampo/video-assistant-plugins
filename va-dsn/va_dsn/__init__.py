@@ -23,9 +23,10 @@ import hashlib
 import logging
 import time
 
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
 
+from .play import Playback
 from .provider import DisneyMoviesProvider, DisneySeriesProvider
 from .session import DisneyError, Session
 from .vault import Vault
@@ -70,15 +71,16 @@ def _status(session: Session, vault: Vault) -> dict:
             "vault": vault.available()}
 
 
-def _build_router(api, session: Session, vault: Vault, watch: dict) -> APIRouter:
+def _build_router(api, session: Session, vault: Vault, watch: dict,
+                  playback: Playback) -> APIRouter:
     deps = [Depends(_require_admin)] if _require_admin else []
-    router = APIRouter(prefix="/api/x-dsn", tags=["va-dsn"], dependencies=deps)
+    router = APIRouter(prefix="/api/x-dsn", tags=["va-dsn"])
 
     @router.get("/status")
     async def status():
         return _status(session, vault)
 
-    @router.post("/login")
+    @router.post("/login", dependencies=deps)
     async def login():
         """Sign in with what VA holds. The SPA's «Iniciar sesión» lives here."""
         cfg = api.config() or {}
@@ -93,7 +95,7 @@ def _build_router(api, session: Session, vault: Vault, watch: dict) -> APIRouter
             raise HTTPException(502, str(e)) from e
         return _status(session, vault)
 
-    @router.post("/logout")
+    @router.post("/logout", dependencies=deps)
     async def logout():
         await session.logout()
         return _status(session, vault)
@@ -103,12 +105,31 @@ def _build_router(api, session: Session, vault: Vault, watch: dict) -> APIRouter
         refresh_token: str
         email: str = ""
 
-    @router.post("/loot")
+    @router.post("/loot", dependencies=deps)
     async def loot(body: Loot = Body(...)):
         """Adopt a browser login's tokens from outside (recon door; the
         plugin's own door is /login). Admin only."""
         await session.adopt(body.access_token, body.refresh_token, body.email)
         return _status(session, vault)
+
+    @router.post("/license")
+    async def license_proxy(request: Request):
+        """The Widevine leg the core's relay posts the browser's CDM challenge
+        to (server-side, no user cookie — hence outside the admin deps). We
+        stamp a fresh bearer and pass Disney's answer through untouched."""
+        body = await request.body()
+        if not body:
+            raise HTTPException(400, "empty license request")
+        if len(body) > 1 << 20:
+            raise HTTPException(413, "license request too large")
+        try:
+            st, raw, ctype = await playback.license(body)
+        except Exception as e:  # noqa: BLE001 — the player sees a clean refusal
+            log.warning("va-dsn: license forward failed: %s", e)
+            raise HTTPException(502, f"the license server didn't respond: {e}")
+        if st != 200:
+            log.info("va-dsn: licensor answered %s", st)
+        return Response(content=raw, status_code=st, media_type=ctype)
 
     return router
 
@@ -161,11 +182,13 @@ def register(api) -> None:
     session = Session(vault)
     session.profile_name = ((api.config() or {}).get("profile") or "").strip()
     watch: dict = {}
+    playback = Playback(session)
     movies = DisneyMoviesProvider(session)
     series = DisneySeriesProvider(session)
+    movies.play = series.play = playback
     api.add_provider(movies, timeout=25)
     api.add_provider(series, timeout=25)
-    api.add_router(_build_router(api, session, vault, watch))
+    api.add_router(_build_router(api, session, vault, watch, playback))
 
     async def startup():
         await session.restore()

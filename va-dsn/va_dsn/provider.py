@@ -200,6 +200,17 @@ class _DisneyBase:
     async def detail(self, ref: str) -> dict | None:
         return None                 # the entity page lands with the playback work
 
+    async def resolve(self, ref: str) -> dict:
+        """The play contract, delegated to the Playback (manifest + license)."""
+        if self.play is None:
+            raise LookupError("playback not wired")
+        return await self.play.resolve(ref)
+
+    async def playback_requirements(self, ref: str) -> dict | None:
+        """Every Disney+ stream is Widevine (the mediaPayload answers a CTR
+        HLS): declare it so the ficha offers only the Web player."""
+        return {"key_system": "com.widevine.alpha"}
+
 
 class DisneyMoviesProvider(_DisneyBase):
     id = "disney_movies"
