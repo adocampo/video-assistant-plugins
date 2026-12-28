@@ -142,16 +142,46 @@ BASE_HEADERS = {"User-Agent": UA, "Origin": "https://ver.movistarplus.es",
 
 # The portal's curated shelves (``MA-GBLCICLO{n}``), split by what they hold:
 # movies-heavy and series-heavy lists of the current home (walked live 21-dic).
-MOVIE_SHELVES = (24, 298, 121, 296, 362)
-SERIES_SHELVES = (45, 246, 217, 363)
+# The portal's own collections, walked whole (owner, 28-dic: «96 series me
+# parecen muy pocas» — the old four shelves were just the home's front). The
+# cycles below are every MA-GBLCICLO of 1..600 whose sampled tiles carry this
+# kind (probed live 28-dic); their union IS the catalogue: 340 series, 1434
+# movies. The head of each tuple is the portal's home opener — the shelf
+# that lends its name to «Tendencias» — so it stays first.
+MOVIE_SHELVES = (24, 21, 23, 33, 34, 37, 41, 42, 43, 44, 50, 52, 53, 54, 57,
+                 59, 60, 62, 63, 65, 66, 67, 69, 70, 71, 72, 100, 101, 104,
+                 105, 108, 112, 113, 114, 115, 119, 120, 121, 122, 123, 124,
+                 125, 126, 139, 143, 149, 151, 152, 153, 154, 157, 161, 162,
+                 164, 169, 172, 181, 193, 195, 201, 203, 205, 207, 211, 212,
+                 216, 219, 221, 222, 226, 228, 231, 232, 233, 237, 243, 244,
+                 250, 252, 254, 263, 265, 266, 270, 286, 287, 291, 292, 296,
+                 298, 300, 301, 302, 303, 304, 305, 310, 312, 315, 323, 324,
+                 327, 328, 329, 331, 332, 333, 335, 336, 339, 340, 341, 343,
+                 344, 345, 346, 347, 356, 361, 362, 365, 368, 370, 371, 373,
+                 386, 388, 393, 395, 397, 403, 405, 406, 411, 414, 415, 417,
+                 418, 420, 421, 422, 423, 424, 425, 426, 427, 429, 430, 431,
+                 432, 433, 437, 446, 448, 449, 454, 459, 461, 462, 464, 466,
+                 467, 469, 470, 472, 477, 478, 479, 480, 481, 485, 486, 487,
+                 488, 489, 490, 491, 493, 494, 496, 497, 504, 506, 507, 511,
+                 513, 514, 516, 523, 524, 528, 529, 532, 537, 538, 539, 541,
+                 549, 552, 555, 558, 563)
+SERIES_SHELVES = (45, 27, 28, 29, 31, 32, 38, 55, 102, 103, 106, 117, 150,
+                  170, 180, 184, 186, 187, 191, 197, 199, 200, 208, 209, 213,
+                  214, 217, 218, 229, 239, 241, 242, 245, 246, 247, 249, 253,
+                  258, 288, 289, 293, 294, 299, 311, 313, 342, 350, 355, 359,
+                  360, 363, 364, 374, 387, 389, 390, 392, 394, 412, 450, 456,
+                  492, 509, 526, 543, 544, 545, 546, 551)
 _SHELF_PAGE = 100
+_CAT_SEM = asyncio.Semaphore(8)   # the catalogue walk: never 200 at once
 
 TTL_CHANNELS = 600.0       # channel grid: 10 min
 TTL_EPG = 600.0            # the guide window: 10 min (payload is ~4 MB/h)
 TTL_SEARCH = 300.0         # search results: 5 min
 TTL_DETAIL = 3600.0        # a VOD ficha: 1 h
 TTL_EPS = 6 * 3600.0       # a season's episode list: it doesn't change
-TTL_CATALOG = 45 * 60.0    # the VOD showcase: the cache pins the offset windows
+TTL_CATALOG = 6 * 3600.0   # the VOD showcase: the cache pins the offset
+                           # windows; the portal's walks age slowly (and the
+                           # full-catalogue walk is worth doing rarely)
 TTL_CDN = 11 * 3600.0      # cdn-token lives ~12 h: refresh with margin
 TTL_INITDATA = 20 * 3600.  # delegated token + sspToken: re-mint well before 24 h
 # (the c-token is never cached: single-use for licenses — minted per request)
@@ -1318,13 +1348,16 @@ async def _season_episodes(show_id: str, season_id: str) -> list[dict]:
 # ---- the VOD showcase (browse without a query) ---------------------------------
 
 async def _shelf(n: int) -> list[dict]:
-    """One curated shelf, whole (paginated by start/end, the portal's own walk)."""
+    """One curated shelf, whole (paginated by start/end, the portal's own
+    walk). The catalogue walk opens ~200 of these at once: the semaphore is
+    what keeps that polite with the portal."""
     out, start = [], 1
     while True:
-        st, raw = await auth._raw(
-            "GET", f"{BASEOC}/service/contents/webplayer/contents/browse"
-                   f"?profile={PROFILE}&sort=MA&start={start}&end={start + _SHELF_PAGE - 1}"
-                   f"&filter=MA-GBLCICLO{n}&{CAT_Q}")
+        async with _CAT_SEM:
+            st, raw = await auth._raw(
+                "GET", f"{BASEOC}/service/contents/webplayer/contents/browse"
+                       f"?profile={PROFILE}&sort=MA&start={start}&end={start + _SHELF_PAGE - 1}"
+                       f"&filter=MA-GBLCICLO{n}&{CAT_Q}")
         if st != 200:
             raise RuntimeError(f"shelf {n}: {st}")
         d = json.loads(raw)
@@ -1890,6 +1923,25 @@ async def _arranque() -> None:
         log.info("va-movistar up: %d live TV channels", len(chans))
     except Exception as e:  # noqa: BLE001 — without network the plugin is still registrable
         log.warning("va-movistar: could not load the channel list: %s", e)
+    # warm the VOD showcases off the startup path: the apartados then wear
+    # their count from the first glance (the full walk is ~2 s per kind)
+    t = asyncio.create_task(_warm_vod())
+    _warm_tasks.add(t)
+    t.add_done_callback(_warm_tasks.discard)
+
+
+_warm_tasks: set = set()
+
+
+async def _warm_vod() -> None:
+    await asyncio.sleep(3)          # let the server breathe first
+    for kind in ("show", "movie"):  # series first: the owner reads them
+        for key, build in ((f"vod:{kind}:catalog", lambda k=kind: vod_catalog(k)),
+                           (f"vod:{kind}:tendencias", lambda k=kind: _tendencias(k))):
+            try:
+                await _cached(key, TTL_CATALOG, build)
+            except Exception as e:  # noqa: BLE001 — a cold apartado beats a dead warm
+                log.warning("va-movistar: warm %s failed: %s", key, e)
 
 
 async def _paro() -> None:

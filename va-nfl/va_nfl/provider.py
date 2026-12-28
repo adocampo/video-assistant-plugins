@@ -65,17 +65,25 @@ _KIDS_MAX_MATURITY = 35
 _KIDS_TERMS = ["infantil", "dibujos animados", "bebés", "preescolar"]
 
 # Seeds of the deep harvest (one list per media). Terms Netflix's semantic
-# search fans out wide on; the harvest paginates each to its end.
+# search fans out wide on; the harvest paginates each to its end. The list
+# is the catalogue's net: the wider the terms, the fewer titles slip through
+# (owner, 28-dic: «solo 852 series?» — the old twelve seeds caught 852).
 _SEEDS = {
     "movie": ["acción", "comedia", "drama", "terror", "ciencia ficción",
               "thriller", "romance", "animación", "documental",
-              "comedia romántica", "crimen", "familiar"],
+              "comedia romántica", "crimen", "familiar",
+              "comedia negra", "clásicos", "bélica", "deportes",
+              "naturaleza", "música", "biográfica", "independiente",
+              "coreana", "infantil", "superhéroes", "adolescentes"],
     "show": ["drama", "comedia", "crimen", "ciencia ficción", "terror",
              "documental", "reality", "anime", "misterio", "romance",
-             "acción", "familiar"],
+             "acción", "familiar",
+             "thriller", "comedia negra", "sitcom", "miniserie", "coreana",
+             "española", "true crime", "clásicos", "deportes", "naturaleza",
+             "música", "adolescentes"],
 }
-_HARVEST_PAGES = 5          # pages of 48 per seed term
-_GENRE_PAGES = 4            # pages per genre shelf
+_HARVEST_PAGES = 8          # pages of 48 per seed term
+_GENRE_PAGES = 6            # pages per genre shelf
 _TTL_S = 6 * 3600           # the catalogue ages slowly; Netflix adds weekly
 _BUILD_CONCURRENCY = 4      # never hammer Netflix: four queries at a time
 
@@ -260,6 +268,27 @@ def _genre_builder(session: "Session", media: str, term: str,
         sem = asyncio.Semaphore(1)
         return await _harvest(session, media, term, _GENRE_PAGES, sem)
     return build
+
+
+async def warm(session: "Session") -> None:
+    """Build every shelf once, in the background, right after the sign-in:
+    the apartados then announce their count from the first glance (owner,
+    28-dic: tabs without a number read as broken). One shelf at a time —
+    the site sees a reader, not a swarm — and a failure just leaves that
+    tab without its number, which is what a cold tab always looked like."""
+    for media in ("show", "movie"):   # series first: the owner reads them
+        try:
+            await _CATALOG.get_async(f"{media}:cat", _shelf_builder(session, media))
+        except Exception as e:  # noqa: BLE001 — a cold tab beats a dead warm
+            log.warning("va-nfl: warm %s:cat failed: %s", media, e)
+        for gid, _, term in GENRES:
+            try:
+                await _CATALOG.get_async(
+                    f"{media}:g:{term}",
+                    _genre_builder(session, media, term,
+                                   kids=gid == _KIDS_SECTION))
+            except Exception as e:  # noqa: BLE001
+                log.warning("va-nfl: warm %s:g:%s failed: %s", media, gid, e)
 
 
 class _NetflixBase:

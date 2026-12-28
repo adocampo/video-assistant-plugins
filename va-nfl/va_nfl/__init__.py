@@ -27,7 +27,8 @@ from pydantic import BaseModel
 
 from . import device
 from .play import Playback, build_play_router
-from .provider import NetflixMoviesProvider, NetflixSeriesProvider
+from .provider import (NetflixMoviesProvider, NetflixSeriesProvider,
+                       warm as warm_shelves)
 from .session import NetflixError, Session
 from .vault import Vault, VaultUnavailable
 
@@ -200,12 +201,20 @@ async def _sync(api, session: Session, vault: Vault, watch: dict) -> None:
 def _watchdog(api, session: Session, vault: Vault, watch: dict):
     async def loop():
         since_check = 0.0
+        warmed = False
         while True:
             await asyncio.sleep(SCRUB_EVERY)
             try:
                 await _sync(api, session, vault, watch)
             except Exception as e:  # a plugin never takes the host down
                 log.warning("va-nfl: sync failed: %s", e)
+            if not warmed and session.state.get("logged_in"):
+                # once per process: every shelf built in the background so
+                # every apartado wears its count (provider.warm)
+                warmed = True
+                t = asyncio.create_task(warm_shelves(session))
+                _tasks.add(t)
+                t.add_done_callback(_tasks.discard)
             since_check += SCRUB_EVERY
             if since_check >= CHECK_EVERY:
                 since_check = 0.0
