@@ -71,7 +71,9 @@ class _DisneyBase:
     """Shared search and shelves; the two providers ride their own page."""
 
     ref_prefixes = [PREFIX]
-    tmdb_providers = (1622,)      # TMDB's «Disney Plus» (ES)
+    tmdb_providers = (337, 1622)  # TMDB's «Disney Plus» (ES): 337 is the id
+    #                             watch/providers actually answers with (MI:
+    #                             Fallout, 29-dic); 1622 kept for old tags
     capabilities = {"nav": "browse"}
     deeplink = ""                 # 'movies' | 'series' — the top-bar tab
 

@@ -1514,7 +1514,10 @@ class _MovistarVodProvider:
     """Base of the two VOD providers. Subclasses set ``id``/``title``/``kind``
     (``movie``/``show``: the ``TipoContenido`` the portal answers with)."""
 
-    tmdb_providers = (2241, 339)  # TMDB's «Movistar Plus+»/«MovistarTV» (ES)
+    tmdb_providers = (149, 339, 2241)  # TMDB's Movistar (ES): 149 is «Movistar
+    #                                    Plus+ Ficción Total», the id most
+    #                                    movies are tagged with (MI: Fallout);
+    #                                    2241 «Movistar Plus+», 339 «MovistarTV»
     kind = "movie"
 
     @property
