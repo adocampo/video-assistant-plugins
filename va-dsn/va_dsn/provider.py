@@ -10,6 +10,7 @@ title), and getSet pages a row. Same rails the web shows, same order.
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import logging
 import time
@@ -21,7 +22,6 @@ log = logging.getLogger("va-dsn")
 PREFIX = "dsn"
 IMAGE = ("https://disney.images.edge.bamgrid.com/ripcut-delivery/v2"
          "/variant/disney/{img}/scale?width={w}&aspectRatio={r}&format=webp")
-SET_PAGE = 30                   # getSet's page size; offsets walk pages
 PAGE_TTL = 6 * 3600.0           # the browse page id is stable per account
 
 
@@ -157,19 +157,39 @@ class _DisneyBase:
 
     async def section(self, section_id: str, limit: int,
                       offset: int = 0) -> list[dict]:
-        """One row, paged through getSet (pageSize/page walk the shelf)."""
+        """One row, filled to `limit`. getSet hands ten at a time (pageSize
+        is capped server-side) and pages by `offset`, so to answer the SPA's
+        hundred we walk the offsets in parallel and stop when the shelf says
+        hasMore is false. The core reads `more` off a full page, so a short
+        answer honestly ends the row."""
         if not self.session.state.get("logged_in"):
             return []
-        page = offset // SET_PAGE + 1
-        try:
+        SET = 10
+
+        async def page(off: int):
             data = await self.session.explore(f"set/{section_id}",
-                                              pageSize=str(SET_PAGE), page=str(page))
-        except Exception as e:  # noqa: BLE001
+                                              pageSize=str(SET), offset=str(off))
+            st = (data.get("data") or {}).get("set", {})
+            return (st.get("items", []),
+                    bool((st.get("pagination") or {}).get("hasMore")))
+
+        try:
+            items, has_more = await page(offset)
+        except Exception as e:  # noqa: BLE001 — an empty apartado beats a 500
             log.warning("va-dsn: set %s failed: %s", section_id[:12], e)
             return []
-        items = (data.get("data") or {}).get("set", {}).get("items", [])
+        raw = list(items)
+        if has_more and len(raw) < limit:
+            offs = [offset + SET * (i + 1)
+                    for i in range((limit - len(raw) + SET - 1) // SET)]
+            try:
+                for its, _hm in await asyncio.gather(*(page(o) for o in offs)):
+                    raw += its
+            except Exception as e:  # noqa: BLE001 — the first page still stands
+                log.warning("va-dsn: set %s deeper pages failed: %s",
+                            section_id[:12], e)
         out = []
-        for it in items:
+        for it in raw:
             if it.get("type") != "view":
                 continue
             c = _card(it)
