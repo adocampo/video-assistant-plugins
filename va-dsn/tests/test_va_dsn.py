@@ -94,6 +94,7 @@ class FakePlaySession(FakeSession):
     async def explore(self, path, **params):
         if path.startswith("page/entity-"):
             return {"data": {"page": {
+                "visuals": {"title": "El Mandalorian y Grogu"},
                 "actions": [{"type": "playback", "deeplinkId": "dl-1"}],
                 "containers": [{"type": "details", "visuals": {
                     "description": {"brief": "corta", "medium": "Sinopsis media"},
@@ -139,6 +140,7 @@ async def test_resolve_returns_manifest_and_license_door():
     assert not any(t["default"] for t in r["audio"])   # no preference set
     assert r["subs"] == [{"name": "Español", "language": "es", "default": False}]
     # the ficha's facts, from the entity page the chain already visited
+    assert r["title"] == "El Mandalorian y Grogu"
     assert r["year"] == "2026"
     assert r["genres"] == ["Acción", "Ciencia ficción"]
     assert r["description"] == "Sinopsis media"

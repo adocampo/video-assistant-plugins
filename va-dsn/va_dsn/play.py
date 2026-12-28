@@ -120,15 +120,19 @@ class Playback:
 
     @staticmethod
     def _summary(page: dict) -> dict:
-        """The entity page's details container → the ficha's facts: the
+        """The entity page's own facts for the ficha: its title, the
         synopsis, when the title is from, its genres and its runtime. The
         Disney web client paints its hero with exactly these; VA's card
-        reads the same announcement (year/genres/description/duration)."""
+        reads the same announcement (title/year/genres/description/duration
+        — without the title the card would fall back to the bare ref)."""
+        out: dict = {}
+        title = str((page.get("visuals") or {}).get("title") or "").strip()
+        if title:
+            out["title"] = title
         for c in page.get("containers") or []:
             if c.get("type") != "details":
                 continue
             v = c.get("visuals") or {}
-            out: dict = {}
             desc = v.get("description") or {}
             if desc.get("medium") or desc.get("brief"):
                 out["description"] = desc.get("medium") or desc.get("brief")
@@ -143,7 +147,7 @@ class Playback:
             except (KeyError, TypeError, ValueError):
                 pass
             return out
-        return {}
+        return out
 
     async def resolve(self, ref: str) -> dict:
         """The core's play contract: a manifest URL the browser can load and
