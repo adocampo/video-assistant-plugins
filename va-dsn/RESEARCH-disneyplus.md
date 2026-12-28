@@ -1,7 +1,7 @@
 # RESEARCH: Disney+ — la API viva, probada el 28-dic-2026
 
-Todo lo de aquí está **verificado en vivo** contra la cuenta del dueño (perfil
-Moddocx) desde malevolo, salvo donde se marque «[sin probar]». La horma es
+Todo lo de aquí está **verificado en vivo** contra una cuenta real desde el
+servidor de desarrollo, salvo donde se marque «[sin probar]». La horma es
 RESEARCH-netflix.md: la cuenta vive en VA, sellada; el catálogo se lee con la
 sesión del plugin; el reproductor del navegador trae su propio Widevine (el
 relay es mensajero, nunca sorteo).
@@ -70,8 +70,9 @@ POST https://disney.api.edge.bamgrid.com/v1/public/graphql   (Bearer identidad)
   query { me { account { profiles { id name attributes { isDefault } } } } }
 ```
 
-La cuenta del dueño: Carlos e Irene (default), Hobbits, infantil,
-**Moddocx** = `bc846c22-d18f-483c-b78e-03a0da497d1e`, ñako.
+Una cuenta de prueba tiene un perfil por defecto y varios con nombre. El
+plugin elige el suyo **por nombre** (config `profile`); con la config vacía se
+queda con el perfil por defecto de la cuenta (`attributes.isDefault`).
 
 Cambio de perfil — la forma es un cruce de dedos (el argumento se llama como
 el campo):
@@ -140,7 +141,7 @@ con Xvfb — probado hoy de punta a punta: consentimiento → email → «Escrib
 contraseña» → password → botín en localStorage), y de ahí:
 
 ```
-loot.access_token → switchProfile(Moddocx) → token con perfil → catálogo
+loot.access_token → switchProfile(perfil de la config) → token con perfil → catálogo
 loot.refresh_token → login.disney.com/token → renovación silenciosa
 ```
 
@@ -156,5 +157,5 @@ del tile no cuaja y por API es determinista.
 - [ ] Progreso (httpEnvelope) lo justo para que no corten.
 - [ ] `session.py`: login por navegador (¿playwright como va-nfl?), vault,
       refresh, switchProfile; `provider.py`: search/detail sobre explore.
-- [ ] Kids: el perfil «infantil» existe — la misma idea del estante Infantil
-      de va-nfl puede nacer gratis.
+- [ ] Kids: si la cuenta tiene un perfil infantil, montar el estante Infantil
+      de va-nfl sobre él es casi gratis (otro provider con su `profile`).

@@ -16,6 +16,13 @@
       "help": "One account for the whole house. The catalogue is read with this session; each device plays with its own browser session."
     },
     {
+      "key": "profile",
+      "type": "text",
+      "label": "Disney+ profile (optional)",
+      "required": false,
+      "help": "Which profile of the account the plugin rides (the catalogue is read with it). Leave empty for the account's default profile."
+    },
+    {
       "key": "password",
       "type": "password",
       "label": "Disney+ password",

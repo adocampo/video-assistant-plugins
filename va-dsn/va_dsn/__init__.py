@@ -2,17 +2,16 @@
 
 The plan is va-nfl's, learned in the field (RESEARCH-disneyplus.md):
 
-* the account lives in VA (one place for the whole house); the identity login
-  needs a real browser (login.disney.com), so the loot — the access/refresh
-  pair — is adopted once through an admin door and lives sealed in the
-  plugin's own vault; from then on the plugin rides its own refresh chain
-  (refreshing burns the browser session that shares the token, so the plugin
-  never shares);
-* the catalogue rides bamgrid's explore v1.7 with the house profile baked
-  in (Moddocx);
-* playback: the relay (courier only: manifest + license, never a bypass) for
-  the embedded web player, and va-webplayer for the Echo Shows. The Widevine
-  dance lands with the playback work.
+* the account lives in VA (one place for the whole house). The identity
+  login needs a real browser (login.disney.com — see login.py), so the
+  plugin drives one once, adopts the access/refresh pair, seals it in its
+  own vault and from then on rides its own refresh chain (refreshing burns
+  the browser session that shares the token, so the plugin never shares);
+* the catalogue rides bamgrid's explore v1.7 with a profile of the account
+  baked in (config `profile`; empty = the account's own default);
+* playback: the relay (courier only: manifest + license, never a bypass)
+  for the embedded web player, and va-webplayer for the Echo Shows. The
+  Widevine dance lands with the playback work.
 
 The rule the whole plugin is built to obey: if Disney+ breaks tomorrow, this
 plugin is disabled and Video Assistant does not notice.
@@ -20,10 +19,11 @@ plugin is disabled and Video Assistant does not notice.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import time
 
-from fastapi import APIRouter, Body, Depends
+from fastapi import APIRouter, Body, Depends, HTTPException
 from pydantic import BaseModel
 
 from .provider import DisneyMoviesProvider, DisneySeriesProvider
@@ -34,9 +34,11 @@ __version__ = "0.0.1"
 
 log = logging.getLogger("va-dsn")
 
-# how often the session is looked at: the access token lives ~1 h and the
-# refresh is cheap, so the plugin renews well before the hour.
-CHECK_EVERY = 15 * 60.0
+# the password leaves the KV quickly (SCRUB) and a refused pair is not
+# hammered (RETRY_AFTER) — same manners as va-nfl: Disney+ locks accounts.
+SCRUB_EVERY = 15.0
+CHECK_EVERY = 15 * 60.0        # the access token lives ~1 h; refresh early
+RETRY_AFTER = 30 * 60.0
 
 try:  # pragma: no cover - depends on where the plugin is loaded from
     from vass.auth import require_admin as _require_admin
@@ -46,46 +48,128 @@ except Exception:  # pragma: no cover
 _tasks: set[asyncio.Task] = set()
 
 
+def _stored_password(vault: Vault) -> str | None:
+    try:
+        return vault.get("password")
+    except Exception as e:  # noqa: BLE001 — an unreadable vault is no vault
+        log.warning("va-dsn: vault unreadable: %s", e)
+        return None
+
+
 def _status(session: Session, vault: Vault) -> dict:
-    return {"logged_in": bool(session.state.get("logged_in")),
-            "reason": session.state.get("reason", ""),
+    """The SPA's login convention: `logged`, `user`, `login_error` (see
+    PluginConfigView). A cold session is a state, not an error: the reason
+    only shows when it actually hurt."""
+    reason = session.state.get("reason", "")
+    if reason in ("", "no credentials", "logged out"):
+        reason = ""
+    return {"logged": bool(session.state.get("logged_in")),
+            "user": session.state.get("email", ""),
+            "login_error": reason,
+            "version": __version__,
             "vault": vault.available()}
 
 
-def _build_router(api, session: Session, vault: Vault) -> APIRouter:
-    r = APIRouter(prefix="/api/x-dsn", tags=["va-dsn"])
+def _build_router(api, session: Session, vault: Vault, watch: dict) -> APIRouter:
+    deps = [Depends(_require_admin)] if _require_admin else []
+    router = APIRouter(prefix="/api/x-dsn", tags=["va-dsn"], dependencies=deps)
+
+    @router.get("/status")
+    async def status():
+        return _status(session, vault)
+
+    @router.post("/login")
+    async def login():
+        """Sign in with what VA holds. The SPA's «Iniciar sesión» lives here."""
+        cfg = api.config() or {}
+        secret = _stored_password(vault)
+        if not (cfg.get("email") and secret):
+            raise HTTPException(400, "no credentials stored: set them in "
+                                     "Video Assistant → Plugins → Disney+")
+        try:
+            await session.login(cfg["email"], secret)
+            watch.clear()                       # a human asked: try again fresh
+        except DisneyError as e:
+            raise HTTPException(502, str(e)) from e
+        return _status(session, vault)
+
+    @router.post("/logout")
+    async def logout():
+        await session.logout()
+        return _status(session, vault)
 
     class Loot(BaseModel):
         access_token: str
         refresh_token: str
         email: str = ""
 
-    @r.get("/status")
-    async def status():
-        return _status(session, vault)
-
-    @r.post("/loot", dependencies=[Depends(_require_admin)] if _require_admin else [])
+    @router.post("/loot")
     async def loot(body: Loot = Body(...)):
-        """Adopt a fresh browser login's tokens (the identity flow needs a
-        real browser; see RESEARCH-disneyplus.md §5). Admin only."""
+        """Adopt a browser login's tokens from outside (recon door; the
+        plugin's own door is /login). Admin only."""
         await session.adopt(body.access_token, body.refresh_token, body.email)
         return _status(session, vault)
 
-    return r
+    return router
+
+
+async def _sync(api, session: Session, vault: Vault, watch: dict) -> None:
+    """Move a plaintext password out of the KV and log in if we are not in.
+
+    The SPA writes the form straight into the core's KV, so the window is
+    short, not zero: the password lands in the KV and leaves it on the next
+    pass (sealing it in the core is the proper fix, noted for that lane).
+    A refused pair is remembered and only retried after RETRY_AFTER, or at
+    once when the credentials change — no account-hammering.
+    """
+    cfg = api.config() or {}
+    email = (cfg.get("email") or "").strip()
+    profile = (cfg.get("profile") or "").strip()
+    if profile != session.profile_name:
+        session.profile_name = profile
+        if session.state.get("logged_in"):
+            await session.switch_profile()   # the catalogue follows at once
+    plain = cfg.get("password") or ""
+    if plain and vault.available():
+        vault.set("password", plain)
+        api.set_config({"password": ""})          # wipe it from the KV
+        plain = ""
+    if not email and vault.available():
+        # the account was cleared in the UI: the secret and the session go with it
+        vault.delete("password")
+        vault.delete("tokens")
+        return
+    secret = _stored_password(vault) if vault.available() else None
+    if session.state.get("logged_in") and email and not session.state.get("email"):
+        session.state["email"] = email       # the SPA shows who is signed in
+    if not (email and secret) or session.state.get("logged_in"):
+        return
+    fp = hashlib.sha256(f"{email}\n{secret}".encode()).hexdigest()[:16]
+    if watch.get("failed") == fp and time.monotonic() < watch.get("retry_at", 0):
+        return
+    try:
+        await session.login(email, secret)
+        watch.clear()
+    except DisneyError as e:
+        watch.update(failed=fp, retry_at=time.monotonic() + RETRY_AFTER)
+        log.info("va-dsn: login refused (retrying in %d s): %s",
+                 int(RETRY_AFTER), e)
 
 
 def register(api) -> None:
     vault = Vault()
     session = Session(vault)
+    session.profile_name = ((api.config() or {}).get("profile") or "").strip()
+    watch: dict = {}
     movies = DisneyMoviesProvider(session)
     series = DisneySeriesProvider(session)
     api.add_provider(movies, timeout=25)
     api.add_provider(series, timeout=25)
-    api.add_router(_build_router(api, session, vault))
+    api.add_router(_build_router(api, session, vault, watch))
 
     async def startup():
         await session.restore()
-        task = asyncio.create_task(_watchdog(session)())
+        task = asyncio.create_task(_watchdog(api, session, vault, watch))
         _tasks.add(task)
         task.add_done_callback(_tasks.discard)
 
@@ -98,16 +182,16 @@ def register(api) -> None:
     api.on_shutdown(shutdown)
 
 
-def _watchdog(session: Session):
-    async def loop():
-        while True:
-            await asyncio.sleep(CHECK_EVERY)
-            if not session.state.get("logged_in"):
-                continue
+async def _watchdog(api, session: Session, vault: Vault, watch: dict) -> None:
+    while True:
+        await asyncio.sleep(SCRUB_EVERY)
+        try:
+            await _sync(api, session, vault, watch)
+        except Exception as e:  # a plugin never takes the host down
+            log.warning("va-dsn: sync failed: %s", e)
+        if session.state.get("logged_in") \
+                and time.monotonic() - getattr(session, "_access_at", 0) > CHECK_EVERY:
             try:
                 await session.refresh()
             except DisneyError as e:
                 log.warning("va-dsn: refresh: %s", e)
-            except Exception as e:  # a plugin never takes the host down
-                log.warning("va-dsn: sync failed: %s", e)
-    return loop

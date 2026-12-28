@@ -18,6 +18,7 @@ Not logged in is a state, not an error: the providers answer empty and
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import time
@@ -28,9 +29,9 @@ from .vault import Vault
 
 log = logging.getLogger("va-dsn")
 
-# The house's profile (owner, 28-dic: «perfil Moddocx»). The plugin switches
-# to it after every fresh login; the id is stable per account.
-PROFILE_NAME = "Moddocx"
+# Which profile of the account the plugin rides (config field; empty = the
+# account's default). The catalogue only answers with a profile in context.
+DEFAULT_PROFILE = ""
 
 IDENTITY_TOKEN = "https://login.disney.com/token"
 PUBLIC_GRAPHQL = "https://disney.api.edge.bamgrid.com/v1/public/graphql"
@@ -63,6 +64,7 @@ class Session:
     def __init__(self, vault: Vault):
         self.vault = vault
         self.state: dict = {}          # {logged_in, email, since, reason?}
+        self.profile_name = DEFAULT_PROFILE
         self._client = httpx.AsyncClient(timeout=25.0,
                                          headers={"user-agent": UA,
                                                   "accept": "application/json"})
@@ -102,6 +104,8 @@ class Session:
         if self.vault.available():
             self.vault.set("tokens", json.dumps(
                 {"access": access_token, "refresh": refresh_token}))
+            if email:
+                self.vault.set("email", email)
         self.state.update(logged_in=True, email=email, since=time.time(),
                           reason="")
 
@@ -113,10 +117,36 @@ class Session:
             return
         try:
             d = json.loads(raw)
-            await self.adopt(d["access"], d["refresh"])
+            email = (self.vault.get("email") if self.vault.available() else "") or ""
+            await self.adopt(d["access"], d["refresh"], email)
         except Exception as e:  # noqa: BLE001 — a stale vault is a cold start
             log.warning("va-dsn: restore failed: %s", e)
             self.state.update(logged_in=False, reason=f"restore: {e}")
+
+    async def login(self, email: str, password: str) -> bool:
+        """Sign in the way Disney+ signs people in: the real login page,
+        driven by a headless browser (identity has no plain POST to ride —
+        see login.py). The loot is adopted and sealed like a browser's own."""
+        if not (email and password):
+            raise DisneyError("no credentials to log in with")
+        if not self.vault.available():
+            raise DisneyError(f"credentials cannot be stored: {self.vault.error}")
+        from .login import LoginRefused, browser_login
+        try:
+            d = await asyncio.to_thread(browser_login, email, password)
+        except LoginRefused as e:
+            self.state.update(logged_in=False, reason=str(e))
+            raise
+        await self.adopt(d["access_token"], d["refresh_token"], email)
+        log.info("va-dsn: disney+ session opened for %s", email)
+        return True
+
+    async def logout(self) -> None:
+        if self.vault.available():
+            self.vault.delete("tokens")
+        self._access = ""
+        self._refresh_token = ""
+        self.state.update(logged_in=False, reason="logged out")
 
     async def refresh(self, force: bool = False) -> None:
         """POST login.disney.com/token with the refresh chain (proven 200).
@@ -142,17 +172,22 @@ class Session:
             self.vault.set("tokens", json.dumps(
                 {"access": self._access, "refresh": self._refresh_token}))
 
-    async def switch_profile(self, profile_name: str = PROFILE_NAME) -> None:
-        """Find the house's profile by name and bake it into a fresh bearer
-        (the catalogue only answers with the profile in context)."""
+    async def switch_profile(self, profile_name: str | None = None) -> None:
+        """Bake a profile into a fresh bearer (the catalogue only answers
+        with the profile in context). `profile_name` picks it by name; the
+        empty default takes the account's own default profile."""
+        name = self.profile_name if profile_name is None else profile_name
         r = await self._client.post(PUBLIC_GRAPHQL, headers={
             "authorization": f"Bearer {self._access}"},
-            json={"query": "query { me { account { profiles { id name } } } }"})
+            json={"query": "query { me { account { profiles { id name "
+                           "attributes { isDefault } } } } }"})
         r.raise_for_status()
         profs = (r.json().get("data") or {}).get("me", {}) \
             .get("account", {}).get("profiles", [])
-        pid = next((p["id"] for p in profs if p.get("name") == profile_name),
-                   next((p["id"] for p in profs if p.get("name")), ""))
+        pid = next((p["id"] for p in profs if name and p.get("name") == name),
+                   next((p["id"] for p in profs
+                         if (p.get("attributes") or {}).get("isDefault")),
+                        next((p["id"] for p in profs), "")))
         if not pid:
             raise DisneyError("no profiles on the account")
         r = await self._client.post(PUBLIC_GRAPHQL, headers={
