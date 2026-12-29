@@ -124,7 +124,12 @@
       «Remote» (anuncios, ignorar) y «Main» con `urls[]` (MPD), `audioTracks`,
       `defaultAudioTrackId`; el MPD se descarga luego con httpx puro (CDN
       abierto). Licencia: proxy httpx directo (arriba).
-- [ ] Plugin cableado (session/login/provider/play).
+- [x] Plugin cableado (session/login/provider/play) — 29-dic, smoke en vivo:
+      restore del tarro sellado, search/storefront por httpx, resolve con el
+      mensajero navegador (Dune: MPD 200 por httpx, 20 pistas de audio, la
+      «es-es» sin default porque el default de Prime era en-us), licencia
+      reenviada (400 «Invalid» al reto basura, vía el código del plugin).
+      Rutas: /api/x-prm/{status,login,logout,otp,license}.
 - [ ] Prueba de reproducción real del dueño en el web player.
 
 ## 5. Decisiones de diseño tomadas
