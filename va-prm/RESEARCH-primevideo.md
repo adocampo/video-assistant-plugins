@@ -55,9 +55,55 @@
 - [ ] Audio/subs: cómo anuncia pistas el manifiesto (¿`<Label>` vacío como
       HBO? entonces `_mpd_label_tracks` del relay también las viste).
 
+## 3b. Lo VERIFICADO en vivo (29-dic, sesión del dueño)
+
+- **Login**: la URL de signin la publica el SPA como `CrossDomainSSOUrl` en el
+  JSON de la home (amazon.es, con `openid.return_to=…eu.primevideo.com…`; los
+  `&` vienen escapados `\u0026`). Flujo `#ap_email → #continue → #ap_password →
+  #signInSubmit`, luego **OTP SMS** (confirmado por el dueño y visto en vivo:
+  `#auth-mfa-otpcode`). Tras el código, sesión en `primevideo.com` con cookies
+  `at-main-av`, `sess-at-main-av`, `session-id`, `x-main-av`… (26 en total).
+  El navegador real headful basta; httpx puro para el login: sin probar (la
+  puerta es amazon.es).
+- **Catálogo con httpx puro y las cookies**: TODO 200.
+  - Home/estantes: `GET https://www.primevideo.com/region/eu/storefront`
+    (Accept: json) → `body.containers[0].entities[]`: `displayTitle`, `gti`
+    (`amzn1.dv.gti.…`), `link.url` (`/detail/<ID>`), `images.cover.url`,
+    `entitlementCues.entitlementType` («Entitled» = con Prime).
+  - Búsqueda: `GET https://www.primevideo.com/search?phrase=<q>` → misma
+    forma `body.containers[0].entities[]` (10 resultados). OJO: el parámetro
+    es `phrase`, NO `field-keywords` (este redirige a storefront vacío).
+    Sugerencias: `GET /api/searchSuggestions?phrase=&type=CONTENT_CARDS`.
+  - Ficha: `GET https://www.primevideo.com/detail/<ID>` (Accept: json) →
+    `body.atf.state.detail.headerDetail/<gti>` (título), `seasons`,
+    contenedores btf («Otros clientes también vieron», colecciones).
+  - Perfiles: cookie `av-profile`; la caja de perfiles vive en el nav.
+- **Playback (el hueso)**: `POST https://atv-ps-eu.primevideo.com/playback/prs/
+  GetVodPlaybackResources?deviceID=pvweb-<uuid>&deviceTypeID=AOAGZA014O5RE&
+  gascEnabled=true&marketplaceID=A3K6Y4MI8GDYMT&uxLocale=es_ES&firmware=1&
+  titleId=amzn1.dv.gti.<gti>&nerid=<nerid>` con **body JSON**:
+  `{"globalParameters":{"deviceCapabilityFamily":"WebPlayer","playbackEnvelope":
+  "<JWE plenjwe: A256KW/A256GCM, kid a2z+pp_enc+superdraper_p1…>"}, …}`.
+  El envelope lo cifra el JS del player (clave repartida por acm
+  `atvweb-player-config`/`xpPlayerconfigs`, a investigar). GET o POST sin
+  envelope → 404 de CloudFront (no es TLS: GetAppStartupConfig por httpx va
+  200; curl_cffi chrome tampoco pasa sin el envelope).
+  - Respuesta (200, verificada con Dune desde el navegador):
+    `vodPlaylistedPlaybackUrls.result.playbackUrls.intraTitlePlaylist[0].urls[]`
+    = MPDs DASH (`*.vod-dash.main.amazon.pv-cdn.net/…_corrected.mpd`, cdn
+    cloudfront + failover), `fullTitleDurationMs`;
+    `widevineServiceCertificate.result.encodedServiceCertificate`;
+    `sessionization.sessionHandoffToken`.
+  - **Título con Prime ≠ alquilado**: los alquilados (MI: Fallout ES) no tienen
+    botón Reproducir → sin playback. Probar siempre con «Entitled».
+- **TMDB**: Prime Video ES = provider **119** (verificar aún con where).
+
 ## 4. Estado del recon
 
-- [ ] Sesión viva obtenida (pendiente: credencial del dueño).
+- [x] Sesión viva obtenida (login + OTP del dueño, 29-dic).
+- [x] Catálogo: storefront, búsqueda (`phrase`), ficha — httpx puro vale.
+- [ ] Playback: reproducir el `playbackEnvelope` (JWE) sin navegador — o, si
+      no, resolver playback con un navegador frío del plugin.
 - [ ] Plugin cableado (session/login/provider/play).
 - [ ] Prueba de reproducción real del dueño en el web player.
 
