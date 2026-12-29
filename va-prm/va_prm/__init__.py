@@ -57,13 +57,15 @@ def _status(session: Session, vault: Vault) -> dict:
 def _build_router(api, session: Session, vault: Vault, watch: dict,
                   playback: Playback) -> APIRouter:
     deps = [Depends(_require_admin)] if _require_admin else []
-    router = APIRouter(prefix="/api/x-prm", tags=["va-prm"], dependencies=deps)
+    # no router-wide deps: the mpd and license doors are called by the core's
+    # relay server-side (no user cookie), like va-dsn's license
+    router = APIRouter(prefix="/api/x-prm", tags=["va-prm"])
 
-    @router.get("/status")
+    @router.get("/status", dependencies=deps)
     async def status():
         return _status(session, vault)
 
-    @router.post("/login")
+    @router.post("/login", dependencies=deps)
     async def login():
         """Sign in with what VA holds. The SPA's «Iniciar sesión» lives here.
         When Amazon answers with an SMS the state flips to awaiting_otp and
@@ -80,7 +82,7 @@ def _build_router(api, session: Session, vault: Vault, watch: dict,
             raise HTTPException(502, str(e)) from e
         return _status(session, vault)
 
-    @router.post("/logout")
+    @router.post("/logout", dependencies=deps)
     async def logout():
         await session.logout()
         return _status(session, vault)
@@ -88,12 +90,21 @@ def _build_router(api, session: Session, vault: Vault, watch: dict,
     class Code(BaseModel):
         code: str
 
-    @router.post("/otp")
+    @router.post("/otp", dependencies=deps)
     async def otp(body: Code = Body(...)):
         """Hand Amazon's SMS code to the login that is waiting for it."""
         if not session.submit_otp(body.code):
             raise HTTPException(409, "no hay ningún login esperando código")
         return _status(session, vault)
+
+    @router.get("/mpd/{mpd_token}.mpd")
+    async def mpd_door(mpd_token: str):
+        """The manifest door the core's relay fetches (server-side, hence
+        outside the admin deps): the courier's MPD with its Widevine PSSH
+        boxes repaired."""
+        st, raw = await playback.serve_mpd(mpd_token)
+        media = "application/dash+xml" if st == 200 else "text/plain"
+        return Response(content=raw, status_code=st, media_type=media)
 
     @router.post("/license")
     async def license_proxy(request: Request):
@@ -106,7 +117,8 @@ def _build_router(api, session: Session, vault: Vault, watch: dict,
         if len(body) > 1 << 20:
             raise HTTPException(413, "license request too large")
         try:
-            st, raw, ctype = await playback.license(body)
+            st, raw, ctype = await playback.license(
+                body, request.query_params.get("s", ""))
         except Exception as e:  # noqa: BLE001 — the player sees a clean refusal
             log.warning("va-prm: license forward failed: %s", e)
             raise HTTPException(502, f"the license server didn't respond: {e}")

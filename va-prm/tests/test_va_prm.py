@@ -2,10 +2,12 @@
 the catalogue and playback legs (card, shelf, track announcement, runtime)
 are tested against the JSON shapes proven in RESEARCH-primevideo.md §3b.
 The vault seal is tested first: no credential touches it blind."""
+import re
+
 import pytest
 
 import va_prm
-from va_prm.play import Playback, _runtime_seconds
+from va_prm.play import Playback, _runtime_seconds, fix_widevine_pssh
 from va_prm.provider import (PRMMoviesProvider, PRMSeriesProvider, _card,
                              _cards)
 from va_prm.session import PRMError, Session
@@ -190,6 +192,31 @@ def test_runtime_parsing():
     assert _runtime_seconds("2 h 21 min") == 2 * 3600 + 21 * 60
     assert _runtime_seconds("45 min") == 2700
     assert _runtime_seconds("") == 0
+
+
+def test_pssh_wrap_makes_a_box():
+    """Amazon's raw Widevine protobuf becomes a spec PSSH box: header says
+    'pssh', system id is Widevine, data survives the round trip."""
+    import base64
+    raw = bytes.fromhex("08120411") + b"amazon-payload"
+    cp = ('<ContentProtection schemeIdUri="urn:uuid:EDEF8BA9-79D6-4ACE-A3C8-'
+          f'27DCD51D21ED"><cenc:pssh>{base64.b64encode(raw).decode()}</cenc:pssh>'
+          '</ContentProtection>')
+    out = fix_widevine_pssh(f"<Period>{cp}</Period>")
+    b64 = re.search(r"<cenc:pssh>([^<]+)</cenc:pssh>", out).group(1)
+    box = base64.b64decode(b64)
+    assert box[4:8] == b"pssh"
+    assert box[12:28].hex() == "edef8ba979d64acea3c827dcd51d21ed"
+    assert box.endswith(raw)
+
+
+def test_pssh_already_boxed_untouched():
+    import base64
+    already = b"\x00\x00\x00\x10" + b"pssh" + b"\x00" * 8
+    cp = ('<ContentProtection schemeIdUri="urn:uuid:EDEF8BA9-79D6-4ACE-A3C8-'
+          f'27DCD51D21ED"><cenc:pssh>{base64.b64encode(already).decode()}'
+          '</cenc:pssh></ContentProtection>')
+    assert fix_widevine_pssh(cp) == cp
 
 
 DETAIL = {"body": {"atf": {"state": {"detail": {"headerDetail": {
