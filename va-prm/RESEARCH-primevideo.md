@@ -130,7 +130,14 @@
       «es-es» sin default porque el default de Prime era en-us), licencia
       reenviada (400 «Invalid» al reto basura, vía el código del plugin).
       Rutas: /api/x-prm/{status,login,logout,otp,license}.
-- [ ] Prueba de reproducción real del dueño en el web player.
+- [x] Prueba de reproducción real del dueño en el web player — 29-dic: en
+      Chrome se ve el vídeo (Dune entero, reloj avanzando; el mensajero roba
+      el handoff del player y la primera licencia sale con claves usable).
+- [ ] Conocido: títulos con varios PSSH Widevine distintos (varias sesiones
+      Shaka → varias licencias) solo tienen handoff para la primera; las
+      siguientes salen output-restricted y el reloj puede pararse (visto en
+      0STPPLXZ8A6W2FKDL0TZCE8GEZ). Mitigación futura: un handoff por licencia
+      (recargar el mensajero N veces) o un único PSSH unificado en el MPD.
 
 ## 5. Decisiones de diseño tomadas
 
