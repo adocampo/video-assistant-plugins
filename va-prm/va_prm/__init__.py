@@ -168,8 +168,10 @@ def register(api) -> None:
     movies = PRMMoviesProvider(session)
     series = PRMSeriesProvider(session)
     movies.play = series.play = playback
-    api.add_provider(movies, timeout=25)
-    api.add_provider(series, timeout=25)
+    # 90 s: a resolve drives the browser courier (page + play + capture),
+    # which honestly takes half a minute (the core now honors this timeout)
+    api.add_provider(movies, timeout=90)
+    api.add_provider(series, timeout=90)
     api.add_router(_build_router(api, session, vault, watch, playback))
 
     async def startup():
