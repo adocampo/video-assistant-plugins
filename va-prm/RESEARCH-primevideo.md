@@ -94,8 +94,21 @@
     cloudfront + failover), `fullTitleDurationMs`;
     `widevineServiceCertificate.result.encodedServiceCertificate`;
     `sessionization.sessionHandoffToken`.
+  - **Licencia Widevine: PROXIABLE con httpx puro** (29-dic):
+    `POST /playback/drm-vod/GetWidevineLicense?deviceID=…&deviceTypeID=…&
+    gascEnabled=true&marketplaceID=…&uxLocale=…&firmware=1` con el reto de
+    licencia como body (octet-stream) y las cookies de sesión → con body
+    basura responde **400 {"message":"Invalid"}**, no 404: la puerta está
+    abierta al relay igual que en va-hbo. El CDM vive en el navegador del
+    player; el plugin solo reenvía el reto y la respuesta.
+  - El único hueso que queda: el **playbackEnvelope** del POST de resources
+    (JWE generado por el JS del player; la clave no está en las configs acm
+    — embebida en el bundle). Vías: (a) mensajero navegador — el plugin abre
+    la ficha en un contexto Playwright y le roba la respuesta 200 de
+    GetVodPlaybackResources (MPD + service cert + handoff); (b) RE del JS
+    del envelope (limpio pero hondo).
   - **Título con Prime ≠ alquilado**: los alquilados (MI: Fallout ES) no tienen
-    botón Reproducir → sin playback. Probar siempre con «Entitled».
+    botón Reproducir → sin playback. Probar siempre con «Entitled» (Dune).
 - **TMDB**: Prime Video ES = provider **119** (verificar aún con where).
 
 ## 4. Estado del recon
