@@ -117,6 +117,13 @@
 - [x] Catálogo: storefront, búsqueda (`phrase`), ficha — httpx puro vale.
 - [ ] Playback: reproducir el `playbackEnvelope` (JWE) sin navegador — o, si
       no, resolver playback con un navegador frío del plugin.
+- [x] Playback resuelto (29-dic): **mensajero navegador headful** — el plugin
+      abre la ficha con las cookies, pulsa Reproducir y captura la respuesta
+      200 de GetVodPlaybackResources. Headless NO pasa el envoltorio (como
+      el login de HBO). De la respuesta: `intraTitlePlaylist` trae segmento
+      «Remote» (anuncios, ignorar) y «Main» con `urls[]` (MPD), `audioTracks`,
+      `defaultAudioTrackId`; el MPD se descarga luego con httpx puro (CDN
+      abierto). Licencia: proxy httpx directo (arriba).
 - [ ] Plugin cableado (session/login/provider/play).
 - [ ] Prueba de reproducción real del dueño en el web player.
 
