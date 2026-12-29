@@ -120,9 +120,21 @@ class _PRMBase:
 
     async def browse(self, query: str | None, limit: int, offset: int = 0,
                      genre: str | None = None) -> list[dict]:
+        """The grid's one flat river: a query is the same rails as search;
+        without one, the tab's own shelves flattened (dedup by ref) — the
+        grid pages through what the service curated, same rows the shelves
+        offer, no reordering."""
         if query:
             return (await self.search(query, limit + offset))[offset:offset + limit]
-        return []                   # the shelves answer through sections
+        seen: set[str] = set()
+        river: list[dict] = []
+        for shelf in await self._shelf_walk():
+            for card in shelf["cards"]:
+                if card["ref"] in seen:
+                    continue
+                seen.add(card["ref"])
+                river.append(card)
+        return river[offset:offset + limit]
 
     async def _shelf_walk(self) -> list[dict]:
         """The tab walked once: [{title, cards}] with real content. The
