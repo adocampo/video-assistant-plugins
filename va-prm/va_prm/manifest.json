@@ -1,0 +1,48 @@
+{
+  "domain": "va_prm",
+  "name": "Prime Video",
+  "description": "Prime Video: movies and series from your account. You sign in once here, in Video Assistant: the plugin keeps the session and renews it, and never asks for it on each device. The first sign-in may need one SMS code from Amazon — the plugin asks for it once and remembers the device. Titles appear in Movies and Series; playback rides the device's own browser.",
+  "version": "0.0.1",
+  "icon": "icon.png",
+  "provides": ["search", "browse"],
+  "capabilities": { "nav": "browse" },
+  "stage": "experimental",
+  "config": [
+    {
+      "key": "email",
+      "type": "text",
+      "label": "Amazon account (email)",
+      "required": false,
+      "help": "One account for the whole house. The catalogue is read with this session; each device plays with its own browser session."
+    },
+    {
+      "key": "region",
+      "type": "text",
+      "label": "Account country (optional)",
+      "required": false,
+      "help": "Two-letter code of the Amazon marketplace the account belongs to: es, de, us… Empty means es. It decides the login host and the catalogue's geography."
+    },
+    {
+      "key": "profile",
+      "type": "text",
+      "label": "Prime Video profile (optional)",
+      "required": false,
+      "help": "Which profile of the account the plugin rides (the catalogue is read with it). Leave empty for the account's default profile."
+    },
+    {
+      "key": "language",
+      "type": "text",
+      "label": "Default audio language (optional)",
+      "required": false,
+      "help": "ISO code: es, en, de… When a title carries that audio, the player preselects it. Empty = Prime Video's own order."
+    },
+    {
+      "key": "password",
+      "type": "password",
+      "label": "Amazon password",
+      "required": false,
+      "help": "Sealed in the plugin's own vault (AES-GCM, key in the data dir) — it does not stay in the database. The first sign-in usually gets an SMS from Amazon: type its code in the plugin's page once and the plugin keeps the device authorized."
+    }
+  ],
+  "documentation": "https://github.com/adocampo/video-assistant-plugins/tree/main/va-prm"
+}

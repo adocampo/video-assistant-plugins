@@ -1,0 +1,28 @@
+[project]
+name = "va-prm"
+version = "0.0.1"
+description = "Video Assistant plugin: Prime Video — movies and series from your account (credentials live in VA, sealed; playback rides the device's browser or the web player's relay, see RESEARCH-primevideo.md)"
+requires-python = ">=3.12"
+# cryptography is not optional: the plugin refuses to store a password it
+# cannot seal. httpx is the client; the catalog rides Prime Video's own web API.
+dependencies = ["httpx>=0.27", "cryptography>=42"]
+
+# El core descubre los plugins por este grupo de entry-points
+# (vass/plugins.py: ENTRY_GROUP = "vass.plugins").
+[project.entry-points."vass.plugins"]
+va_prm = "va_prm"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["va_prm"]
+
+[tool.setuptools.package-data]
+va_prm = ["manifest.json", "icon.png"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+pythonpath = ["."]
