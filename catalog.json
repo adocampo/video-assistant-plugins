@@ -67,6 +67,17 @@
    "pip": "git+https://github.com/adocampo/video-assistant-plugins.git#subdirectory=va-nfl",
    "icon": "https://raw.githubusercontent.com/adocampo/video-assistant-plugins/main/va-nfl/va_nfl/icon.png",
    "documentation": "https://github.com/adocampo/video-assistant-plugins/tree/main/va-nfl"
+  },
+  {
+   "domain": "va_prm",
+   "name": "Prime Video",
+   "description": "Prime Video: películas y series de tu cuenta. El login se hace una sola vez en Video Assistant (el plugin guarda la sesión de Amazon y la renueva; nunca la pide en cada aparato). La primera vez puede llegar un SMS con un código: se escribe una vez en la página del plugin y el dispositivo queda autorizado. Los títulos salen en Películas y Series; la reproducción viaja por el navegador del aparato (Widevine a través del relay de licencia del core).",
+   "stage": "experimental",
+   "version": "0.1.0",
+   "pkg": "va-prm",
+   "pip": "git+https://github.com/adocampo/video-assistant-plugins.git#subdirectory=va-prm",
+   "icon": "https://raw.githubusercontent.com/adocampo/video-assistant-plugins/main/va-prm/va_prm/icon.png",
+   "documentation": "https://github.com/adocampo/video-assistant-plugins/tree/main/va-prm"
   }
  ]
 }
