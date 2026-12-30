@@ -78,6 +78,17 @@
    "pip": "git+https://github.com/adocampo/video-assistant-plugins.git#subdirectory=va-prm",
    "icon": "https://raw.githubusercontent.com/adocampo/video-assistant-plugins/main/va-prm/va_prm/icon.png",
    "documentation": "https://github.com/adocampo/video-assistant-plugins/tree/main/va-prm"
+  },
+  {
+   "domain": "va_hbo",
+   "name": "HBO Max",
+   "description": "HBO Max (Europe): movies and series from your account. You sign in once here, in Video Assistant: the plugin keeps the session and renews it, and never asks for it on each device. Playback rides the device's own browser.",
+   "stage": "experimental",
+   "version": "0.1.0",
+   "pkg": "va-hbo",
+   "pip": "git+https://github.com/adocampo/video-assistant-plugins.git#subdirectory=va-hbo",
+   "icon": "https://raw.githubusercontent.com/adocampo/video-assistant-plugins/main/va-hbo/va_hbo/icon.png",
+   "documentation": "https://github.com/adocampo/video-assistant-plugins/tree/main/va-hbo"
   }
  ]
 }

@@ -1,40 +1,46 @@
 {
-  "domain": "va_hbo",
-  "name": "HBO Max",
-  "description": "HBO Max (Europe): movies and series from your account. You sign in once here, in Video Assistant: the plugin keeps the session and renews it, and never asks for it on each device. Playback rides the device's own browser.",
-  "version": "0.1.0",
-  "provides": ["search", "browse"],
-  "capabilities": { "nav": "browse" },
-  "stage": "experimental",
-  "config": [
-    {
-      "key": "email",
-      "type": "text",
-      "label": "HBO Max account (email)",
-      "required": false,
-      "help": "One account for the whole house. The catalogue is read with this session; each device plays with its own browser session."
-    },
-    {
-      "key": "profile",
-      "type": "text",
-      "label": "HBO Max profile (optional)",
-      "required": false,
-      "help": "Which profile of the account the plugin rides (the catalogue is read with it). Leave empty for the account's default profile."
-    },
-    {
-      "key": "language",
-      "type": "text",
-      "label": "Preferred audio language (optional)",
-      "required": false,
-      "help": "Two letters, e.g. «es». The profile's own language wins; this is the fallback for the ficha's audio preselection."
-    },
-    {
-      "key": "password",
-      "type": "password",
-      "label": "HBO Max password",
-      "required": false,
-      "help": "Sealed in the plugin's own vault (AES-GCM, key in the data dir) — it does not stay in the database."
-    }
-  ],
-  "documentation": "https://github.com/adocampo/video-assistant-plugins/tree/main/va-hbo"
+ "domain": "va_hbo",
+ "name": "HBO Max",
+ "description": "HBO Max (Europe): movies and series from your account. You sign in once here, in Video Assistant: the plugin keeps the session and renews it, and never asks for it on each device. Playback rides the device's own browser.",
+ "version": "0.1.0",
+ "provides": [
+  "search",
+  "browse"
+ ],
+ "capabilities": {
+  "nav": "browse"
+ },
+ "stage": "experimental",
+ "config": [
+  {
+   "key": "email",
+   "type": "text",
+   "label": "HBO Max account (email)",
+   "required": false,
+   "help": "One account for the whole house. The catalogue is read with this session; each device plays with its own browser session."
+  },
+  {
+   "key": "profile",
+   "type": "text",
+   "label": "HBO Max profile (optional)",
+   "required": false,
+   "help": "Which profile of the account the plugin rides (the catalogue is read with it). Leave empty for the account's default profile."
+  },
+  {
+   "key": "language",
+   "type": "text",
+   "label": "Preferred audio language (optional)",
+   "required": false,
+   "help": "Two letters, e.g. «es». The profile's own language wins; this is the fallback for the ficha's audio preselection."
+  },
+  {
+   "key": "password",
+   "type": "password",
+   "label": "HBO Max password",
+   "required": false,
+   "help": "Sealed in the plugin's own vault (AES-GCM, key in the data dir) — it does not stay in the database."
+  }
+ ],
+ "documentation": "https://github.com/adocampo/video-assistant-plugins/tree/main/va-hbo",
+ "icon": "icon.png"
 }
