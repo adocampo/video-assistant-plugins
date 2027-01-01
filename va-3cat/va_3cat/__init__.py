@@ -50,6 +50,11 @@ LIVE_CHANNELS = [
 # The portal's catalog blocks (its own shelves, see RESEARCH-3cat.md).
 BLOC_FEATURED = "trescat-tresplay-carrouhome"
 BLOC_ALL = "trescat-tresplay-novtotweb"
+BLOC_SERIES = "trescat-tresplseri-prodesweb"
+# The movies page is built from shelves; the shelves themselves come from
+# this block through the tiracontinguts endpoint (note the portal's own
+# typo in the name — it is the name).
+BLOC_MOVIES = "trescat-tresplwapp-pelicules"
 
 TTL_GEO = 3600.0        # where we stand: an hour is plenty
 TTL_CHANNEL = 120.0     # one channel's now/next: 2 min
@@ -203,10 +208,14 @@ async def channel_info(ident: str) -> dict:
         info = d.get("informacio") or {}
         now = _listing(info.get("arafem"))
         nxt = _listing(info.get("despresfem"))
+        logo = info.get("logo")
+        if logo:
+            logo = logo.replace(".svg", ".png")  # the UIs wear rasters well
         return {
             "url": _stream_url(entry) if entry else None,
             "now": now, "next": nxt,
             "nom": info.get("nom") or ident,
+            "logo": logo,
         }
     return await _cached(f"chan:{ident}", TTL_CHANNEL, fetch)
 
@@ -223,13 +232,16 @@ class Cat3LiveProvider:
         for (ident, name), info in zip(LIVE_CHANNELS, infos):
             if isinstance(info, BaseException) or not info.get("url"):
                 continue  # a channel the API is not serving: skip, don't hide the rest
-            out.append({
+            item = {
                 "ref": f"live:{ident}",
                 "title": name,
                 "channel": name,
                 "live": True,
                 "epg": {"now": info["now"], "next": info["next"]},
-            })
+            }
+            if info.get("logo"):
+                item["poster"] = info["logo"]
+            out.append(item)
         return out
 
     async def search(self, query: str, limit: int) -> list[dict]:
@@ -294,13 +306,17 @@ async def _shelf(frontal: str) -> list[dict]:
 
 
 async def catalog() -> list[dict]:
-    """The A–Z shelf as playable items, featured first when it answers."""
+    """The series shelf as playable items, featured first when it answers."""
     async def fetch():
         try:
             featured = await _shelf(BLOC_FEATURED)
         except Exception:  # noqa: BLE001 — the showcase works without the carousel
             featured = []
-        items = [_program_item(x) for x in featured + await _shelf(BLOC_ALL)]
+        try:
+            series = await _shelf(BLOC_SERIES)
+        except Exception:  # noqa: BLE001 — the new-arrivals block is the floor
+            series = await _shelf(BLOC_ALL)
+        items = [_program_item(x) for x in featured + series]
         seen, out = set(), []
         for it in items:
             if it and it["ref"] not in seen:
@@ -357,14 +373,15 @@ class Cat3VodProvider:
         if not ref.startswith("prog:"):
             raise ValueError(f"va-3cat: unknown ref {ref!r}")
         pid = ref.split(":", 1)[1]
-        shelf = await _shelf(BLOC_ALL)
-        prog = next((x for x in shelf if str(x.get("id")) == pid), None)
-        if prog is None:
+        prog = None
+        for bloc in (BLOC_SERIES, BLOC_ALL, BLOC_FEATURED):
             try:
-                prog = next((x for x in await _shelf(BLOC_FEATURED)
+                prog = next((x for x in await _shelf(bloc)
                              if str(x.get("id")) == pid), None)
-            except Exception:  # noqa: BLE001 — the A–Z shelf is enough for most fichas
+            except Exception:  # noqa: BLE001 — one shelf answering is enough
                 prog = None
+            if prog:
+                break
         out: dict = {"ref": ref}
         if prog:
             out["title"] = prog.get("titol") or ""
@@ -383,22 +400,115 @@ class Cat3VodProvider:
         return out
 
     async def resolve(self, ref: str) -> dict:
+        kind, _, ident = ref.partition(":")
+        if kind == "prog":
+            # A program asked to play directly: start it at its first
+            # episode, the way a viewer would want a series to begin.
+            eps = await episodes(ident)
+            if not eps:
+                raise LookupError(f"program {ident} has no episodes")
+            ident = eps[0]["ref"].split(":", 1)[1]
+        elif kind != "vod":
+            raise ValueError(f"va-3cat: unknown ref {ref!r}")
+        return await resolve_video(ident)
+
+
+async def resolve_video(vid: str) -> dict:
+    """The playable URL of a video id, for our geo, remembered a minute."""
+    async def fetch():
+        d = await media_for(vid)
+        geo = await my_geo()
+        media = d.get("media") or []
+        if isinstance(media, dict):
+            media = [media]
+        entry = _pick_geo(media, geo)
+        url = _stream_url(entry) if entry else None
+        if not url:
+            raise RuntimeError("3Cat is not serving this video to this region")
+        return {"url": url}
+    return await _cached(f"res:{vid}", TTL_RESOLVE, fetch)
+
+
+# ── movies ─────────────────────────────────────────────────────────────
+
+async def movie_items() -> list[dict]:
+    """The portal's movie shelves (tiracontinguts), walked and deduped in
+    shelf order. One shelf failing hides no rest."""
+    async def fetch():
+        d = await _get_json(f"{API}/tiracontinguts", {
+            "_format": "json", "origen": "frontal", "frontal": BLOC_MOVIES,
+            "items_pagina": 20, "pagina": 1, "sdom": "img", "version": "2.0"})
+        shelves = ((d.get("resposta") or {}).get("items") or {}).get("item") or []
+        out, seen = [], set()
+        for shelf in shelves:
+            url = shelf.get("url_dades")
+            if not url:
+                continue
+            try:
+                d = await _get_json(url)
+            except Exception:  # noqa: BLE001
+                log.warning("va-3cat: shelf %s failed", shelf.get("nom"))
+                continue
+            for x in ((d.get("resposta") or {}).get("items") or {}).get("item") or []:
+                mid = str(x.get("id") or "")
+                if not mid or mid in seen or not x.get("titol"):
+                    continue
+                seen.add(mid)
+                out.append(x)
+        return out
+    return await _cached("movie:items", TTL_CATALOG, fetch)
+
+
+def _movie_item(x: dict) -> dict:
+    item = {"ref": f"vod:{x['id']}", "title": x["titol"]}
+    poster = _best_image(x)
+    if poster:
+        item["poster"] = poster
+    return item
+
+
+class Cat3MoviesProvider:
+    id = "cat3_cine"
+    title = "3Cat Cinema"
+    media = "movie"
+
+    async def search(self, query: str, limit: int) -> list[dict]:
+        n = _norm(query)
+        if not n:
+            return []
+        return [_movie_item(x) for x in await movie_items()
+                if n in _norm(x["titol"])][:limit]
+
+    async def browse(self, query: str | None, limit: int,
+                     offset: int = 0) -> list[dict]:
+        items = [_movie_item(x) for x in await movie_items()]
+        if query:
+            n = _norm(query)
+            items = [it for it in items if n in _norm(it["title"])]
+        return items[offset:offset + limit]
+
+    async def detail(self, ref: str, page: int = 0) -> dict:
         if not ref.startswith("vod:"):
             raise ValueError(f"va-3cat: unknown ref {ref!r}")
-        vid = ref.split(":", 1)[1]
+        mid = ref.split(":", 1)[1]
+        out: dict = {"ref": ref}
+        movie = next((x for x in await movie_items() if str(x.get("id")) == mid), None)
+        if movie:
+            out["title"] = movie.get("titol") or ""
+            if movie.get("entradeta"):
+                out["synopsis"] = movie["entradeta"]
+            poster = _best_image(movie)
+            if poster:
+                out["poster"] = poster
+            age = _age(movie)
+            if age:
+                out["age"] = age
+        return out
 
-        async def fetch():
-            d = await media_for(vid)
-            geo = await my_geo()
-            media = d.get("media") or []
-            if isinstance(media, dict):
-                media = [media]
-            entry = _pick_geo(media, geo)
-            url = _stream_url(entry) if entry else None
-            if not url:
-                raise RuntimeError("3Cat is not serving this video to this region")
-            return {"url": url}
-        return await _cached(f"res:{vid}", TTL_RESOLVE, fetch)
+    async def resolve(self, ref: str) -> dict:
+        if not ref.startswith("vod:"):
+            raise ValueError(f"va-3cat: unknown ref {ref!r}")
+        return await resolve_video(ref.split(":", 1)[1])
 
 
 # ── registration ───────────────────────────────────────────────────────
@@ -406,6 +516,7 @@ class Cat3VodProvider:
 def register(api) -> None:
     api.add_provider(Cat3LiveProvider())
     api.add_provider(Cat3VodProvider())
+    api.add_provider(Cat3MoviesProvider())
     api.on_startup(_arranque)
     api.on_shutdown(_close_http)
 
