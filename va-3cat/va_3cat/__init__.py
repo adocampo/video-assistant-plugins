@@ -439,14 +439,14 @@ async def movie_items() -> list[dict]:
             "_format": "json", "origen": "frontal", "frontal": BLOC_MOVIES,
             "items_pagina": 20, "pagina": 1, "sdom": "img", "version": "2.0"})
         shelves = ((d.get("resposta") or {}).get("items") or {}).get("item") or []
+        urls = [s["url_dades"] for s in shelves if s.get("url_dades")]
+        # the shelves are fetched at once: walked one by one the cold browse
+        # would crawl past the core's timeout and the provider would look dead
+        answers = await asyncio.gather(*(_get_json(u) for u in urls),
+                                       return_exceptions=True)
         out, seen = [], set()
-        for shelf in shelves:
-            url = shelf.get("url_dades")
-            if not url:
-                continue
-            try:
-                d = await _get_json(url)
-            except Exception:  # noqa: BLE001
+        for shelf, d in zip(shelves, answers):
+            if isinstance(d, BaseException):
                 log.warning("va-3cat: shelf %s failed", shelf.get("nom"))
                 continue
             for x in ((d.get("resposta") or {}).get("items") or {}).get("item") or []:
@@ -527,3 +527,11 @@ async def _arranque() -> None:
         log.info("va-3cat up and running: geo %s", geo)
     except Exception as e:  # noqa: BLE001 — without network the plugin is still registrable
         log.warning("va-3cat: could not read the geo: %s", e)
+    # Warm the shelves the UI filters ask for, so the first browse never
+    # pays for the walk. A failure here only delays, it does not degrade.
+    for name, fn in (("movies", movie_items), ("series", catalog)):
+        try:
+            n = len(await fn())
+            log.info("va-3cat: %s shelf warmed: %d items", name, n)
+        except Exception as e:  # noqa: BLE001
+            log.warning("va-3cat: warming %s failed: %s", name, e)
