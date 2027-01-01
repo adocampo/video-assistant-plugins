@@ -11,17 +11,26 @@ The API surface (verified live 2027-01-01, see RESEARCH-3cat.md):
 * media          https://api-media.3cat.cat/pvideo/media.jsp
 * catalog blocks https://api.3cat.cat/v2/tot?frontal=<bloc>
 * episodes       https://api.3cat.cat/videos?programatv_id=<id>
+
+Login is optional and rides the portal's own TV pairing (device flow over
+CCMA's Firebase, see the login section). Verified live 2027-01-02.
 """
 
 from __future__ import annotations
 
 import asyncio
+import base64
+import json
 import logging
 import re
+import secrets
+import string
 import time
 import unicodedata
+import urllib.parse
 
 import httpx
+from fastapi import APIRouter, HTTPException
 
 log = logging.getLogger("va_3cat")
 
@@ -585,6 +594,173 @@ class Cat3MoviesProvider:
         return await resolve_video(ref.split(":", 1)[1])
 
 
+# ── login: the portal's own TV pairing (device flow) ──────────────────
+
+# The Smart TV apps pair with an account without typing a password on the
+# remote: the device writes a code on CCMA's Firebase, the user types it
+# at https://www.3cat.cat/login-tv/ with their credentials, and the page
+# —after logging into Azure B2C— hangs the session on the same node for
+# the device to pick up. Verified live 2027-01-02 reading the portal's
+# own tv/login/app.min.js: the pairing nodes answer plain REST (PUT/GET/
+# PATCH), no Firebase SDK needed.
+
+PAIR_HOST = "https://apps-de-la-ccma.firebaseio.com/pairing"
+LOGIN_HINT = "https://www.3cat.cat/login-tv/"
+PAIR_TTL = 10 * 60.0     # a code lives ten minutes, like the TV apps'
+POLL_EVERY = 4.0         # seconds between Firebase polls
+
+_login_flow: dict | None = None   # pairing in flight (memory only)
+
+router = APIRouter(prefix="/api/x-3cat", tags=["va-3cat"])
+
+
+def _session() -> dict | None:
+    s = _cfg().get("cat3_session")
+    return s if isinstance(s, dict) and s.get("access") else None
+
+
+def _b64(v: str) -> str:
+    try:
+        return base64.b64decode(v).decode("utf-8")
+    except Exception:  # noqa: BLE001 — a broken field is an empty one
+        return ""
+
+
+def _parse_cookie(raw: str) -> dict | None:
+    """The session the login page leaves on the pairing node: URL-encoded
+    JSON whose fields the page base64'd (c=name, i=ccma id, a=access
+    token, r=refresh token, n/e/u=display name and email)."""
+    try:
+        d = json.loads(urllib.parse.unquote(raw))
+    except Exception:  # noqa: BLE001
+        return None
+    if not d.get("a"):
+        return None
+    return {"name": _b64(d.get("n") or "") or _b64(d.get("c") or ""),
+            "email": _b64(d.get("e") or ""),
+            "ccma_id": _b64(d.get("i") or ""),
+            "access": d["a"], "refresh": d.get("r") or "",
+            "ts": time.time()}
+
+
+def _pair_public() -> dict:
+    f = _login_flow or {}
+    return {"state": "pending", "logged": bool(_session()),
+            "url": f"{LOGIN_HINT}?a={f.get('code', '')}",
+            "code": f.get("code", ""),
+            "expires_in": max(0, int(f.get("until", 0) - time.time()))}
+
+
+async def _pair_start(fresh: bool = False) -> dict:
+    """Write a fresh pairing node and offer its code, the way the TV apps
+    do. A live flow is reused unless fresh (an explicit «Iniciar sesión»)."""
+    global _login_flow
+    if fresh:
+        _login_flow = None
+    if _login_flow and time.time() < _login_flow["until"]:
+        return _pair_public()
+    code = "".join(secrets.choice(string.ascii_uppercase + string.digits)
+                   for _ in range(8))
+    try:
+        r = await _http().put(f"{PAIR_HOST}/{code}.json",
+                              json={"data": int(time.time() * 1000)})
+        r.raise_for_status()
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(502, f"3Cat no respondió al emparejamiento: {e}")
+    _login_flow = {"code": code, "until": time.time() + PAIR_TTL, "next": 0.0}
+    log.info("va-3cat: pairing code %s offered", code)
+    return _pair_public()
+
+
+async def _pair_poll(force: bool = False) -> dict:
+    """Has anyone typed the code yet? When the page leaves a session on the
+    node it is ours: store it and mark the node success — the page watches
+    for that to tell the user «connectat» — and close the flow."""
+    global _login_flow
+    if not _login_flow:
+        return {"state": "none", "logged": bool(_session())}
+    now = time.time()
+    if now > _login_flow["until"]:
+        _login_flow = None
+        return {"state": "expired", "logged": bool(_session()),
+                "error": "el código caducó sin que nadie lo teclease"}
+    if not force and now < _login_flow["next"]:
+        return _pair_public()
+    _login_flow["next"] = now + POLL_EVERY
+    try:
+        d = (await _http().get(
+            f"{PAIR_HOST}/{_login_flow['code']}.json")).json()
+    except Exception:  # noqa: BLE001 — a lost poll is just a pending poll
+        return _pair_public()
+    if not isinstance(d, dict):     # the node vanished: dead code
+        _login_flow = None
+        return {"state": "expired", "logged": bool(_session())}
+    if not d.get("cookie"):
+        return _pair_public()
+    sess = _parse_cookie(d["cookie"])
+    try:
+        await _http().patch(f"{PAIR_HOST}/{_login_flow['code']}.json",
+                            json={"success": True})
+    except Exception:  # noqa: BLE001 — the login is won even if the node misses it
+        pass
+    _login_flow = None
+    if not sess:
+        return {"state": "error", "logged": False,
+                "error": "3Cat devolvió una sesión ilegible"}
+    if _api:
+        _api.set_config({"cat3_session": sess})
+    log.info("va-3cat: logged in as %s", sess.get("name") or sess.get("email"))
+    return {"state": "authorized", "logged": True,
+            "user": sess.get("name") or sess.get("email")}
+
+
+@router.post("/login/start")
+async def login_start():
+    """Start (or reuse) the pairing: {url, code} is what the core shows."""
+    return await _pair_start()
+
+
+@router.get("/login/status")
+async def login_status():
+    """Poll the pairing while the code is on screen."""
+    return await _pair_poll()
+
+
+@router.post("/login/finish")
+async def login_finish():
+    """Poll right now, without respecting the interval."""
+    return await _pair_poll(force=True)
+
+
+@router.post("/login")
+async def login_generic():
+    """The core's generic <router>/login convention: a fresh code, and a
+    425 carrying the message so even the plain UI shows what to type."""
+    pub = await _pair_start(fresh=True)
+    raise HTTPException(425, f"Teclea el código {pub['code']} en "
+                             f"{LOGIN_HINT} para completar el inicio de sesión")
+
+
+@router.get("/status")
+async def status():
+    """The generic convention: this poll drives the flow to completion for
+    screens that only ever call /login once and then /status."""
+    if _login_flow:
+        return await _pair_poll()
+    sess = _session()
+    return {"logged": bool(sess),
+            "user": (sess or {}).get("name") or (sess or {}).get("email") or ""}
+
+
+@router.post("/logout")
+async def logout():
+    global _login_flow
+    _login_flow = None
+    if _api:
+        _api.set_config({"cat3_session": {}})
+    return {"logged": False}
+
+
 # ── registration ───────────────────────────────────────────────────────
 
 def register(api) -> None:
@@ -593,6 +769,7 @@ def register(api) -> None:
     api.add_provider(Cat3LiveProvider())
     api.add_provider(Cat3VodProvider())
     api.add_provider(Cat3MoviesProvider())
+    api.add_router(router)
     api.on_startup(_arranque)
     api.on_shutdown(_close_http)
 

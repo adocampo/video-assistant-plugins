@@ -91,3 +91,33 @@ streamlink/yt-dlp (extractor `CCMA` actualizado a `api-media.3cat.cat`).
 - streamlink plugin `tv3cat.py` (live + VOD, mismo media.jsp).
 - yt-dlp extractor `CCMA` (dominio nuevo 3cat.cat).
 - gist de joanfont (api.3cat.cat/videos por programa).
+
+## 7 · Login: el emparejamiento de TV (verificado 2027-01-02)
+
+El portal tiene flujo de dispositivo (como Plex/YouTube TV) para las apps
+de Smart TV, y es el que usa el plugin — nada de meter contraseña a mano:
+
+- **Página**: `https://www.3cat.cat/login-tv/?a=<CODI>` — pide código de
+  TV + correo + contraseña. Su lógica vive en
+  `statics.3cat.cat/tv3/js/tv/login/app.min.js` (leída entera).
+- **Nodo de emparejamiento**: Firebase REST abierto
+  `https://apps-de-la-ccma.firebaseio.com/pairing/<CODI>.json` — PUT/GET/
+  PATCH sin autenticar (las reglas lo permiten; verificado con curl).
+  El dispositivo escribe `{"data": <ms>}`; la página añade `cookie` y
+  espera `success`.
+- **Login de la página**: Azure AD B2C ROPC — POST
+  `https://registre-usuari.3cat.cat/d3ba85fd-fc05-464a-9540-545c63b2fdf5/b2c_1a_ropc_auth_1/oauth2/v2.0/token`
+  con `client_id=96f86615-a9fd-4bd3-b653-e399f9f94159`,
+  `grant_type=password`, scope `openid offline_access <client_id>`.
+  El `id_token` trae `extension_ccmaIdint`, nombre y correo.
+- **La sesión** que la página deja en el nodo: `encodeURIComponent(JSON)`
+  con `a`=access_token, `r`=refresh_token, y `c/i/n/e/u` en base64
+  (apellido, ccmaIdint, nombre, email, email). El plugin la parsea y la
+  guarda en config (`cat3_session`).
+- **Config** de CCMA de donde salen host y client_id:
+  `statics.3cat.cat/js/jitpub-init.min.js` (`azureResourceHost`,
+  `loginPairingB2cAppId`).
+
+Pendiente con sesión real: qué API consume el access_token para el
+progreso de visionado (candidato: `deliverty2.ccma.cat/deliverty-api`,
+véase `apiDELIVERTY` en jitConfig) y la «meva llista».
