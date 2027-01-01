@@ -36,6 +36,23 @@ UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
 BASE_HEADERS = {"User-Agent": UA, "Accept-Language": "ca,es;q=0.8"}
 
+_api = None  # the core's PluginApi (scoped to this plugin)
+
+
+def _cfg() -> dict:
+    try:
+        return (_api.config() if _api else {}) or {}
+    except Exception:  # noqa: BLE001 — config must never take a lookup down
+        return {}
+
+
+def _continue_watching() -> bool:
+    """The owner's switch for the core's «Continue watching» row: unset
+    means ON; 'off' keeps this plugin's rows out while it stays alive
+    for everything else (the va-pluto house pattern)."""
+    v = str(_cfg().get("continue_watching") or "on").strip().lower()
+    return v not in ("off", "0", "false", "no", "n")
+
 # The live channels, in the portal's own order. The idents are the media
 # API's; the names are what the channels wear on screen (Spanish/Catalan
 # literals: data, not prose).
@@ -46,6 +63,19 @@ LIVE_CHANNELS = [
     ("esport3", "Esport3"),
     ("324", "324"),
 ]
+
+# The channel logos, verified by name on the portal's own statics host:
+# the media API's own logo field is a moving target (SVGs renamed, some
+# PNG variants missing), so the five known-good files win and the API's
+# logo is only the fallback for a channel nobody mapped.
+LOGO_HOST = "https://statics.3cat.cat/img/logos"
+CHANNEL_LOGOS = {
+    "tv3": f"{LOGO_HOST}/tv3_colorBgNegre.png",
+    "c33": f"{LOGO_HOST}/33.png",
+    "sx3": f"{LOGO_HOST}/super3.png",
+    "esport3": f"{LOGO_HOST}/esport3.png",
+    "324": f"{LOGO_HOST}/324.png",
+}
 
 # The portal's catalog blocks (its own shelves, see RESEARCH-3cat.md).
 BLOC_FEATURED = "trescat-tresplay-carrouhome"
@@ -211,9 +241,9 @@ async def channel_info(ident: str) -> dict:
         info = d.get("informacio") or {}
         now = _listing(info.get("arafem"))
         nxt = _listing(info.get("despresfem"))
-        logo = info.get("logo")
-        if logo:
-            logo = logo.replace(".svg", ".png")  # the UIs wear rasters well
+        # the mapped file wins; the API's own logo (an SVG the browsers
+        # render fine) is the fallback for an unmapped channel
+        logo = CHANNEL_LOGOS.get(ident) or info.get("logo")
         return {
             "url": _stream_url(entry) if entry else None,
             "now": now, "next": nxt,
@@ -227,6 +257,17 @@ class Cat3LiveProvider:
     id = "cat3_live"
     title = "3Cat Directe"
     media = "tv"
+
+    @property
+    def continue_watching(self) -> bool:
+        return _continue_watching()
+
+    async def sections(self) -> list[dict]:
+        return [{"id": "directe", "title": "Directe", "main": True}]
+
+    async def section(self, sid: str, limit: int, offset: int = 0) -> list[dict]:
+        chans = await self.channels()
+        return chans[offset:offset + limit]
 
     async def channels(self) -> list[dict]:
         infos = await asyncio.gather(*(channel_info(i) for i, _ in LIVE_CHANNELS),
@@ -356,6 +397,22 @@ class Cat3VodProvider:
     title = "3Cat Play"
     media = "show"
 
+    @property
+    def continue_watching(self) -> bool:
+        return _continue_watching()
+
+    async def sections(self) -> list[dict]:
+        # Novetats wears `discover` so the core mounts the fresh arrivals
+        # in its Discover row: the portal has no public search, and this
+        # shelf is where 3Cat itself announces what just landed.
+        return [{"id": "destacats", "title": "Destacats", "main": True},
+                {"id": "novetats", "title": "Novetats", "discover": True}]
+
+    async def section(self, sid: str, limit: int, offset: int = 0) -> list[dict]:
+        bloc = BLOC_ALL if sid == "novetats" else BLOC_FEATURED
+        items = [it for it in (_program_item(x) for x in await _shelf(bloc)) if it]
+        return items[offset:offset + limit]
+
     async def search(self, query: str, limit: int) -> list[dict]:
         n = _norm(query)
         if not n:
@@ -475,6 +532,20 @@ class Cat3MoviesProvider:
     title = "3Cat Cinema"
     media = "movie"
 
+    @property
+    def continue_watching(self) -> bool:
+        return _continue_watching()
+
+    async def sections(self) -> list[dict]:
+        # the shelf order starts with what the portal itself bills as new,
+        # so the head of the catalog is the premiere row Discover lends.
+        return [{"id": "estrenes", "title": "Estrenes", "main": True,
+                 "discover": True}]
+
+    async def section(self, sid: str, limit: int, offset: int = 0) -> list[dict]:
+        items = [_movie_item(x) for x in await movie_items()]
+        return items[offset:offset + limit]
+
     async def search(self, query: str, limit: int) -> list[dict]:
         n = _norm(query)
         if not n:
@@ -517,6 +588,8 @@ class Cat3MoviesProvider:
 # ── registration ───────────────────────────────────────────────────────
 
 def register(api) -> None:
+    global _api
+    _api = api
     api.add_provider(Cat3LiveProvider())
     api.add_provider(Cat3VodProvider())
     api.add_provider(Cat3MoviesProvider())
