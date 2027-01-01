@@ -2,7 +2,7 @@
   "domain": "va_3cat",
   "name": "3Cat",
   "description": "3Cat (CCMA, Catalonia's public broadcaster): TV3, El 33, SX3, Esport3 and 324 live with EPG, plus the portal's programs and shows on demand. No account needed; streams are clear HLS/DASH, geo-checked where the VA server lives.",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "icon": "icon.png",
   "provides": [
     "search"
@@ -11,17 +11,19 @@
   "config": [
     {
       "key": "continue_watching",
-      "type": "text",
-      "label": "Show in \"Continue watching\" (on / off)",
+      "type": "bool",
+      "label": "Show in \"Continue watching\"",
       "required": false,
-      "help": "on (default): what the owner leaves half-watched in this plugin rides the home's continue-watching row, and the fresh shelves lend it their announcements too. off: the plugin keeps working everywhere else but lends nothing to that row."
+      "help": "on (default): what the owner leaves half-watched in this plugin rides the home's continue-watching row, and the fresh shelves lend it their announcements too. off: the plugin keeps working everywhere else but lends nothing to that row.",
+      "default": true
     },
     {
       "key": "sync_resume",
-      "type": "text",
-      "label": "Sync «Estic veient» from 3Cat (on / off)",
+      "type": "bool",
+      "label": "Sync «Estic veient» from 3Cat",
       "required": false,
-      "help": "off (default): the account's 3Cat resume list stays out of VA. on (needs a logged-in session): an «Estic veient» tab appears in 3Cat Play and its half-watched videos ride the home's continue-watching row, resuming where the phone or TV app left them. The sync is one-way, 3Cat into VA: what you watch in VA does NOT appear in 3Cat — the portal's own web never writes progress back either (only the official apps do, through a private API)."
+      "help": "off (default): the account's 3Cat resume list stays out of VA. on (needs a logged-in session): an «Estic veient» tab appears in 3Cat Play and its half-watched videos ride the home's continue-watching row, resuming where the phone or TV app left them. The sync is one-way, 3Cat into VA: what you watch in VA does NOT appear in 3Cat — the portal's own web never writes progress back either (only the official apps do, through a private API).",
+      "default": false
     }
   ]
 }
