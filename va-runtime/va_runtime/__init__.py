@@ -538,7 +538,8 @@ class RuntimeLiveProvider:
         'off' keeps this plugin's rows out of the row while the provider
         stays alive for everything else. The core reads it on every row
         build, so a config change takes effect on the next minute."""
-        v = str(_cfg().get("continue_watching") or "on").strip().lower()
+        v = ("on" if _cfg().get("continue_watching") in (None, "")
+           else str(_cfg().get("continue_watching")).strip().lower())
         return v not in ("off", "0", "false", "no", "n")
 
     async def search(self, query: str, limit: int) -> list[dict]:
@@ -604,7 +605,8 @@ class _RuntimeVodProvider:
         'off' keeps this plugin's rows out of the row while the provider
         stays alive for everything else. The core reads it on every row
         build, so a config change takes effect on the next minute."""
-        v = str(_cfg().get("continue_watching") or "on").strip().lower()
+        v = ("on" if _cfg().get("continue_watching") in (None, "")
+           else str(_cfg().get("continue_watching")).strip().lower())
         return v not in ("off", "0", "false", "no", "n")
 
     async def search(self, query: str, limit: int) -> list[dict]:

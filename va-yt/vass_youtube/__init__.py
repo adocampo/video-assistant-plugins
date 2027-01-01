@@ -1426,7 +1426,8 @@ _CPN_ALPHABET = ("abcdefghijklmnopqrstuvwxyz"
 def _sync_watched_on() -> bool:
     """Default ON: the owner asked for the sync; 'off' (or no/false) keeps
     plays private from the account."""
-    v = str(_cfg().get("sync_watched") or "").strip().lower()
+    v = ("on" if _cfg().get("sync_watched") in (None, "")
+           else str(_cfg().get("sync_watched")).strip().lower())
     return v not in ("0", "off", "false", "no", "nada")
 
 
@@ -3688,7 +3689,8 @@ def _discover_on() -> bool:
     """Default ON (the owner's 24-dic word: one continue-watching row with
     everything half-watched, every plugin lending unless it says off).
     'off' keeps the list in the plugin's own tabs."""
-    v = str(_cfg().get("discover_continue") or "on").strip().lower()
+    v = ("on" if _cfg().get("discover_continue") in (None, "")
+           else str(_cfg().get("discover_continue")).strip().lower())
     return v not in ("off", "0", "false", "no", "n")
 
 
@@ -3696,7 +3698,8 @@ def _showcase_on() -> bool:
     """Default OFF (the owner, 27-dic: «en Plugin highlights salen mil
     porquerías de youtube»): YouTube's main tab is a feed, not a showcase,
     and lends nothing to the home's streaming row until its owner says on."""
-    v = str(_cfg().get("showcase") or "off").strip().lower()
+    v = ("off" if _cfg().get("showcase") in (None, "")
+            else str(_cfg().get("showcase")).strip().lower())
     return v in ("on", "1", "true", "yes", "y")
 
 

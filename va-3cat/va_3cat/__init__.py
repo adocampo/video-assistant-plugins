@@ -59,7 +59,8 @@ def _continue_watching() -> bool:
     """The owner's switch for the core's «Continue watching» row: unset
     means ON; 'off' keeps this plugin's rows out while it stays alive
     for everything else (the va-pluto house pattern)."""
-    v = str(_cfg().get("continue_watching") or "on").strip().lower()
+    v = ("on" if _cfg().get("continue_watching") in (None, "")
+           else str(_cfg().get("continue_watching")).strip().lower())
     return v not in ("off", "0", "false", "no", "n")
 
 
