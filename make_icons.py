@@ -79,9 +79,32 @@ def draw_hbo() -> Image.Image:
     return img
 
 
+def draw_3cat() -> Image.Image:
+    """3Cat: the big white 3 over the brand's red-to-coral gradient, with
+    cat under it — legible as a badge because the 3 carries the mark."""
+    RED_A = (227, 6, 19)         # 3Cat red, top
+    RED_B = (255, 106, 61)       # coral, bottom
+    WHITE = (255, 255, 255)
+
+    img = Image.new("RGB", (S, S), RED_A)
+    d = ImageDraw.Draw(img)
+    for y in range(S):
+        d.line([(0, y), (S, y)], fill=lerp(RED_A, RED_B, y / S))
+
+    three = ImageFont.truetype(FONT, 300)
+    catf = ImageFont.truetype(FONT, 110)
+    w1 = d.textlength("3", font=three)
+    d.text(((S - w1) / 2, 40), "3", font=three, fill=WHITE,
+           stroke_width=6, stroke_fill=WHITE)
+    w2 = d.textlength("cat", font=catf)
+    d.text(((S - w2) / 2, 340), "cat", font=catf, fill=WHITE)
+    return img
+
+
 def main():
     for name, draw in (("va-prm/va_prm/icon.png", draw_prm),
-                       ("va-hbo/va_hbo/icon.png", draw_hbo)):
+                       ("va-hbo/va_hbo/icon.png", draw_hbo),
+                       ("va-3cat/va_3cat/icon.png", draw_3cat)):
         img = draw()
         img.save(name)
         print(name, img.size)

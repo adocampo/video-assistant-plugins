@@ -1,0 +1,418 @@
+"""va-3cat — 3Cat (CCMA) for Video Assistant.
+
+Catalonia's public broadcaster: five live channels with a now/next EPG and
+the portal's programs on demand. No account, no DRM — the streams are clear
+HLS/DASH, geo-split per viewer (CATALUNYA / ESPANYA / TOTS), so the geo
+check runs where the VA server lives and the plugin is only a messenger.
+
+The API surface (verified live 2027-01-01, see RESEARCH-3cat.md):
+
+* geo            https://dinamics.ccma.cat/geo.json
+* media          https://api-media.3cat.cat/pvideo/media.jsp
+* catalog blocks https://api.3cat.cat/v2/tot?frontal=<bloc>
+* episodes       https://api.3cat.cat/videos?programatv_id=<id>
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+import time
+import unicodedata
+
+import httpx
+
+log = logging.getLogger("va_3cat")
+
+__version__ = "0.1.0"
+
+GEO_URL = "https://dinamics.ccma.cat/geo.json"
+MEDIA_URL = "https://api-media.3cat.cat/pvideo/media.jsp"
+API = "https://api.3cat.cat"
+PROFILE = "pc_3cat"
+
+UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+      "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+BASE_HEADERS = {"User-Agent": UA, "Accept-Language": "ca,es;q=0.8"}
+
+# The live channels, in the portal's own order. The idents are the media
+# API's; the names are what the channels wear on screen (Spanish/Catalan
+# literals: data, not prose).
+LIVE_CHANNELS = [
+    ("tv3", "TV3"),
+    ("c33", "El 33"),
+    ("sx3", "SX3"),
+    ("esport3", "Esport3"),
+    ("324", "324"),
+]
+
+# The portal's catalog blocks (its own shelves, see RESEARCH-3cat.md).
+BLOC_FEATURED = "trescat-tresplay-carrouhome"
+BLOC_ALL = "trescat-tresplay-novtotweb"
+
+TTL_GEO = 3600.0        # where we stand: an hour is plenty
+TTL_CHANNEL = 120.0     # one channel's now/next: 2 min
+TTL_CATALOG = 6 * 3600.0   # the A–Z shelf: it changes with the seasons
+TTL_EPISODES = 30 * 60.0   # a program's episode list
+TTL_RESOLVE = 60.0      # resolved URLs: 1 min (they carry expiring tokens)
+
+_client: httpx.AsyncClient | None = None
+_cache: dict[str, tuple[float, object]] = {}
+
+
+def _http() -> httpx.AsyncClient:
+    global _client
+    if _client is None or _client.is_closed:
+        _client = httpx.AsyncClient(headers=BASE_HEADERS, timeout=15.0,
+                                    follow_redirects=True)
+    return _client
+
+
+async def _close_http() -> None:
+    global _client
+    if _client is not None and not _client.is_closed:
+        await _client.aclose()
+    _client = None
+
+
+async def _get_json(url: str, params: dict | None = None):
+    r = await _http().get(url, params=params)
+    r.raise_for_status()
+    return r.json()
+
+
+async def _cached(key: str, ttl: float, fn):
+    """One flight of fn(), remembered for ttl seconds."""
+    now = time.monotonic()
+    hit = _cache.get(key)
+    if hit and hit[0] > now:
+        return hit[1]
+    out = await fn()
+    _cache[key] = (now + ttl, out)
+    return out
+
+
+def _norm(s: str) -> str:
+    """Fold for matching: lowercase, no accents, no punctuation."""
+    s = unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore")
+    return re.sub(r"[^a-z0-9 ]", " ", s.decode().lower())
+
+
+# ── geo ────────────────────────────────────────────────────────────────
+
+async def my_geo() -> str:
+    async def fetch():
+        d = await _get_json(GEO_URL)
+        return (d.get("geo") or "ESPANYA").strip().upper()
+    return await _cached("geo", TTL_GEO, fetch)
+
+
+def _pick_geo(media: list[dict], geo: str) -> dict | None:
+    """The entry for our geo, falling back the way the portal does:
+    ESPANYA settles for TOTS, anything settles for the first entry."""
+    by = {str(m.get("geo", "")).strip().upper(): m for m in media}
+    for g in (geo, "ESPANYA", "TOTS"):
+        if g in by:
+            return by[g]
+    return media[0] if media else None
+
+
+def _stream_url(entry: dict) -> str | None:
+    """The playable URL of a media.jsp entry: a plain string (live HLS)
+    or a labeled list (VOD: prefer the DASH manifest, then any active)."""
+    url = entry.get("url")
+    if isinstance(url, str) and url:
+        return url
+    if isinstance(url, list):
+        files = [f for f in url if isinstance(f, dict) and f.get("file")]
+        for want in ("DASH", "HLS"):
+            for f in files:
+                if str(f.get("label", "")).upper() == want:
+                    return f["file"]
+        for f in files:
+            if f.get("active"):
+                return f["file"]
+        return files[0]["file"] if files else None
+    return None
+
+
+async def media_for(idint: str) -> dict:
+    """What the media API says about a channel ident or a video id."""
+    async def fetch():
+        return await _get_json(MEDIA_URL, {
+            "media": "video", "versio": "vast", "idint": idint,
+            "profile": PROFILE, "format": "dm"})
+    return await fetch()
+
+
+# ── images ─────────────────────────────────────────────────────────────
+
+def _best_image(item: dict) -> str | None:
+    """The largest of an item's `imatges` (they come labeled WxH)."""
+    best, best_px = None, -1
+    for im in item.get("imatges") or []:
+        url = im.get("text") if isinstance(im, dict) else None
+        if not url:
+            continue
+        m = re.match(r"(\d+)x(\d+)", str(im.get("mida") or ""))
+        px = int(m.group(1)) * int(m.group(2)) if m else 0
+        if px > best_px:
+            best, best_px = url, px
+    return best
+
+
+def _age(item: dict) -> str | None:
+    """The age code as a bare number for the core's `age` field."""
+    codes = item.get("codis_etics") or []
+    if isinstance(codes, dict):
+        codes = [codes]
+    for c in codes:
+        m = re.search(r"(\d{2})", str((c or {}).get("id") or ""))
+        if m:
+            n = int(m.group(1))
+            return str(n) if n else None
+    return None
+
+
+# ── live ───────────────────────────────────────────────────────────────
+
+def _listing(info: dict | None) -> dict | None:
+    """A media.jsp arafem/despresfem as the core's EPG block
+    (va-tve's wire keys: titulo/inicio/fin/sinopsis)."""
+    if not info or not info.get("titol"):
+        return None
+    out = {"titulo": info.get("titol_complet") or info.get("titol")}
+    if info.get("data_emissio", {}).get("utc"):
+        out["inicio"] = info["data_emissio"]["utc"]
+    if info.get("data_caducitat", {}).get("utc"):
+        out["fin"] = info["data_caducitat"]["utc"]
+    if info.get("descripcio") and info["descripcio"] != "Sense Descripció":
+        out["sinopsis"] = info["descripcio"]
+    return out
+
+
+async def channel_info(ident: str) -> dict:
+    async def fetch():
+        d = await media_for(ident)
+        geo = await my_geo()
+        media = d.get("media") or []
+        if isinstance(media, dict):
+            media = [media]
+        entry = _pick_geo(media, geo)
+        info = d.get("informacio") or {}
+        now = _listing(info.get("arafem"))
+        nxt = _listing(info.get("despresfem"))
+        return {
+            "url": _stream_url(entry) if entry else None,
+            "now": now, "next": nxt,
+            "nom": info.get("nom") or ident,
+        }
+    return await _cached(f"chan:{ident}", TTL_CHANNEL, fetch)
+
+
+class Cat3LiveProvider:
+    id = "cat3_live"
+    title = "3Cat Directe"
+    media = "tv"
+
+    async def channels(self) -> list[dict]:
+        infos = await asyncio.gather(*(channel_info(i) for i, _ in LIVE_CHANNELS),
+                                     return_exceptions=True)
+        out = []
+        for (ident, name), info in zip(LIVE_CHANNELS, infos):
+            if isinstance(info, BaseException) or not info.get("url"):
+                continue  # a channel the API is not serving: skip, don't hide the rest
+            out.append({
+                "ref": f"live:{ident}",
+                "title": name,
+                "channel": name,
+                "live": True,
+                "epg": {"now": info["now"], "next": info["next"]},
+            })
+        return out
+
+    async def search(self, query: str, limit: int) -> list[dict]:
+        n = _norm(query)
+        chans = await self.channels()
+        hits = [c for c in chans if n and n in _norm(c["channel"])]
+        return hits[:limit]
+
+    async def browse(self, query: str | None, limit: int,
+                     offset: int = 0) -> list[dict]:
+        chans = await self.channels()
+        if query:
+            n = _norm(query)
+            chans = [c for c in chans if n in _norm(c["channel"])]
+        return chans[offset:offset + limit]
+
+    async def resolve(self, ref: str) -> dict:
+        if not ref.startswith("live:"):
+            raise ValueError(f"va-3cat: unknown ref {ref!r}")
+        ident = ref.split(":", 1)[1]
+        info = await channel_info(ident)
+        if not info.get("url"):
+            raise RuntimeError(f"3Cat is not serving {ident} to this region")
+        return {"url": info["url"]}
+
+
+# ── catalog (programs on demand) ───────────────────────────────────────
+
+def _program_item(x: dict) -> dict | None:
+    """A program shelf item as a playable entry. The blocks mix types
+    (loose videos, audio, highlights): only programs get a ficha."""
+    if x.get("tipologia") != "PTVC_PROGRAMA":
+        return None
+    pid = x.get("id")
+    title = x.get("titol") or x.get("nombonic")
+    if not pid or not title:
+        return None
+    return {
+        "ref": f"prog:{pid}",
+        "title": title,
+        "poster": _best_image(x),
+        "slug": x.get("nombonic"),
+    }
+
+
+async def _shelf(frontal: str) -> list[dict]:
+    """One catalog block, walked to its end (the pages are stable)."""
+    async def fetch():
+        out, page = [], 1
+        while page <= 10:
+            d = await _get_json(f"{API}/v2/tot", {
+                "_format": "json", "frontal": frontal, "perfil": "pc",
+                "per_page": 50, "page": page})
+            items = ((d.get("resposta") or {}).get("items") or {}).get("item") or []
+            out.extend(items)
+            pages = ((d.get("resposta") or {}).get("paginacio") or {}).get("total_pagines") or 1
+            if page >= pages:
+                break
+            page += 1
+        return out
+    return await _cached(f"shelf:{frontal}", TTL_CATALOG, fetch)
+
+
+async def catalog() -> list[dict]:
+    """The A–Z shelf as playable items, featured first when it answers."""
+    async def fetch():
+        try:
+            featured = await _shelf(BLOC_FEATURED)
+        except Exception:  # noqa: BLE001 — the showcase works without the carousel
+            featured = []
+        items = [_program_item(x) for x in featured + await _shelf(BLOC_ALL)]
+        seen, out = set(), []
+        for it in items:
+            if it and it["ref"] not in seen:
+                seen.add(it["ref"])
+                out.append(it)
+        return out
+    return await _cached("catalog", TTL_CATALOG, fetch)
+
+
+async def episodes(programatv_id: str) -> list[dict]:
+    async def fetch():
+        d = await _get_json(f"{API}/videos", {
+            "_format": "json", "perfil": "pc", "ordre": "capitol",
+            "origen": "llistat", "tipus_contingut": "PPD",
+            "programatv_id": programatv_id, "per_page": 200})
+        out = []
+        for x in ((d.get("resposta") or {}).get("items") or {}).get("item") or []:
+            if not x.get("id"):
+                continue
+            item = {"ref": f"vod:{x['id']}", "title": x.get("titol") or x.get("permatitle") or ""}
+            m = re.match(r"T(\d+)xC(\d+)", item["title"] or "")
+            if m:
+                item["season"], item["episode"] = int(m.group(1)), int(m.group(2))
+            img = _best_image(x)
+            if img:
+                item["poster"] = img
+            out.append(item)
+        return out
+    return await _cached(f"eps:{programatv_id}", TTL_EPISODES, fetch)
+
+
+class Cat3VodProvider:
+    id = "cat3_vod"
+    title = "3Cat Play"
+    media = "show"
+
+    async def search(self, query: str, limit: int) -> list[dict]:
+        n = _norm(query)
+        if not n:
+            return []
+        items = await catalog()
+        hits = [it for it in items if n in _norm(it["title"])][:limit]
+        return hits
+
+    async def browse(self, query: str | None, limit: int,
+                     offset: int = 0) -> list[dict]:
+        items = await catalog()
+        if query:
+            n = _norm(query)
+            items = [it for it in items if n in _norm(it["title"])]
+        return items[offset:offset + limit]
+
+    async def detail(self, ref: str, page: int = 0) -> dict:
+        if not ref.startswith("prog:"):
+            raise ValueError(f"va-3cat: unknown ref {ref!r}")
+        pid = ref.split(":", 1)[1]
+        shelf = await _shelf(BLOC_ALL)
+        prog = next((x for x in shelf if str(x.get("id")) == pid), None)
+        if prog is None:
+            try:
+                prog = next((x for x in await _shelf(BLOC_FEATURED)
+                             if str(x.get("id")) == pid), None)
+            except Exception:  # noqa: BLE001 — the A–Z shelf is enough for most fichas
+                prog = None
+        out: dict = {"ref": ref}
+        if prog:
+            out["title"] = prog.get("titol") or ""
+            if prog.get("entradeta"):
+                out["synopsis"] = prog["entradeta"]
+            poster = _best_image(prog)
+            if poster:
+                out["poster"] = poster
+            age = _age(prog)
+            if age:
+                out["age"] = age
+        eps = await episodes(pid)
+        out["episodes"] = eps
+        if eps:
+            out["title"] = out.get("title") or eps[0]["title"]
+        return out
+
+    async def resolve(self, ref: str) -> dict:
+        if not ref.startswith("vod:"):
+            raise ValueError(f"va-3cat: unknown ref {ref!r}")
+        vid = ref.split(":", 1)[1]
+
+        async def fetch():
+            d = await media_for(vid)
+            geo = await my_geo()
+            media = d.get("media") or []
+            if isinstance(media, dict):
+                media = [media]
+            entry = _pick_geo(media, geo)
+            url = _stream_url(entry) if entry else None
+            if not url:
+                raise RuntimeError("3Cat is not serving this video to this region")
+            return {"url": url}
+        return await _cached(f"res:{vid}", TTL_RESOLVE, fetch)
+
+
+# ── registration ───────────────────────────────────────────────────────
+
+def register(api) -> None:
+    api.add_provider(Cat3LiveProvider())
+    api.add_provider(Cat3VodProvider())
+    api.on_startup(_arranque)
+    api.on_shutdown(_close_http)
+
+
+async def _arranque() -> None:
+    try:
+        geo = await my_geo()
+        log.info("va-3cat up and running: geo %s", geo)
+    except Exception as e:  # noqa: BLE001 — without network the plugin is still registrable
+        log.warning("va-3cat: could not read the geo: %s", e)
