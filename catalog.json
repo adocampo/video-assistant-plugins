@@ -106,7 +106,7 @@
       "name": "3Cat",
       "description": "3Cat (CCMA, la televisió pública catalana): TV3, El 33, SX3, Esport3 i 324 en directe amb EPG, sèries i cinema a la carta. Inici de sessió opcional amb el mateix aparellament de TV del portal (codi a 3cat.cat/login-tv).",
       "stage": "experimental",
-      "version": "0.4.0",
+      "version": "0.4.1",
       "pkg": "va-3cat",
       "pip": "git+https://github.com/adocampo/video-assistant-plugins.git#subdirectory=va-3cat",
       "icon": "https://raw.githubusercontent.com/adocampo/video-assistant-plugins/main/va-3cat/va_3cat/icon.png",

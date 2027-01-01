@@ -610,6 +610,7 @@ PAIR_TTL = 10 * 60.0     # a code lives ten minutes, like the TV apps'
 POLL_EVERY = 4.0         # seconds between Firebase polls
 
 _login_flow: dict | None = None   # pairing in flight (memory only)
+_pair_debug: dict = {}            # what the last Firebase poll actually saw
 
 router = APIRouter(prefix="/api/x-3cat", tags=["va-3cat"])
 
@@ -648,7 +649,8 @@ def _pair_public() -> dict:
     return {"state": "pending", "logged": bool(_session()),
             "url": f"{LOGIN_HINT}?a={f.get('code', '')}",
             "code": f.get("code", ""),
-            "expires_in": max(0, int(f.get("until", 0) - time.time()))}
+            "expires_in": max(0, int(f.get("until", 0) - time.time())),
+            "debug": dict(_pair_debug)}
 
 
 async def _pair_start(fresh: bool = False) -> dict:
@@ -683,21 +685,31 @@ async def _pair_poll(force: bool = False) -> dict:
     if now > _login_flow["until"]:
         _login_flow = None
         return {"state": "expired", "logged": bool(_session()),
-                "error": "el código caducó sin que nadie lo teclease"}
+                "error": "el código caducó sin que nadie lo teclease",
+                "debug": dict(_pair_debug)}
     if not force and now < _login_flow["next"]:
         return _pair_public()
     _login_flow["next"] = now + POLL_EVERY
     try:
         d = (await _http().get(
             f"{PAIR_HOST}/{_login_flow['code']}.json")).json()
-    except Exception:  # noqa: BLE001 — a lost poll is just a pending poll
+    except Exception as e:  # noqa: BLE001 — a lost poll is just a pending poll
+        _pair_debug.update({"code": _login_flow["code"], "error": str(e)[:120],
+                            "ts": time.time()})
         return _pair_public()
+    _pair_debug.update({"code": _login_flow["code"],
+                        "node": type(d).__name__,
+                        "cookie": bool(isinstance(d, dict) and d.get("cookie")),
+                        "keys": sorted(d)[:6] if isinstance(d, dict) else None,
+                        "ts": time.time()})
     if not isinstance(d, dict):     # the node vanished: dead code
         _login_flow = None
-        return {"state": "expired", "logged": bool(_session())}
+        return {"state": "expired", "logged": bool(_session()),
+                "debug": dict(_pair_debug)}
     if not d.get("cookie"):
         return _pair_public()
     sess = _parse_cookie(d["cookie"])
+    _pair_debug["parse"] = "ok" if sess else "fail"
     try:
         await _http().patch(f"{PAIR_HOST}/{_login_flow['code']}.json",
                             json={"success": True})
@@ -748,7 +760,7 @@ async def status():
     if _login_flow:
         return await _pair_poll()
     sess = _session()
-    return {"logged": bool(sess),
+    return {"logged": bool(sess), "debug": dict(_pair_debug),
             "user": (sess or {}).get("name") or (sess or {}).get("email") or ""}
 
 
