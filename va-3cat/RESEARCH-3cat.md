@@ -121,3 +121,19 @@ de Smart TV, y es el que usa el plugin — nada de meter contraseña a mano:
 Pendiente con sesión real: qué API consume el access_token para el
 progreso de visionado (candidato: `deliverty2.ccma.cat/deliverty-api`,
 véase `apiDELIVERTY` en jitConfig) y la «meva llista».
+
+## 8 · «Estic veient» — el progreso de cuenta (verificado 2027-01-02)
+
+- **Leer**: `GET api.3cat.cat/usuaris/llistes/obtenircontinguts?_format=json
+  &tipus_llista=continuareproduint&vista=HISTORIC&usuari_id=<ACCESS_TOKEN>`
+  — sí, el token B2C viaja como query param (el truco de la propia librería
+  `resume-media.min.js`; `uuid=` vacío, `items_pagina` hasta 200). Responde
+  `{contingut_id, tc, tipologia, data_creacio}`; `tc` = segundos de
+  posición (tc == duración significa visto). Títulos en lote:
+  `api.3cat.cat/videos?_format=json&perfil=pc&id=<id,id,…>`.
+- **Escribir**: no por web. `afegircontingut`/`esborrarcontingut` solo
+  aceptan `tipus_llista ∈ {permestard, favorits, custom, newsletter}` —
+  las listas de favoritos, no el progreso. El progreso lo escriben las apps
+  oficiales por su API privada; `resume.js` no tiene ni un POST. La sincronía
+  que puede ofrecer el plugin es por tanto **de 3Cat hacia VA** (leer y
+  reanudar), no al revés.

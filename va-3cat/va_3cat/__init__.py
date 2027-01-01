@@ -411,13 +411,21 @@ class Cat3VodProvider:
         return _continue_watching()
 
     async def sections(self) -> list[dict]:
-        # Novetats wears `discover` so the core mounts the fresh arrivals
-        # in its Discover row: the portal has no public search, and this
-        # shelf is where 3Cat itself announces what just landed.
-        return [{"id": "destacats", "title": "Destacats", "main": True},
-                {"id": "novetats", "title": "Novetats", "discover": True}]
+        secs = []
+        if _session():
+            # the account's own resume list: this is the apartado the core's
+            # «Continue watching» row lends its rows to
+            secs.append({"id": "estic-veient", "title": "Estic veient",
+                         "main": True, "discover": True})
+        secs.append({"id": "destacats", "title": "Destacats", "main": not secs})
+        # Novetats wears `discover` too: the portal has no public search, and
+        # this shelf is where 3Cat itself announces what just landed.
+        secs.append({"id": "novetats", "title": "Novetats", "discover": True})
+        return secs
 
     async def section(self, sid: str, limit: int, offset: int = 0) -> list[dict]:
+        if sid == "estic-veient":
+            return (await resume_items())[offset:offset + limit]
         bloc = BLOC_ALL if sid == "novetats" else BLOC_FEATURED
         items = [it for it in (_program_item(x) for x in await _shelf(bloc)) if it]
         return items[offset:offset + limit]
@@ -592,6 +600,75 @@ class Cat3MoviesProvider:
         if not ref.startswith("vod:"):
             raise ValueError(f"va-3cat: unknown ref {ref!r}")
         return await resolve_video(ref.split(":", 1)[1])
+
+
+# ── «Estic veient»: 3Cat's own continue watching ─────────────────────
+
+# The portal keeps the account's resume list server-side (the official apps
+# write it; the web only reads — resume.js has no POST). The list answers
+# bare video ids and positions; the token rides the usuari_id query param,
+# the portal's own quirk (verified live 2027-01-02 with the owner's session).
+
+RESUME_TTL = 300.0
+
+
+def _dur_s(d: str | None) -> int:
+    """'HH:MM:SS:FF' (or shorter) to whole seconds; 0 when unparseable."""
+    try:
+        parts = [int(p) for p in (d or "").split(":")]
+    except ValueError:
+        return 0
+    parts = parts[:3]
+    while len(parts) < 3:
+        parts.insert(0, 0)
+    return parts[0] * 3600 + parts[1] * 60 + parts[2]
+
+
+async def resume_items() -> list[dict]:
+    """The account's «Estic veient» as resumable items, newest first.
+    Titles and art come from the videos API in bulk (the list itself only
+    carries ids and positions); anything finished there is out."""
+    sess = _session()
+    if not sess:
+        return []
+
+    async def fetch():
+        d = await _get_json(f"{API}/usuaris/llistes/obtenircontinguts", {
+            "_format": "json", "tipus_llista": "continuareproduint",
+            "vista": "HISTORIC", "usuari_id": sess["access"],
+            "uuid": "", "items_pagina": 50, "pagina": 1})
+        raw = ((d.get("resposta") or {}).get("items") or {}).get("item") or []
+        vids = [x for x in raw
+                if x.get("tipologia") == "DTY_VIDEO_MM" and x.get("contingut_id")]
+        ids = [str(x["contingut_id"]) for x in vids]
+        meta: dict[str, dict] = {}
+        for i in range(0, len(ids), 20):   # the videos API takes id lists
+            try:
+                dd = await _get_json(f"{API}/videos", {
+                    "_format": "json", "perfil": "pc",
+                    "id": ",".join(ids[i:i + 20])})
+                for v in ((dd.get("resposta") or {}).get("items") or {}).get("item") or []:
+                    meta[str(v.get("id"))] = v
+            except Exception:  # noqa: BLE001 — an unresolved id still rides bare
+                pass
+        out = []
+        for x in vids:
+            vid = str(x["contingut_id"])
+            v = meta.get(vid) or {}
+            dur = _dur_s(v.get("durada"))
+            tc = int(x.get("tc") or 0)
+            if dur and tc >= dur - 30:
+                continue        # finished there: nothing to resume
+            item = {"ref": f"vod:{vid}", "title": v.get("titol") or vid,
+                    "resume_seconds": tc}
+            if dur:
+                item["duration"] = dur
+            poster = _best_image(v)
+            if poster:
+                item["poster"] = poster
+            out.append(item)
+        return out
+    return await _cached("resume", RESUME_TTL, fetch)
 
 
 # ── login: the portal's own TV pairing (device flow) ──────────────────
@@ -794,7 +871,8 @@ async def _arranque() -> None:
         log.warning("va-3cat: could not read the geo: %s", e)
     # Warm the shelves the UI filters ask for, so the first browse never
     # pays for the walk. A failure here only delays, it does not degrade.
-    for name, fn in (("movies", movie_items), ("series", catalog)):
+    for name, fn in (("movies", movie_items), ("series", catalog),
+                     ("resume", resume_items)):
         try:
             n = len(await fn())
             log.info("va-3cat: %s shelf warmed: %d items", name, n)
