@@ -125,13 +125,16 @@ def _pick_geo(media: list[dict], geo: str) -> dict | None:
 
 def _stream_url(entry: dict) -> str | None:
     """The playable URL of a media.jsp entry: a plain string (live HLS)
-    or a labeled list (VOD: prefer the DASH manifest, then any active)."""
+    or a labeled list (VOD). HLS wins over DASH: the VA relay rewrites
+    m3u8 playlists and their segments ride the relay same-origin, while
+    DASH segments would leave the relay for the CDN and die on CORS and
+    geo away from home."""
     url = entry.get("url")
     if isinstance(url, str) and url:
         return url
     if isinstance(url, list):
         files = [f for f in url if isinstance(f, dict) and f.get("file")]
-        for want in ("DASH", "HLS"):
+        for want in ("HLS", "DASH"):
             for f in files:
                 if str(f.get("label", "")).upper() == want:
                     return f["file"]
@@ -147,7 +150,7 @@ async def media_for(idint: str) -> dict:
     async def fetch():
         return await _get_json(MEDIA_URL, {
             "media": "video", "versio": "vast", "idint": idint,
-            "profile": PROFILE, "format": "dm"})
+            "profile": PROFILE, "format": "hls"})
     return await fetch()
 
 
