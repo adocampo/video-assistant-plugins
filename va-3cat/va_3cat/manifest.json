@@ -2,7 +2,8 @@
   "domain": "va_3cat",
   "name": "3Cat",
   "description": "3Cat (CCMA, Catalonia's public broadcaster): TV3, El 33, SX3, Esport3 and 324 live with EPG, plus the portal's programs and shows on demand. No account needed; streams are clear HLS/DASH, geo-checked where the VA server lives.",
-  "version": "0.1.0",
+  "version": "0.1.1",
+  "icon": "icon.png",
   "provides": [
     "search"
   ],
