@@ -62,6 +62,17 @@ def _continue_watching() -> bool:
     v = str(_cfg().get("continue_watching") or "on").strip().lower()
     return v not in ("off", "0", "false", "no", "n")
 
+
+def _sync_resume() -> bool:
+    """The owner's checkbox (manifest config, default OFF): whether the
+    account's «Estic veient» rides the hub and lends the continue row.
+    One-way by nature — 3Cat into VA: the portal's own web never writes
+    progress back either, the official apps keep that API private."""
+    v = _cfg().get("sync_resume")
+    if isinstance(v, str):
+        return v.strip().lower() in ("on", "true", "1", "yes", "si", "sí")
+    return bool(v)
+
 # The live channels, in the portal's own order. The idents are the media
 # API's; the names are what the channels wear on screen (Spanish/Catalan
 # literals: data, not prose).
@@ -412,7 +423,7 @@ class Cat3VodProvider:
 
     async def sections(self) -> list[dict]:
         secs = []
-        if _session():
+        if _session() and _sync_resume():
             # the account's own resume list: this is the apartado the core's
             # «Continue watching» row lends its rows to
             secs.append({"id": "estic-veient", "title": "Estic veient",
@@ -871,10 +882,14 @@ async def _arranque() -> None:
         log.warning("va-3cat: could not read the geo: %s", e)
     # Warm the shelves the UI filters ask for, so the first browse never
     # pays for the walk. A failure here only delays, it does not degrade.
-    for name, fn in (("movies", movie_items), ("series", catalog),
-                     ("resume", resume_items)):
+    for name, fn in (("movies", movie_items), ("series", catalog)):
         try:
             n = len(await fn())
             log.info("va-3cat: %s shelf warmed: %d items", name, n)
         except Exception as e:  # noqa: BLE001
             log.warning("va-3cat: warming %s failed: %s", name, e)
+    if _session() and _sync_resume():
+        try:
+            log.info("va-3cat: resume warmed: %d items", len(await resume_items()))
+        except Exception as e:  # noqa: BLE001
+            log.warning("va-3cat: warming resume failed: %s", e)
