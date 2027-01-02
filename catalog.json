@@ -93,9 +93,9 @@
     {
       "domain": "va_dsn",
       "name": "Disney+",
-      "description": "Disney+: películas y series de tu cuenta (sin directo: Disney+ no tiene canales en vivo). El login se hace una sola vez en Video Assistant (el plugin guarda la sesión de Disney+ y la renueva; nunca la pide en cada aparato). Los títulos salen en Películas y Series; la reproducción viaja por el navegador del aparato.",
+      "description": "Disney+: películas y series de tu cuenta (sin directo: Disney+ no tiene canales en vivo). El login se hace una sola vez en Video Assistant: Disney+ pide un código de un solo uso que manda a tu correo, y VA te lo pide en pantalla. La sesión la guarda el plugin y la renueva; sin sesión no hay catálogo ni reproducción.",
       "stage": "experimental",
-      "version": "0.0.1",
+      "version": "0.0.3",
       "pkg": "va-dsn",
       "pip": "git+https://github.com/adocampo/video-assistant-plugins.git#subdirectory=va-dsn",
       "icon": "https://raw.githubusercontent.com/adocampo/video-assistant-plugins/main/va-dsn/va_dsn/icon.png",
