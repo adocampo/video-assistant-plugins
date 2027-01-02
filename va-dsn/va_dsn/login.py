@@ -46,21 +46,34 @@ def browser_login(email: str, password: str) -> dict:
         try:
             page.goto(LOGIN_URL, wait_until="domcontentloaded", timeout=60_000)
             page.wait_for_timeout(4000)
+            log.info("va-dsn: login step 1 — landed on %s", page.url[:100])
             _click_first(page, _CONSENT)
             page.fill("input#email", email, timeout=15_000)
             page.click('button[type="submit"]')
             page.wait_for_timeout(5000)
+            log.info("va-dsn: login step 2 — after email: %s", page.url[:100])
             _click_first(page, _PASSWORD_DOOR)
             page.wait_for_timeout(3000)
             if page.locator("input#password").count():
                 page.fill("input#password", password)
                 page.click('button[type="submit"]')
+            else:
+                log.info("va-dsn: login step 3 — no password field on %s",
+                         page.url[:100])
             for _ in range(30):
                 page.wait_for_timeout(1000)
                 if "profiles" in page.url or "home" in page.url:
                     break
             raw = page.evaluate(f"localStorage.getItem({TOKEN_KEY!r})")
             if not raw:
+                # the page kept its reasons to itself: leave evidence on disk
+                # (url, and a screenshot the maintainer can actually look at)
+                log.info("va-dsn: login stalled on %s", page.url[:100])
+                try:
+                    page.screenshot(path="/tmp/va-dsn-login.png")
+                    log.info("va-dsn: refusal screenshot: /tmp/va-dsn-login.png")
+                except Exception:  # noqa: BLE001 — evidence is a courtesy
+                    pass
                 raise LoginRefused(_refusal(page))
             log.info("va-dsn: browser login landed on %s", page.url[:60])
         finally:

@@ -136,7 +136,13 @@ class Session:
             d = await asyncio.to_thread(browser_login, email, password)
         except LoginRefused as e:
             self.state.update(logged_in=False, reason=str(e))
-            raise
+            # a refusal is a DisneyError, not a wild RuntimeError: the /login
+            # route answers 502 with Disney's own words (the SPA toasts them)
+            # instead of a bare 500 «Error», and _sync's RETRY_AFTER finally
+            # bites — before, the refusal slipped past `except DisneyError`
+            # and the watchdog knocked on Disney's door every 15 s (owner,
+            # 2-ene: «me dice Error» + a login-hammer in the log)
+            raise DisneyError(str(e)) from e
         await self.adopt(d["access_token"], d["refresh_token"], email)
         log.info("va-dsn: disney+ session opened for %s", email)
         return True

@@ -1,6 +1,6 @@
 [project]
 name = "va-dsn"
-version = "0.0.1"
+version = "0.0.2"
 description = "Video Assistant plugin: Disney+ — movies and series from a Disney+ account (credentials live in VA, sealed; playback rides the device's browser or the web player's relay, see RESEARCH-disneyplus.md)"
 requires-python = ">=3.12"
 # cryptography is not optional: the plugin refuses to store a password it
