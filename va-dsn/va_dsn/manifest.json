@@ -2,7 +2,7 @@
   "domain": "va_dsn",
   "name": "Disney+",
   "description": "Disney+: movies and series from your account (no live TV — Disney+ has none). You sign in once here, in Video Assistant: the plugin keeps the session and renews it. The session is required: without it there is no catalogue and no playback — the plugin plays through its own session, not the device's. Titles appear in Movies and Series.",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "icon": "icon.png",
   "provides": ["search", "browse"],
   "capabilities": { "nav": "browse" },

@@ -30,7 +30,7 @@ from .provider import DisneyMoviesProvider, DisneySeriesProvider
 from .session import DisneyError, Session
 from .vault import Vault
 
-__version__ = "0.0.2"
+__version__ = "0.0.3"
 
 log = logging.getLogger("va-dsn")
 
