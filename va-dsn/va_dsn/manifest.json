@@ -34,7 +34,7 @@
       "type": "password",
       "label": "Disney+ password",
       "required": false,
-      "help": "Sealed in the plugin's own vault (AES-GCM, key in the data dir) — it does not stay in the database. If Disney+ ever asks for a code or a captcha, the plugin cannot answer it and will say so."
+      "help": "Fallback only: since 2-ene Disney+ no longer asks for a password on the web — it emails a 6-digit code, which you type into Video Assistant when it asks. Kept in the plugin's own vault (AES-GCM) for the day the password door returns."
     }
   ],
   "documentation": "https://github.com/adocampo/video-assistant-plugins/tree/main/va-dsn"

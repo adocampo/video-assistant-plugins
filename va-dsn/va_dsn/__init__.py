@@ -19,7 +19,6 @@ plugin is disabled and Video Assistant does not notice.
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import logging
 import time
 
@@ -35,11 +34,11 @@ __version__ = "0.0.2"
 
 log = logging.getLogger("va-dsn")
 
-# the password leaves the KV quickly (SCRUB) and a refused pair is not
-# hammered (RETRY_AFTER) — same manners as va-nfl: Disney+ locks accounts.
+# the password leaves the KV quickly (SCRUB). The sign-in itself is manual
+# since 2-ene: Disney+'s door is a one-time code over email, and nothing
+# gets to knock on it without a human reading the mail.
 SCRUB_EVERY = 15.0
 CHECK_EVERY = 15 * 60.0        # the access token lives ~1 h; refresh early
-RETRY_AFTER = 30 * 60.0
 
 try:  # pragma: no cover - depends on where the plugin is loaded from
     from vass.auth import require_admin as _require_admin
@@ -60,12 +59,17 @@ def _stored_password(vault: Vault) -> str | None:
 def _status(session: Session, vault: Vault) -> dict:
     """The SPA's login convention: `logged`, `user`, `login_error` (see
     PluginConfigView). A cold session is a state, not an error: the reason
-    only shows when it actually hurt."""
+    only shows when it actually hurt. `awaiting_code` is the Disney+ beat:
+    the browser waits on the one-time-code page and the SPA must ask the
+    human for the digits of the mail (2-ene: the password door is gone)."""
     reason = session.state.get("reason", "")
     if reason in ("", "no credentials", "logged out"):
         reason = ""
+    flow = getattr(session, "_flow", None)
     return {"logged": bool(session.state.get("logged_in")),
             "user": session.state.get("email", ""),
+            "awaiting_code": bool(flow is not None
+                                  and flow.stage == "awaiting_code"),
             "login_error": reason,
             "version": __version__,
             "vault": vault.available()}
@@ -82,15 +86,31 @@ def _build_router(api, session: Session, vault: Vault, watch: dict,
 
     @router.post("/login", dependencies=deps)
     async def login():
-        """Sign in with what VA holds. The SPA's «Iniciar sesión» lives here."""
+        """Start the sign-in (the SPA's «Iniciar sesión» lives here). Since
+        2-ene Disney+ emails a one-time code instead of asking for a
+        password: this drives the browser to the code page and the status
+        flips to `awaiting_code`; /login/code hands the digits over."""
         cfg = api.config() or {}
-        secret = _stored_password(vault)
-        if not (cfg.get("email") and secret):
-            raise HTTPException(400, "no credentials stored: set them in "
+        secret = _stored_password(vault) or ""
+        if not cfg.get("email"):
+            raise HTTPException(400, "no email set: set it in "
                                      "Video Assistant → Plugins → Disney+")
         try:
-            await session.login(cfg["email"], secret)
+            await session.begin_login(cfg["email"], secret)
             watch.clear()                       # a human asked: try again fresh
+        except DisneyError as e:
+            raise HTTPException(502, str(e)) from e
+        return _status(session, vault)
+
+    class Code(BaseModel):
+        code: str
+
+    @router.post("/login/code", dependencies=deps)
+    async def login_code(body: Code = Body(...)):
+        """The 6 digits the human read from the mail, typed into the VA UI:
+        the waiting browser types them into disney+ and the session lands."""
+        try:
+            await session.submit_code(body.code)
         except DisneyError as e:
             raise HTTPException(502, str(e)) from e
         return _status(session, vault)
@@ -136,13 +156,13 @@ def _build_router(api, session: Session, vault: Vault, watch: dict,
 
 async def _sync(api, session: Session, vault: Vault, watch: dict,
                 playback: Playback) -> None:
-    """Move a plaintext password out of the KV and log in if we are not in.
+    """Housekeeping every SCRUB_EVERY: move a plaintext password out of the
+    KV and keep the profile/language fresh.
 
-    The SPA writes the form straight into the core's KV, so the window is
-    short, not zero: the password lands in the KV and leaves it on the next
-    pass (sealing it in the core is the proper fix, noted for that lane).
-    A refused pair is remembered and only retried after RETRY_AFTER, or at
-    once when the credentials change — no account-hammering.
+    It no longer logs in by itself (2-ene): Disney+'s door is a one-time code
+    over email now, and an auto-login would fill the owner's inbox every
+    quarter hour. The sign-in is manual — /login starts it, /login/code ends
+    it — and the refresh chain keeps the session alive on its own after that.
     """
     cfg = api.config() or {}
     email = (cfg.get("email") or "").strip()
@@ -162,21 +182,8 @@ async def _sync(api, session: Session, vault: Vault, watch: dict,
         vault.delete("password")
         vault.delete("tokens")
         return
-    secret = _stored_password(vault) if vault.available() else None
     if session.state.get("logged_in") and email and not session.state.get("email"):
         session.state["email"] = email       # the SPA shows who is signed in
-    if not (email and secret) or session.state.get("logged_in"):
-        return
-    fp = hashlib.sha256(f"{email}\n{secret}".encode()).hexdigest()[:16]
-    if watch.get("failed") == fp and time.monotonic() < watch.get("retry_at", 0):
-        return
-    try:
-        await session.login(email, secret)
-        watch.clear()
-    except DisneyError as e:
-        watch.update(failed=fp, retry_at=time.monotonic() + RETRY_AFTER)
-        log.info("va-dsn: login refused (retrying in %d s): %s",
-                 int(RETRY_AFTER), e)
 
 
 def register(api) -> None:

@@ -123,29 +123,62 @@ class Session:
             log.warning("va-dsn: restore failed: %s", e)
             self.state.update(logged_in=False, reason=f"restore: {e}")
 
-    async def login(self, email: str, password: str) -> bool:
-        """Sign in the way Disney+ signs people in: the real login page,
-        driven by a headless browser (identity has no plain POST to ride —
-        see login.py). The loot is adopted and sealed like a browser's own."""
-        if not (email and password):
-            raise DisneyError("no credentials to log in with")
+    async def begin_login(self, email: str, password: str = "") -> None:
+        """Start the two-beat sign-in (see login.py): the browser drives to
+        Disney's one-time-code page and waits there for a human. When it
+        lands, `awaiting_code` goes into the state and the SPA asks for the
+        digits of the mail; `submit_code` finishes it. The old password path
+        still rides along in case the door returns."""
+        if not email:
+            raise DisneyError("no email to log in with")
         if not self.vault.available():
             raise DisneyError(f"credentials cannot be stored: {self.vault.error}")
-        from .login import LoginRefused, browser_login
-        try:
-            d = await asyncio.to_thread(browser_login, email, password)
-        except LoginRefused as e:
-            self.state.update(logged_in=False, reason=str(e))
-            # a refusal is a DisneyError, not a wild RuntimeError: the /login
-            # route answers 502 with Disney's own words (the SPA toasts them)
-            # instead of a bare 500 «Error», and _sync's RETRY_AFTER finally
-            # bites — before, the refusal slipped past `except DisneyError`
-            # and the watchdog knocked on Disney's door every 15 s (owner,
-            # 2-ene: «me dice Error» + a login-hammer in the log)
-            raise DisneyError(str(e)) from e
+        flow = getattr(self, "_flow", None)
+        if flow is not None and flow.alive:
+            raise DisneyError("a sign-in is already on its way — "
+                              "type its code or wait for it to die")
+        from .login import start_flow
+        self._flow = start_flow(email, password)
+        # give the browser a moment to reach the code page (or die trying):
+        # the SPA waits on /status either way, this is only to answer fresh
+        for _ in range(60):
+            await asyncio.sleep(0.5)
+            if self._flow.stage in ("awaiting_code", "done", "failed"):
+                break
+        f = self._flow
+        if f.stage == "done":
+            await self._adopt_flow(f)
+        elif f.stage == "awaiting_code":
+            self.state.update(logged_in=False, awaiting=True, email=email,
+                              reason="")
+            log.info("va-dsn: awaiting the one-time code for %s", email)
+        else:
+            raise DisneyError(f.error or "the browser never reached disney+")
+
+    async def submit_code(self, code: str) -> None:
+        f = getattr(self, "_flow", None)
+        if f is None or f.stage != "awaiting_code":
+            raise DisneyError("no code is being waited for: start the "
+                              "sign-in again")
+        from .login import send_code
+        send_code(f, str(code).strip())
+        for _ in range(90):
+            await asyncio.sleep(0.5)
+            if f.stage == "done":
+                await self._adopt_flow(f)
+                return
+            if f.stage == "failed":
+                raise DisneyError(f.error or "disney+ refused the code")
+        raise DisneyError("disney+ kept the door open without a reason it "
+                          "will show — it may want a check only a human "
+                          "can pass")
+
+    async def _adopt_flow(self, f) -> None:
+        d = f.tokens or {}
+        email = f.email
+        f.stage = "spent"
         await self.adopt(d["access_token"], d["refresh_token"], email)
         log.info("va-dsn: disney+ session opened for %s", email)
-        return True
 
     async def logout(self) -> None:
         if self.vault.available():
